@@ -5,8 +5,11 @@
 set -e
 
 archive_tool=unzip
-if [ "${OS:-}" = "Windows_NT" ] && command -v tar.exe >/dev/null; then
-	archive_tool=tar.exe
+if [ "${OS:-}" = "Windows_NT" ]; then
+	windows_tar="$(cygpath -u "${SYSTEMROOT:-${SystemRoot:-C:/Windows}}")/System32/tar.exe"
+	if [ -x "${windows_tar}" ]; then
+		archive_tool="${windows_tar}"
+	fi
 fi
 if ! command -v "${archive_tool}" >/dev/null; then
 	echo "Error: ${archive_tool} is required to install kprint." 1>&2
@@ -106,10 +109,11 @@ pkill -9 "dprint" || true
 # install, with dprint for what calls that
 cd "${bin_dir}"
 rm -f "${alias_exe}"
-case "${archive_tool}" in
-	tar.exe) tar.exe -xf "${zip}" ;;
-	unzip) unzip -o "${zip}" ;;
-esac
+if [ "${archive_tool}" = unzip ]; then
+	unzip -o "${zip}"
+else
+	"${archive_tool}" -xf "${zip}"
+fi
 if [ -e "${alias_exe}" ]; then
 	mv -f "${alias_exe}" "${exe}"
 fi
