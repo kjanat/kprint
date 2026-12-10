@@ -1,0 +1,17 @@
+name: kprint fmt
+description: Install kprint and format files.
+author: Kaj Kowalski
+branding: { icon: code, color: blue }
+
+inputs:
+  version: { description: "kprint CLI version: latest or an exact version.", default: latest }
+  working-directory: { description: Directory to run kprint in. }
+  args: { description: Extra kprint arguments as a JSON array of strings. }
+
+outputs:
+  version: { description: Installed kprint CLI version. }
+  bin: { description: Absolute path to the kprint executable. }
+
+runs:
+  using: node24
+  main: fmt.mjs
