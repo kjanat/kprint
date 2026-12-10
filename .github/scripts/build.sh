@@ -39,8 +39,8 @@ setup() {
 						mirror=https://ports.ubuntu.com/ubuntu-ports
 					fi
 					printf 'Types: deb\nURIs: %s\nSuites: %s %s-updates %s-security\nComponents: main universe\nSigned-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg\n' \
-						"${mirror}" "${VERSION_CODENAME}" "${VERSION_CODENAME}" "${VERSION_CODENAME}" |
-						sudo tee /etc/apt/sources.list.d/kprint-ubuntu.sources >/dev/null
+						"${mirror}" "${VERSION_CODENAME}" "${VERSION_CODENAME}" "${VERSION_CODENAME}" \
+						| sudo tee /etc/apt/sources.list.d/kprint-ubuntu.sources >/dev/null
 					sudo apt-get update
 				fi
 				sudo apt-get install --yes musl musl-dev musl-tools
