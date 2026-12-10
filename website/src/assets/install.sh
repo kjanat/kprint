@@ -4,8 +4,12 @@
 
 set -e
 
-if ! command -v unzip >/dev/null; then
-	echo "Error: unzip is required to install kprint." 1>&2
+archive_tool=unzip
+if [ "${OS:-}" = "Windows_NT" ] && command -v tar.exe >/dev/null; then
+	archive_tool=tar.exe
+fi
+if ! command -v "${archive_tool}" >/dev/null; then
+	echo "Error: ${archive_tool} is required to install kprint." 1>&2
 	exit 1
 fi
 
@@ -102,7 +106,10 @@ pkill -9 "dprint" || true
 # install, with dprint for what calls that
 cd "${bin_dir}"
 rm -f "${alias_exe}"
-unzip -o "${zip}"
+case "${archive_tool}" in
+	tar.exe) tar.exe -xf "${zip}" ;;
+	unzip) unzip -o "${zip}" ;;
+esac
 if [ -e "${alias_exe}" ]; then
 	mv -f "${alias_exe}" "${exe}"
 fi
