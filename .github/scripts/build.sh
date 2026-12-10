@@ -30,6 +30,19 @@ setup() {
 			rustup target add "${TARGET}"
 			if [[ "${TARGET}" == *-musl ]]; then
 				sudo apt-get update
+				if ! apt-cache show musl-tools >/dev/null 2>&1; then
+					# Some hosted Ubuntu images lack the distro's APT sources.
+					. /etc/os-release
+					[[ "${ID}" == ubuntu ]] || return 1
+					local mirror=https://archive.ubuntu.com/ubuntu
+					if [[ "$(dpkg --print-architecture)" == arm64 ]]; then
+						mirror=https://ports.ubuntu.com/ubuntu-ports
+					fi
+					printf 'Types: deb\nURIs: %s\nSuites: %s %s-updates %s-security\nComponents: main universe\nSigned-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg\n' \
+						"${mirror}" "${VERSION_CODENAME}" "${VERSION_CODENAME}" "${VERSION_CODENAME}" |
+						sudo tee /etc/apt/sources.list.d/kprint-ubuntu.sources >/dev/null
+					sudo apt-get update
+				fi
 				sudo apt-get install --yes musl musl-dev musl-tools
 			fi
 			;;
