@@ -1,0 +1,15 @@
+name: kprint install
+description: Install kprint and add it to PATH.
+author: Kaj Kowalski
+branding: { icon: code, color: blue }
+
+inputs:
+  version: { description: "kprint CLI version: latest or an exact version.", default: latest }
+
+outputs:
+  version: { description: Installed kprint CLI version. }
+  bin: { description: Absolute path to the kprint executable. }
+
+runs:
+  using: node24
+  main: install.mjs

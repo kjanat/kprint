@@ -1,0 +1,76 @@
+name: kprint actions
+
+on:
+  pull_request:
+    paths: [.github/workflows/action.yml, deployment/action/**, LICENSE]
+  push:
+    branches: [master]
+    paths: [.github/workflows/action.yml, deployment/action/**, LICENSE]
+
+permissions: { contents: read }
+
+jobs:
+  smoke:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with: { persist-credentials: false }
+      - name: Typecheck action
+        if: runner.os == 'Linux'
+        run: |
+          tools="$(mktemp -d)"
+          npm install --prefix "${tools}" --ignore-scripts --no-audit --no-fund typescript @types/node@24
+          node "${tools}/node_modules/typescript/bin/tsc" --strict --noEmit --allowJs --checkJs \
+            --module nodenext --types node --typeRoots "${tools}/node_modules/@types" deployment/action/action.mjs
+      - name: Prepare action snapshots and fixture
+        run: |
+          for task in install fmt check; do
+            mkdir -p ".action-smoke/${task}"
+            snapshot="$(bash deployment/action/snapshot.sh "${task}")"
+            git archive "${snapshot}" | tar -xf - -C ".action-smoke/${task}"
+          done
+          mkdir -p .action-smoke/project
+          printf 'plugins = ["https://plugins.dprint.dev/typescript-0.96.1.wasm"]\n' > .action-smoke/project/kprint.toml
+          printf 'const value={foo:1}\n' > '.action-smoke/project/with space.ts'
+      - uses: ./.action-smoke/install
+        id: kprint
+      - name: Check PATH and detect dirty formatting
+        env:
+          KPRINT_VERSION: ${{ steps.kprint.outputs.version }}
+        run: |
+          kprint --version | grep -Fx "kprint ${KPRINT_VERSION}"
+          cd .action-smoke/project
+          status=0
+          kprint check 'with space.ts' || status=$?
+          test "${status}" = 20
+      - uses: ./.action-smoke/fmt
+        with:
+          working-directory: .action-smoke/project
+          args: '["with space.ts"]'
+      - uses: ./.action-smoke/check
+        with:
+          working-directory: .action-smoke/project
+          args: '["with space.ts"]'
+
+  release:
+    needs: smoke
+    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: { contents: write }
+    concurrency: kprint-action-release
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Publish action tags
+        run: |
+          while read -r task version; do
+            bash deployment/action/publish.sh "${task}" "${version}"
+          done < deployment/action/versions.txt
