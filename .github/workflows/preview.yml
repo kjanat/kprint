@@ -16,8 +16,6 @@ on:
       - wit/**
       - bin/**
       - deployment/**
-      - deno.jsonc
-      - deno.lock
       - LICENSE
       - README.md
       - .github/actions/**
