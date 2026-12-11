@@ -415,7 +415,19 @@ export function replaceBinEntry(exePath: string): void {
       // rewrite .cmd and .ps1 wrappers to invoke the native binary directly
       fs.writeFileSync(
         path.join(binDir, `${command}.cmd`),
-        `@"%~dp0${relative}" %*\r\n`,
+        // As in npm's cmd-shim, resolve the batch file's directory inside a subroutine.
+        // npx can invoke the shim by a quoted name on PATH, where %~dp0 at top level is unreliable.
+        [
+          "@ECHO OFF",
+          "SETLOCAL DisableDelayedExpansion",
+          "CALL :find_dp0",
+          `"%dp0%${relative}" %*`,
+          "EXIT /B %ERRORLEVEL%",
+          ":find_dp0",
+          'SET "dp0=%~dp0"',
+          "EXIT /B",
+          "",
+        ].join("\r\n"),
       );
       fs.writeFileSync(
         path.join(binDir, `${command}.ps1`),
