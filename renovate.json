@@ -7,6 +7,47 @@
   "rebaseWhen": "conflicted",
   "gitIgnoredAuthors": ["114827586+autofix-ci[bot]@users.noreply.github.com"],
   "github-actions": { "enabled": false },
+  "packageRules": [
+    {
+      "matchManagers": ["cargo"],
+      "matchUpdateTypes": ["minor", "patch"],
+      "matchJsonata": ["$not(isBreaking = true) and $not(isVulnerabilityAlert = true)"],
+      "groupName": "Rust workspace maintenance",
+      "groupSlug": "rust-workspace"
+    },
+    {
+      "matchManagers": ["cargo"],
+      "matchUpdateTypes": ["minor", "patch"],
+      "matchJsonata": ["$not(isBreaking = true) and $not(isVulnerabilityAlert = true)"],
+      "matchPackageNames": ["clap", "clap_*", "console", "crossterm", "dirs", "dunce", "signal-hook", "sysinfo", "which", "winreg"],
+      "groupName": "Rust CLI and platform",
+      "groupSlug": "rust-cli-platform"
+    },
+    {
+      "matchManagers": ["cargo"],
+      "matchUpdateTypes": ["minor", "patch"],
+      "matchJsonata": ["$not(isBreaking = true) and $not(isVulnerabilityAlert = true)"],
+      "matchPackageNames": ["ipnet", "reqwest", "rustls", "rustls-*", "tokio-rustls", "ureq", "webpki-roots"],
+      "groupName": "Rust networking and TLS",
+      "groupSlug": "rust-networking-tls"
+    },
+    {
+      "matchManagers": ["cargo"],
+      "matchUpdateTypes": ["minor", "patch"],
+      "matchJsonata": ["$not(isBreaking = true) and $not(isVulnerabilityAlert = true)"],
+      "matchPackageNames": ["deno_semver", "jsonc-parser", "schemars", "schemars_*", "serde", "serde_*", "toml", "toml_*"],
+      "groupName": "Rust configuration and schemas",
+      "groupSlug": "rust-config-schemas"
+    },
+    {
+      "matchManagers": ["cargo"],
+      "matchUpdateTypes": ["minor", "patch"],
+      "matchJsonata": ["$not(isBreaking = true) and $not(isVulnerabilityAlert = true)"],
+      "matchPackageNames": ["wasmi", "wasmi_*", "wasmtime", "wasmtime-*", "wasmparser", "wat", "wast"],
+      "groupName": "Rust Wasm runtimes and tools",
+      "groupSlug": "rust-wasm"
+    }
+  ],
   "customManagers": [
     {
       "customType": "regex",
