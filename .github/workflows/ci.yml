@@ -25,28 +25,36 @@ jobs:
     outputs:
       code: ${{ steps.filter.outputs.code }}
       npm: ${{ steps.filter.outputs.npm }}
+      trace: ${{ steps.filter.outputs.trace }}
       targets: ${{ steps.targets.outputs.targets }}
     steps:
       - id: filter
         env:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
+          BEFORE: ${{ github.event.before }}
         run: |
-          code=true
-          npm=true
+          limit=3000
           if [[ -n "${PR}" ]]; then
             files="$(gh api --paginate --slurp "repos/${GITHUB_REPOSITORY}/pulls/${PR}/files")"
-            relevant="$(jq -r '
-              def metadata: test("^(docs/|deployment/|website/|[.]github/ISSUE_TEMPLATE/|[.]github/PULL_REQUEST_TEMPLATE[.]md$|renovate[.]json$)");
-              flatten as $files
-              | ([$files[] | .filename, .previous_filename // empty]) as $paths
-              | ($files | length == 0 or length >= 3000) as $unknown
-              | ($unknown or any($paths[]; metadata | not)) as $code
-              | [$code, ($code or any($paths[]; startswith("deployment/")))] | @tsv
-            ' <<< "${files}")"
-            IFS=$'\t' read -r code npm <<< "${relevant}"
+          elif [[ -n "${BEFORE}" && ! "${BEFORE}" =~ ^0+$ ]]; then
+            limit=300
+            files="$(gh api "repos/${GITHUB_REPOSITORY}/compare/${BEFORE}...${GITHUB_SHA}" --jq '.files // []')"
+          else
+            files='[]'
           fi
-          printf 'code=%s\nnpm=%s\n' "${code}" "${npm}" >> "${GITHUB_OUTPUT}"
+          relevant="$(jq -r --argjson limit "${limit}" '
+            def metadata: test("^(docs/|deployment/|website/|[.]github/ISSUE_TEMPLATE/|[.]github/PULL_REQUEST_TEMPLATE[.]md$|renovate[.]json$)");
+            def deno: . == "deno.lock" or . == "deno.jsonc";
+            flatten
+            | ([.[] | .filename, .previous_filename // empty]) as $paths
+            | (length == 0 or length >= $limit) as $unknown
+            | ($unknown or any($paths[]; (metadata or deno) | not)) as $code
+            | any($paths[]; deno) as $tooling
+            | [$code, ($code or $tooling or any($paths[]; startswith("deployment/"))), ($code or $tooling)] | @tsv
+          ' <<< "${files}")"
+          IFS=$'\t' read -r code npm trace <<< "${relevant}"
+          printf 'code=%s\nnpm=%s\ntrace=%s\n' "${code}" "${npm}" "${trace}" >> "${GITHUB_OUTPUT}"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           sparse-checkout: |
@@ -123,7 +131,7 @@ jobs:
   trace-analyzer:
     name: Trace analyzer
     needs: changes
-    if: needs.changes.outputs.code == 'true'
+    if: needs.changes.outputs.trace == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:

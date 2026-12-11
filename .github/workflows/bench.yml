@@ -11,8 +11,6 @@ on:
       - wit/**
       - kprint.toml
       - tombi.toml
-      - deno.jsonc
-      - deno.lock
       - .github/bench/**
       - .github/scripts/bench.ts
       - .github/scripts/deno.jsonc
