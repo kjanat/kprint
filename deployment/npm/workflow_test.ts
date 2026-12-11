@@ -10,7 +10,7 @@ interface Workflow {
 const workflow = parse(await Deno.readTextFile(new URL("../../.github/workflows/publish.yml", import.meta.url))) as Workflow;
 const plan = workflow.jobs.plan.steps.find((step) => step.id === "plan")!.run!;
 const sha = "a".repeat(40);
-const context = JSON.stringify({ operation: "promote", version: "1.2.3", sourceSha: sha, draftRelease: { tag: "1.2.3" } });
+const context = JSON.stringify({ operation: "release", version: "1.2.3", sourceSha: sha, draftRelease: { tag: "1.2.3" } });
 // version manager shims put the real npm ahead of the mocks on node's PATH
 const node = new TextDecoder().decode((await new Deno.Command("bash", { args: ["-c", "exec node -p process.execPath"], stdout: "piped" }).output()).stdout)
   .trim();
@@ -72,6 +72,13 @@ Deno.test("managed publication plans the complete matrix at the approved signed 
   match(result.output, /channel=managed\npublish=true\nversion=1.2.3\nnpm_tag=latest/);
   match(result.output, new RegExp(`ref=${sha}`));
   deepStrictEqual(JSON.parse(result.output.split("targets=")[1]), matrix);
+});
+
+Deno.test("managed publication rejects other operations before writing the plan", async () => {
+  const result = await runPlan({ RELEASE_CONTEXT: context.replace('"release"', '"prepare"') });
+  deepStrictEqual(result.code, 1);
+  deepStrictEqual(result.output, "");
+  match(result.error, /Expected Beepboop operation release, got prepare/);
 });
 
 Deno.test("managed publication rejects unsigned commits, mismatched drafts and incompatible dispatch inputs", async () => {

@@ -56,7 +56,7 @@
           "mode": "dispatch"
         }
       },
-      "promote": {
+      "release": {
         "publishWhen": "approved-in-beepboop",
         "workflow": {
           "file": "publish.yml",

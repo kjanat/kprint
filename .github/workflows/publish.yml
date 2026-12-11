@@ -44,7 +44,7 @@ jobs:
         with:
           execution-id: ${{ inputs.beepboop_execution_id }}
           stream: main
-          operation: promote
+          operation: release
         if: inputs.beepboop_execution_id != ''
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -68,7 +68,11 @@ jobs:
             [[ "${NIGHTLY}" == false && "${DRY_RUN}" == false ]]
             version="$(jq -er '.version' <<< "${RELEASE_CONTEXT}")"
             sha="$(jq -er '.sourceSha' <<< "${RELEASE_CONTEXT}")"
-            jq -e --arg version "${version}" '.operation == "promote" and .draftRelease.tag == $version' <<< "${RELEASE_CONTEXT}"
+            jq -e --arg version "${version}" '
+              if .operation != "release" then error("Expected Beepboop operation release, got \(.operation)")
+              elif .draftRelease.tag != $version then error("Expected draft tag \($version), got \(.draftRelease.tag)")
+              else true end
+            ' <<< "${RELEASE_CONTEXT}" > /dev/null || exit 1
             [[ "$(git rev-parse HEAD)" == "${sha}" ]]
             gh api "repos/${GITHUB_REPOSITORY}/commits/${sha}" --jq '.commit.verification.verified' | grep -qx true
             npm_tag=latest
@@ -342,7 +346,7 @@ jobs:
         with:
           execution-id: ${{ inputs.beepboop_execution_id }}
           stream: main
-          operation: promote
+          operation: release
         if: needs.plan.outputs.channel == 'managed'
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -419,7 +423,7 @@ jobs:
         with:
           execution-id: ${{ inputs.beepboop_execution_id }}
           stream: main
-          operation: promote
+          operation: release
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           ref: ${{ needs.plan.outputs.ref }}
