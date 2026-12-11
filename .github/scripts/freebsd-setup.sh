@@ -31,8 +31,8 @@ unpack() {
 
 (
 	# renovate: devel/pkgconf
-	unpack https://distfiles.dereferenced.org/pkgconf/pkgconf-3.0.9.tar.xz \
-		6ab2d3b8087dcf500e34003a6a8934dca55d0a3d6066aeafb03c352db3e68bfd
+	unpack https://distfiles.dereferenced.org/pkgconf/pkgconf-3.0.11.tar.xz \
+		d0cd841bc8e55b9da888106c00dc256d05b7d1d8e5a46f4be4eb4c5125bd2dc4
 	./configure --prefix="$tools" --disable-shared
 	gmake -j 2
 	gmake install
