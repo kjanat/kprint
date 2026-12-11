@@ -192,7 +192,7 @@ impl<S: NativeServices> ThreadSleep for NativeEnvironment<S> {
 
 impl<S: NativeServices> SystemRandom for NativeEnvironment<S> {
   fn sys_random(&self, buf: &mut [u8]) -> io::Result<()> {
-    use rand::RngCore;
+    use rand::Rng;
     rand::rng().fill_bytes(buf);
     Ok(())
   }
