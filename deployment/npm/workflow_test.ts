@@ -10,7 +10,7 @@ interface Workflow {
 const workflow = parse(await Deno.readTextFile(new URL("../../.github/workflows/publish.yml", import.meta.url))) as Workflow;
 const plan = workflow.jobs.plan.steps.find((step) => step.id === "plan")!.run!;
 const sha = "a".repeat(40);
-const context = JSON.stringify({ operation: "promote", version: "1.2.3", sourceSha: sha, draftRelease: { tag: "1.2.3" } });
+const context = JSON.stringify({ version: "1.2.3", sourceSha: sha, draftRelease: { tag: "1.2.3" } });
 // version manager shims put the real npm ahead of the mocks on node's PATH
 const node = new TextDecoder().decode((await new Deno.Command("bash", { args: ["-c", "exec node -p process.execPath"], stdout: "piped" }).output()).stdout)
   .trim();
