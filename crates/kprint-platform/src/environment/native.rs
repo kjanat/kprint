@@ -61,7 +61,7 @@ static CACHED_GLOBAL_GITIGNORE_PATH: OnceCell<Option<PathBuf>> = OnceCell::new()
 pub struct NativeEnvironment<S: NativeServices> {
   services: S,
   version: String,
-  system: Arc<Mutex<System>>,
+  system: Option<Arc<Mutex<System>>>,
   cache_dir: CanonicalizedPathBuf,
 }
 
@@ -76,7 +76,7 @@ impl<S: NativeServices> NativeEnvironment<S> {
     Ok(Self {
       services,
       version: version.into(),
-      system: Default::default(),
+      system: System::new().ok().map(|system| Arc::new(Mutex::new(system))),
       cache_dir,
     })
   }
@@ -680,7 +680,9 @@ impl<S: NativeServices> crate::environment::ConcurrencyEnvironment for NativeEnv
   async fn cpu_usage(&self) -> u8 {
     // the documentation recommends calling this twice in order
     // to get a more accurate cpu reading
-    let system = self.system.clone();
+    let Some(system) = self.system.clone() else {
+      return 0;
+    };
     let Ok(system) = kprint_async_runtime::spawn_blocking(move || {
       {
         let mut system = system.lock();
@@ -699,7 +701,7 @@ impl<S: NativeServices> crate::environment::ConcurrencyEnvironment for NativeEnv
     kprint_async_runtime::spawn_blocking(move || {
       let mut system = system.lock();
       system.refresh_cpu_usage();
-      let utilization = system.cpus().iter().map(|c| c.cpu_usage()).sum::<f32>() / system.cpus().len() as f32;
+      let utilization = system.cpus().iter().map(sysinfo::Cpu::usage).sum::<f32>() / system.cpus().len() as f32;
       if utilization > 101f32 {
         0 // something wrong, so just return 0 for "cannot figure out cpu usage"
       } else {
@@ -714,7 +716,10 @@ impl<S: NativeServices> crate::environment::ConcurrencyEnvironment for NativeEnv
 impl<S: NativeServices> crate::environment::ProcessEnvironment for NativeEnvironment<S> {
   fn kill_processes_using_dir(&self, dir_path: impl AsRef<Path>) -> usize {
     let dir_path = dir_path.as_ref();
-    let mut system = self.system.lock();
+    let Some(system) = &self.system else {
+      return 0;
+    };
+    let mut system = system.lock();
     system.refresh_processes(sysinfo::ProcessesToUpdate::All, true);
     let mut killed_pids = Vec::new();
     for process in system.processes().values() {

@@ -907,7 +907,7 @@ struct ProcessWorker {
   /// Killed (with anything it started) when this is dropped.
   child: OwnedChild,
   pid: sysinfo::Pid,
-  system: sysinfo::System,
+  system: Option<sysinfo::System>,
   messages: mpsc::Receiver<std::io::Result<WorkerMessage>>,
   stderr: Option<std::thread::JoinHandle<Vec<u8>>>,
   /// Closes the worker's stdin when dropped.
@@ -960,7 +960,7 @@ impl ProcessWorker {
     Ok(Self {
       pid: sysinfo::Pid::from_u32(child.id()),
       child,
-      system: sysinfo::System::new(),
+      system: sysinfo::System::new().ok(),
       messages,
       stderr: Some(stderr),
       _close_stdin: close_stdin,
@@ -1024,15 +1024,13 @@ impl Worker for ProcessWorker {
   }
 
   fn cpu_time(&mut self) -> Option<Duration> {
-    self.system.refresh_processes_specifics(
+    let system = self.system.as_mut()?;
+    system.refresh_processes_specifics(
       sysinfo::ProcessesToUpdate::Some(&[self.pid]),
       true,
       sysinfo::ProcessRefreshKind::nothing().with_cpu(),
     );
-    self
-      .system
-      .process(self.pid)
-      .map(|process| Duration::from_millis(process.accumulated_cpu_time()))
+    system.process(self.pid).map(|process| Duration::from_millis(process.accumulated_cpu_time()))
   }
 
   fn kill(&mut self) -> std::io::Result<()> {
