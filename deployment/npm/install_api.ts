@@ -424,7 +424,7 @@ export function replaceBinEntry(exePath: string): void {
           `"%dp0%${relative}" %*`,
           "EXIT /B %ERRORLEVEL%",
           ":find_dp0",
-          'SET "dp0=%~dp0"',
+          "SET \"dp0=%~dp0\"",
           "EXIT /B",
           "",
         ].join("\r\n"),
