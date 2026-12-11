@@ -9,6 +9,10 @@
   "github-actions": { "enabled": false },
   "packageRules": [
     {
+      "matchDatasources": ["custom.freebsd-ports"],
+      "commitMessageExtra": "to v{{newMajor}}.{{newMinor}}.{{newPatch}}"
+    },
+    {
       "matchManagers": ["cargo"],
       "matchUpdateTypes": ["minor", "patch"],
       "matchJsonata": ["$not(isBreaking = true) and $not(isVulnerabilityAlert = true)"],
@@ -53,9 +57,10 @@
       "customType": "regex",
       "managerFilePatterns": [".github/scripts/freebsd-setup.sh"],
       "matchStrings": [
-        "#[ \\t]*renovate:[ \\t]*(?<packageName>[\\w-]+/[\\w-]+)\\s+unpack[ \\t]+https://[^\\s]+?-(?<currentValue>\\d+(?:\\.\\d+)+)\\.tar\\.(?:lz|xz)\\s+\\\\\\s+(?<currentDigest>[a-f0-9]{64})"
+        "#[ \\t]*renovate:[ \\t]*(?<packageName>[\\w-]+/[\\w-]+)\\s+unpack[ \\t]+https://[^\\s]+?-(?<currentValue>\\d+(?:\\.\\d+)+\\.tar\\.(?:lz|xz)\\s+\\\\\\s+[a-f0-9]{64})"
       ],
-      "datasourceTemplate": "custom.freebsd-ports"
+      "datasourceTemplate": "custom.freebsd-ports",
+      "versioningTemplate": "regex:^(?<major>\\d+)\\.(?<minor>\\d+)(?:\\.(?<patch>\\d+))?\\.tar\\.(?:lz|xz)\\s+\\\\\\s+[a-f0-9]{64}$"
     }
   ],
   "customDatasources": {
@@ -63,7 +68,7 @@
       "defaultRegistryUrlTemplate": "https://cgit.FreeBSD.org/ports/plain/{{packageName}}/distinfo",
       "format": "plain",
       "transformTemplates": [
-        "{\"releases\": [releases.version.$match(/^SHA256 \\((make|pkgconf|curl|git)-(\\d+(?:\\.\\d+)+)\\.tar\\.(lz|xz)\\) = ([a-f0-9]{64})$/)[groups[2] = (groups[0] = 'make' ? 'lz' : 'xz')].{\"version\": groups[1], \"digest\": groups[3]}]}"
+        "($time := releases.version.$match(/^TIMESTAMP = ([0-9]+)$/)[0]; {\"releases\": [releases.version.$match(/^SHA256 \\((make|pkgconf|curl|git)-(\\d+(?:\\.\\d+)+)\\.tar\\.(lz|xz)\\) = ([a-f0-9]{64})$/)[groups[2] = (groups[0] = 'make' ? 'lz' : 'xz')].{\"version\": groups[1] & \".tar.\" & groups[2] & \" \\\\\\n\\t\\t\" & groups[3], \"releaseTimestamp\": $exists($time) ? $fromMillis($number($time.groups[0]) * 1000) : null}]})"
       ]
     }
   }
