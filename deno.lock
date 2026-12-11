@@ -1,59 +1,41 @@
 {
   "version": "5",
   "specifiers": {
-    "jsr:@cliffy/command@1.3.1": "1.3.1",
-    "jsr:@cliffy/flags@^1.3.1": "1.3.1",
-    "jsr:@cliffy/internal@^1.3.1": "1.3.1",
-    "jsr:@cliffy/table@^1.3.1": "1.3.1",
-    "jsr:@david/console-static-text@0.3": "0.3.5",
-    "jsr:@david/dax@0.45.0": "0.45.0",
-    "jsr:@david/path@0.2": "0.2.0",
-    "jsr:@david/which@~0.4.1": "0.4.2",
+    "jsr:@david/console-static-text@~0.3.5": "0.3.5",
+    "jsr:@david/dax@0.50.2": "0.50.2",
+    "jsr:@david/path@~0.3.4": "0.3.4",
+    "jsr:@david/shell@~0.7.2": "0.7.3",
+    "jsr:@david/which@0.8": "0.8.0",
     "jsr:@deno-library/compress@0.5.6": "0.5.6",
     "jsr:@deno-library/crc32@1.0.2": "1.0.2",
     "jsr:@deno/loader@0.5.0": "0.5.0",
     "jsr:@std/bytes@^1.0.2": "1.0.6",
     "jsr:@std/cli@1": "1.0.32",
-    "jsr:@std/cli@1.0.32": "1.0.32",
-    "jsr:@std/cli@^1.0.32": "1.0.32",
     "jsr:@std/collections@^1.1.3": "1.4.0",
     "jsr:@std/crypto@1.1.0": "1.1.0",
-    "jsr:@std/encoding@^1.0.11": "1.0.11",
     "jsr:@std/fmt@1": "1.0.10",
-    "jsr:@std/fmt@1.0.10": "1.0.10",
     "jsr:@std/fmt@^1.0.10": "1.0.10",
     "jsr:@std/front-matter@1.0.9": "1.0.9",
-    "jsr:@std/fs@1": "1.0.5",
-    "jsr:@std/fs@1.0.24": "1.0.24",
     "jsr:@std/fs@1.0.5": "1.0.5",
-    "jsr:@std/fs@^1.0.24": "1.0.24",
-    "jsr:@std/html@^1.0.7": "1.0.7",
-    "jsr:@std/http@1.1.3": "1.1.3",
     "jsr:@std/internal@^1.0.14": "1.0.14",
     "jsr:@std/io@0.225": "0.225.0",
     "jsr:@std/io@0.225.0": "0.225.0",
     "jsr:@std/json@^1.0.2": "1.1.0",
     "jsr:@std/jsonc@1.0.2": "1.0.2",
-    "jsr:@std/media-types@^1.1.0": "1.1.0",
-    "jsr:@std/net@^1.0.6": "1.0.7",
-    "jsr:@std/path@1": "1.0.8",
+    "jsr:@std/path@1": "1.1.6",
     "jsr:@std/path@1.0.8": "1.0.8",
-    "jsr:@std/path@1.1.6": "1.1.6",
-    "jsr:@std/path@^1.0.7": "1.0.8",
-    "jsr:@std/path@^1.1.5": "1.1.6",
+    "jsr:@std/path@^1.0.7": "1.1.6",
     "jsr:@std/path@^1.1.6": "1.1.6",
     "jsr:@std/semver@1.0.8": "1.0.8",
-    "jsr:@std/streams@^1.0.7": "1.1.2",
-    "jsr:@std/streams@^1.1.2": "1.2.0",
+    "jsr:@std/streams@^1.0.7": "1.2.0",
     "jsr:@std/tar@0.1.3": "0.1.3",
-    "jsr:@std/text@^1.0.19": "1.1.0",
     "jsr:@std/toml@1.0.11": "1.0.11",
     "jsr:@std/toml@^1.0.3": "1.0.11",
     "jsr:@std/yaml@1": "1.2.0",
     "jsr:@std/yaml@1.2.0": "1.2.0",
     "jsr:@std/yaml@^1.0.5": "1.2.0",
     "jsr:@zip-js/zip-js@2.7.53": "2.7.53",
-    "npm:@dprint/formatter@0.5.1": "0.5.1",
+    "npm:@dprint/formatter@0.6.0": "0.6.0",
     "npm:@types/decompress@4.2.7": "4.2.7",
     "npm:@types/node@24.19.1": "24.19.1",
     "npm:@types/nunjucks@3.2.6": "3.2.6",
@@ -77,62 +59,42 @@
     "npm:sass@1.104.1": "1.104.1"
   },
   "jsr": {
-    "@cliffy/command@1.3.1": {
-      "integrity": "366ab6d5f68abe3ded22c09f65c151cfba600fa26690a4763f390c2f1e07ca4d",
-      "dependencies": [
-        "jsr:@cliffy/flags",
-        "jsr:@cliffy/internal",
-        "jsr:@cliffy/table",
-        "jsr:@std/fmt@^1.0.10",
-        "jsr:@std/text"
-      ]
-    },
-    "@cliffy/flags@1.3.1": {
-      "integrity": "12f38efa0c8c2531c09f1b9a70bae4c4dcfbe01793bac11ac8ac92dddedaa294",
-      "dependencies": [
-        "jsr:@cliffy/internal",
-        "jsr:@std/text"
-      ]
-    },
-    "@cliffy/internal@1.3.1": {
-      "integrity": "b309718fbfb8a226e74bc06f151d4459c2bdfa7ce68482decca75106bbf28816"
-    },
-    "@cliffy/table@1.3.1": {
-      "integrity": "483c43936b9be148cbedd8bd39e5c0d098c9c87c4667fe2ad9b8acff77f79b8b",
-      "dependencies": [
-        "jsr:@std/fmt@^1.0.10"
-      ]
-    },
     "@david/console-static-text@0.3.5": {
       "integrity": "7a6ab3610e6f0fa5743d56f7a05347a96afa9fae19de2d84ff964f09de441101"
     },
-    "@david/dax@0.45.0": {
-      "integrity": "ac7565dc5c3e5be953a18b505e5dd0d8a30ed53656b65fd34a53bd8d2d5d6b1e",
+    "@david/dax@0.50.2": {
+      "integrity": "384f6d489591e5e6b306ea0ec0948bb354b650b0fdb0a8e9afba2dd012720c57",
+      "dependencies": [
+        "jsr:@david/console-static-text",
+        "jsr:@david/path",
+        "jsr:@david/shell"
+      ]
+    },
+    "@david/path@0.3.4": {
+      "integrity": "6e9c8e8914401fa7489c50cc9214d5593229bdeb96b23c494f43ed2a518cbf67",
+      "dependencies": [
+        "jsr:@std/path@^1.1.6"
+      ]
+    },
+    "@david/shell@0.7.3": {
+      "integrity": "8e97cfb695618038dc94505d2cf36dcadb6e76a1b8c28ed28680163f9fb5730e",
       "dependencies": [
         "jsr:@david/console-static-text",
         "jsr:@david/path",
         "jsr:@david/which",
         "jsr:@std/fmt@1",
-        "jsr:@std/fs@1",
         "jsr:@std/io@0.225",
         "jsr:@std/path@1"
       ]
     },
-    "@david/path@0.2.0": {
-      "integrity": "f2d7aa7f02ce5a55e27c09f9f1381794acb09d328f8d3c8a2e3ab3ffc294dccd",
-      "dependencies": [
-        "jsr:@std/fs@1",
-        "jsr:@std/path@1"
-      ]
-    },
-    "@david/which@0.4.2": {
-      "integrity": "440ee262bc0673b57a39ad4d0dc5673e515ddd41c049a55b2588a0881e5d4a8c"
+    "@david/which@0.8.0": {
+      "integrity": "7095cce2671bcd0fb6c87a15e0b651f44d3fa876cf376bb45cf9322eaee7f3b2"
     },
     "@deno-library/compress@0.5.6": {
       "integrity": "9d76e37e7682fc8d3d99d5641a7af454ce4689b1df3fd3062141a1deb64453cd",
       "dependencies": [
         "jsr:@deno-library/crc32",
-        "jsr:@std/fs@1.0.5",
+        "jsr:@std/fs",
         "jsr:@std/io@0.225.0",
         "jsr:@std/path@1.0.8",
         "jsr:@std/tar",
@@ -161,9 +123,6 @@
     "@std/crypto@1.1.0": {
       "integrity": "b8d6d0a6377a32b213af2661ed7bf1062d94feac0c57def5526a8e74a95c3ec8"
     },
-    "@std/encoding@1.0.11": {
-      "integrity": "e7cef2f0b3153bccc17431e7c864a1de03a4b6d9647389c43e08aaa775d37385"
-    },
     "@std/fmt@1.0.10": {
       "integrity": "90dfba288802ac6de82fb31d0917eb9e4450b9925b954d5e51fc29ac07419db5"
     },
@@ -178,30 +137,6 @@
       "integrity": "41806ad6823d0b5f275f9849a2640d87e4ef67c51ee1b8fb02426f55e02fd44e",
       "dependencies": [
         "jsr:@std/path@^1.0.7"
-      ]
-    },
-    "@std/fs@1.0.24": {
-      "integrity": "f3061b45b81673a2bece689da041df32d174be064c89eb6397fb5718d3fb7877",
-      "dependencies": [
-        "jsr:@std/internal",
-        "jsr:@std/path@^1.1.5"
-      ]
-    },
-    "@std/html@1.0.7": {
-      "integrity": "175c818905a6e75743c69c251395e273d82698e58cfe7dd76268d70e28b8d8fe"
-    },
-    "@std/http@1.1.3": {
-      "integrity": "73a98e05ff58aa18bea562d286172e6c815b1eddd4fcab194beda19e3683b88c",
-      "dependencies": [
-        "jsr:@std/cli@^1.0.32",
-        "jsr:@std/encoding",
-        "jsr:@std/fmt@^1.0.10",
-        "jsr:@std/fs@^1.0.24",
-        "jsr:@std/html",
-        "jsr:@std/media-types",
-        "jsr:@std/net",
-        "jsr:@std/path@^1.1.6",
-        "jsr:@std/streams@^1.1.2"
       ]
     },
     "@std/internal@1.0.14": {
@@ -222,12 +157,6 @@
         "jsr:@std/json"
       ]
     },
-    "@std/media-types@1.1.0": {
-      "integrity": "c9d093f0c05c3512932b330e3cc1fe1d627b301db33a4c2c2185c02471d6eaa4"
-    },
-    "@std/net@1.0.7": {
-      "integrity": "e0b995738cfe2ed56f64591d400e55f143cff164efd690343f2deb4cf4d06d86"
-    },
     "@std/path@1.0.8": {
       "integrity": "548fa456bb6a04d3c1a1e7477986b6cffbce95102d0bb447c67c4ee70e0364be"
     },
@@ -240,20 +169,14 @@
     "@std/semver@1.0.8": {
       "integrity": "dc830e8b8b6a380c895d53fbfd1258dc253704ca57bbe1629ac65fd7830179b7"
     },
-    "@std/streams@1.1.2": {
-      "integrity": "0249bf9b78a999f57032ca4d8e7ccaa57579090242640b35ddc948fbb745d3af"
-    },
     "@std/streams@1.2.0": {
       "integrity": "256b934254778f2bf45f5713b934209ff29e9b4b7fd4ec095219966813758c5f"
     },
     "@std/tar@0.1.3": {
       "integrity": "531270fc707b37ab9b5f051aa4943e7b16b86905e0398a4ebe062983b0c93115",
       "dependencies": [
-        "jsr:@std/streams@^1.0.7"
+        "jsr:@std/streams"
       ]
-    },
-    "@std/text@1.1.0": {
-      "integrity": "3db511996317f63e35b76fe18fe35249723ae0ff6f8305398c78dd64ffa809a7"
     },
     "@std/toml@1.0.11": {
       "integrity": "e084988b872ca4bad6aedfb7350f6eeed0e8ba88e9ee5e1590621c5b5bb8f715",
@@ -269,8 +192,8 @@
     }
   },
   "npm": {
-    "@dprint/formatter@0.5.1": {
-      "integrity": "sha512-cdZUrm0iv/FnnY3CKE2dEcVhNEzrC551aE2h2mTFwQCRBrqyARLDnb7D+3PlXTUVp3s34ftlnGOVCmhLT9DeKA=="
+    "@dprint/formatter@0.6.0": {
+      "integrity": "sha512-otnYh2jmGWbekYkAd4xiF416lpdZwNCbhkDrLQcAanvvutp0PhTNSJrwJ4DKBEu6xtP36NUX70t9YQw3oC/ONg=="
     },
     "@esbuild/aix-ppc64@0.28.2": {
       "integrity": "sha512-XExcO+dvLKvVtNTibSTBej1NCAbaGhWn9Ww1ZPx80qsahhPFe/8jgWP0IchNe0F3HwkU7n8ejhH8bjonqht8mQ==",
@@ -1291,7 +1214,7 @@
       },
       "deployment/npm": {
         "dependencies": [
-          "jsr:@david/dax@0.45.0",
+          "jsr:@david/dax@0.50.2",
           "jsr:@std/cli@1",
           "jsr:@std/yaml@1",
           "npm:@types/decompress@4.2.7",
@@ -1306,7 +1229,7 @@
       },
       "website/playground": {
         "dependencies": [
-          "npm:@dprint/formatter@0.5.1",
+          "npm:@dprint/formatter@0.6.0",
           "npm:@types/react-dom@19.3.0",
           "npm:@types/react@19.3.0",
           "npm:json5@2.2.3",
