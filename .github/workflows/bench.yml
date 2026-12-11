@@ -17,7 +17,6 @@ on:
       - .github/bench/**
       - .github/scripts/bench.ts
       - .github/scripts/deno.jsonc
-      - .github/workflows/bench.yml
 permissions: { contents: read }
 concurrency:
   group: "${{ github.workflow }}-${{ github.event.pull_request.number }}"

@@ -46,12 +46,13 @@ jobs:
           relevant="$(jq -r --argjson limit "${limit}" '
             def metadata: test("^(docs/|deployment/|website/|[.]github/ISSUE_TEMPLATE/|[.]github/PULL_REQUEST_TEMPLATE[.]md$|renovate[.]json$)");
             def deno: . == "deno.lock" or . == "deno.jsonc";
+            def routing: IN(".github/workflows/ci.yml", ".github/workflows/bench.yml", ".github/workflows/preview.yml");
             def trace: startswith("crates/kprint-development/trace_analyzer/");
             def embedded: IN("crates/kprint-development/trace_analyzer/app.js", "crates/kprint-development/trace_analyzer/app.css");
             flatten
             | ([.[] | .filename, .previous_filename // empty]) as $paths
             | (length == 0 or length >= $limit) as $unknown
-            | ($unknown or any($paths[]; (metadata or deno or (trace and (embedded | not))) | not)) as $code
+            | ($unknown or any($paths[]; (metadata or deno or routing or (trace and (embedded | not))) | not)) as $code
             | any($paths[]; deno) as $tooling
             | [$code, ($code or $tooling or any($paths[]; startswith("deployment/"))), ($unknown or any($paths[]; trace or . == ".github/workflows/ci.yml"))] | @tsv
           ' <<< "${files}")"

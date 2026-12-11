@@ -29,7 +29,6 @@ on:
       - .github/scripts/docker-index.sh
       - .github/workflows/build.yml
       - .github/workflows/docker.yml
-      - .github/workflows/preview.yml
   pull_request:
     paths: *preview-paths
   workflow_dispatch:
