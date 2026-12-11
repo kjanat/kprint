@@ -46,12 +46,15 @@ jobs:
           relevant="$(jq -r --argjson limit "${limit}" '
             def metadata: test("^(docs/|deployment/|website/|[.]github/ISSUE_TEMPLATE/|[.]github/PULL_REQUEST_TEMPLATE[.]md$|renovate[.]json$)");
             def deno: . == "deno.lock" or . == "deno.jsonc";
+            def routing: IN(".github/workflows/ci.yml", ".github/workflows/bench.yml", ".github/workflows/preview.yml");
+            def trace: startswith("crates/kprint-development/trace_analyzer/");
+            def embedded: IN("crates/kprint-development/trace_analyzer/app.js", "crates/kprint-development/trace_analyzer/app.css");
             flatten
             | ([.[] | .filename, .previous_filename // empty]) as $paths
             | (length == 0 or length >= $limit) as $unknown
-            | ($unknown or any($paths[]; (metadata or deno) | not)) as $code
+            | ($unknown or any($paths[]; (metadata or deno or routing or (trace and (embedded | not))) | not)) as $code
             | any($paths[]; deno) as $tooling
-            | [$code, ($code or $tooling or any($paths[]; startswith("deployment/"))), ($code or $tooling)] | @tsv
+            | [$code, ($code or $tooling or any($paths[]; startswith("deployment/"))), ($unknown or any($paths[]; trace or . == ".github/workflows/ci.yml"))] | @tsv
           ' <<< "${files}")"
           IFS=$'\t' read -r code npm trace <<< "${relevant}"
           printf 'code=%s\nnpm=%s\ntrace=%s\n' "${code}" "${npm}" "${trace}" >> "${GITHUB_OUTPUT}"
@@ -140,9 +143,12 @@ jobs:
       - uses: denoland/setup-deno@22d081ff2d3a40755e97629de92e3bcbfa7cf2ed # v2
         with: { deno-version: v2.9.8 }
       - name: Check the generated trace analyzer script
+        working-directory: crates/kprint-development/trace_analyzer
         run: |
-          deno task --cwd crates/kprint-development/trace_analyzer build
-          git diff --exit-code -- crates/kprint-development/trace_analyzer/app.js
+          deno install --frozen
+          deno task check
+          deno task build
+          git diff --exit-code -- app.js
 
   npm-release:
     name: npm release validation
