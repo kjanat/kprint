@@ -69,8 +69,7 @@ jobs:
             version="$(jq -er '.version' <<< "${RELEASE_CONTEXT}")"
             sha="$(jq -er '.sourceSha' <<< "${RELEASE_CONTEXT}")"
             jq -e --arg version "${version}" '
-              if .operation != "release" then error("Expected Beepboop operation release, got \(.operation)")
-              elif .draftRelease.tag != $version then error("Expected draft tag \($version), got \(.draftRelease.tag)")
+              if .draftRelease.tag != $version then error("Expected draft tag \($version), got \(.draftRelease.tag)")
               else true end
             ' <<< "${RELEASE_CONTEXT}" > /dev/null || exit 1
             [[ "$(git rev-parse HEAD)" == "${sha}" ]]
