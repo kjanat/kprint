@@ -1,6 +1,6 @@
 {
   "imports": {
-    "@david/dax": "jsr:@david/dax@0.45.0",
+    "@david/dax": "jsr:@david/dax@0.50.2",
     "@std/cli": "jsr:@std/cli@^1.0.0",
     "@std/yaml": "jsr:@std/yaml@^1.0.0",
     "@types/decompress": "npm:@types/decompress@4.2.7",
