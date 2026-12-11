@@ -2,14 +2,27 @@
 
 ## [Unreleased]
 
+## [0.66.0] (2026-12-11)
+
 ### Added
 
-- The native Markdown formatter uses the formatting engine from upstream 0.29.0. Exact Markdown 0.29.0 plugin references select it, and it formats multiple fences concurrently and reports embedded formatter errors with their line numbers.
+- The native Markdown formatter uses the formatting engine from upstream 0.29.0. Exact Markdown 0.29.0 plugin references select it, and it formats multiple fences concurrently and reports embedded formatter errors with their line numbers. [#114](https://github.com/kjanat/kprint/pull/114)
 - Wasm schema 5 and process schema 6 let plugins delegate embedded code by language name. kprint selects a formatter in the enclosing file's configuration scope. Path-based delegation remains available to plugins on the supported older schemas.
+- Independently versioned GitHub Actions install kprint, format files, or check formatting. They download and verify the CLI from public release assets without a GitHub token. [#117](https://github.com/kjanat/kprint/pull/117)
+
+### Changed
+
+- Updated Wasmtime to 51 and migrated HTTP downloads to ureq 3. The existing TLS provider and native certificate support are retained. [#135](https://github.com/kjanat/kprint/pull/135) [#137](https://github.com/kjanat/kprint/pull/137) [#150](https://github.com/kjanat/kprint/pull/150)
 
 ### Fixed
 
 - Notebook cells and untitled documents use the same formatter selection for eligibility, range support and formatting.
+- The shell installer can extract release archives with Windows' built-in `tar.exe` when `unzip` is unavailable. [#119](https://github.com/kjanat/kprint/pull/119)
+- Windows builds defer loading `userenv.dll` until it is needed instead of loading it at startup. [#148](https://github.com/kjanat/kprint/pull/148)
+
+### Security
+
+- Updated `serde_json`, `url`, Tokio, and Wasmtime to pick up upstream security fixes. [#118](https://github.com/kjanat/kprint/pull/118) [#119](https://github.com/kjanat/kprint/pull/119) [#121](https://github.com/kjanat/kprint/pull/121) [#120](https://github.com/kjanat/kprint/pull/120)
 
 ## [0.65.0] (2026-11-26)
 
@@ -194,7 +207,8 @@
 - kprint re-checks a cached remote configuration file after an hour, or after an immutable response's `max-age`. When the check fails, it uses the cached copy.
 - Shell completions complete option values. `--excludes`, `--excludes-override`, `--includes-override` and `--plugins` can repeat, and a bare `--config-discovery` uses the default mode.
 
-[Unreleased]: https://github.com/kjanat/kprint/compare/0.65.0...HEAD
+[Unreleased]: https://github.com/kjanat/kprint/compare/0.66.0...HEAD
+[0.66.0]: https://github.com/kjanat/kprint/compare/0.65.0...0.66.0
 [0.65.0]: https://github.com/kjanat/kprint/compare/0.64.1...0.65.0
 [0.64.1]: https://github.com/kjanat/kprint/compare/0.64.0...0.64.1
 [0.64.0]: https://github.com/kjanat/kprint/compare/0.63.0...0.64.0
