@@ -70,7 +70,7 @@ rand                      = "0.9"
 rustc-hash                = "2"
 rustls.version            = "0.23"
 rustls.default-features   = false
-rustls-native-certs       = "0.7"
+rustls-native-certs       = "0.8"
 rustls-pemfile            = "2.1"
 schemars                  = "1.2"
 serde.version             = "1"
@@ -98,7 +98,7 @@ toml_edit                 = "0.25"
 tower-lsp                 = { package = "deno_tower_lsp", version = "0.5" }
 twox-hash                 = "2"
 unicode-width             = "0.2"
-ureq.version              = "2"
+ureq.version              = "3"
 ureq.default-features     = false
 url                       = "2"
 wasmi.version             = "2"
