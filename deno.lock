@@ -9,6 +9,7 @@
     "jsr:@david/dax@0.45.0": "0.45.0",
     "jsr:@david/path@0.2": "0.2.0",
     "jsr:@david/which@~0.4.1": "0.4.2",
+    "jsr:@deno-library/compress@0.5.6": "0.5.6",
     "jsr:@deno-library/crc32@1.0.2": "1.0.2",
     "jsr:@deno/loader@0.5.0": "0.5.0",
     "jsr:@std/bytes@^1.0.2": "1.0.6",
@@ -127,6 +128,17 @@
     },
     "@david/which@0.4.2": {
       "integrity": "440ee262bc0673b57a39ad4d0dc5673e515ddd41c049a55b2588a0881e5d4a8c"
+    },
+    "@deno-library/compress@0.5.6": {
+      "integrity": "9d76e37e7682fc8d3d99d5641a7af454ce4689b1df3fd3062141a1deb64453cd",
+      "dependencies": [
+        "jsr:@deno-library/crc32",
+        "jsr:@std/fs@1.0.5",
+        "jsr:@std/io@0.225.0",
+        "jsr:@std/path@1.0.8",
+        "jsr:@std/tar",
+        "jsr:@zip-js/zip-js"
+      ]
     },
     "@deno-library/crc32@1.0.2": {
       "integrity": "d2061bfee30c87c97f285dfca0fdc4458e632dc072a33ecfc73ca5177a5a39a0"
@@ -1421,34 +1433,6 @@
     "https://cdn.jsdelivr.net/gh/ventojs/vento@2.4.0/plugins/set.ts": "cbe42b771a04203b6fc1c178e655fa2536ab90ae67e52c083cf7c71f37c62711",
     "https://cdn.jsdelivr.net/gh/ventojs/vento@2.4.0/plugins/trim.ts": "8d33271327b09ffd8f569ebde85125b1324fa9538a54d6072ac97a9fb5d24264",
     "https://cdn.jsdelivr.net/gh/ventojs/vento@2.4.0/plugins/unescape.ts": "1c56f0310c7757880df7684fc6b7bf9efd27fdb6b929b89626802f5a99cb93ee",
-    "https://deno.land/x/compress@v0.5.6/brotli/mod.ts": "f3874429386eb327d4b66fa695dc3a2100b4d4d3ca7bf6557a4ca839e03b7c0f",
-    "https://deno.land/x/compress@v0.5.6/deps.ts": "98e86d5bf38e42bcbc2ffec3418800f2fd7583bc4c07776ac87b08d37ed41b18",
-    "https://deno.land/x/compress@v0.5.6/gzip/gzip.ts": "36ebf496b1babbd8643ebfab4f91f026281a34088bb85ea5bc6f08576a2127a9",
-    "https://deno.land/x/compress@v0.5.6/gzip/gzip_file.ts": "0530c5d99b12219aa09c35c0936606776591999bbc05ed9501f75e4877a18be8",
-    "https://deno.land/x/compress@v0.5.6/gzip/gzip_stream.ts": "edb5e39e45b87fafd419028870815f34e9c3ddfb37d299f04448f175296f7f1e",
-    "https://deno.land/x/compress@v0.5.6/gzip/mod.ts": "4ade8edbe01b54a84f289351e137ebdfc040a74cd616636770cf1724fbf522d1",
-    "https://deno.land/x/compress@v0.5.6/gzip/writer_gunzip.ts": "aaba9f3d287c3de4ead271f23b9fbe2a920977f905aa4765815929b02c68d646",
-    "https://deno.land/x/compress@v0.5.6/gzip/writer_gzip.ts": "6b4dab964d670e573505dfdeab115cea2e87bfa488328c5ad6ff5eb8172a5863",
-    "https://deno.land/x/compress@v0.5.6/interface.ts": "ad2299fcfb045ed8154702799d1509832a864104185feb44f4a925093ad66a45",
-    "https://deno.land/x/compress@v0.5.6/mod.ts": "92e8881de3f43eec02c0add222643bd29c2dd79e4f4e43f0d137430a7cdcb366",
-    "https://deno.land/x/compress@v0.5.6/tar/mod.ts": "b11d85c54f5a32d4f8f3087873c3a1dc036b75ded0408946cc92150703acfd38",
-    "https://deno.land/x/compress@v0.5.6/tgz/mod.ts": "267258390a8667f918ba3aeb310e2682fed7b4a24c02488a493940cf58f848cb",
-    "https://deno.land/x/compress@v0.5.6/utils/uint8.ts": "82010f0e2f69465ff368e581af42799e89ed051d5279d2c22c7eaf00c6ea2a03",
-    "https://deno.land/x/compress@v0.5.6/zip/mod.ts": "f3e5622669c9f327f513ff54fd22b99c2fb64e7519ce4e2df87f0cd3ece9c6be",
-    "https://deno.land/x/compress@v0.5.6/zlib/deflate.ts": "22296ec1d22a357d1ae278dfff45e2533c9cc83d2248434cef3b82675d03c484",
-    "https://deno.land/x/compress@v0.5.6/zlib/inflate.ts": "4600d217d30805e6d80c4dcb2b456865898b67f5a3be034fcfa6054190d9ddfb",
-    "https://deno.land/x/compress@v0.5.6/zlib/mod.ts": "4dca9c1e934b7ab27f31c318abd7bfd39b09be96fd76ba27bd46f3a4e73b4ad0",
-    "https://deno.land/x/compress@v0.5.6/zlib/zlib/adler32.ts": "3d13628538e4a0c20b4c2eb73c644cfe85c0b2198828c6ec252b597954f17274",
-    "https://deno.land/x/compress@v0.5.6/zlib/zlib/crc32.ts": "0116b72a9e0d13274805d197df46d6741b799b54536c008217365b92a12dc8a6",
-    "https://deno.land/x/compress@v0.5.6/zlib/zlib/deflate.ts": "5b04946b76188953b3c6c808ff5004899d810075a500eea2b01aacc202f72b56",
-    "https://deno.land/x/compress@v0.5.6/zlib/zlib/gzheader.ts": "03216ac10d84e2830c6deede614e7adbcacd923c48a15213e204c23fcaaa6377",
-    "https://deno.land/x/compress@v0.5.6/zlib/zlib/inffast.ts": "5adfb27c98b0d49d468195b651880173220cbbd7c7dbb0663e0268f3857cb2f8",
-    "https://deno.land/x/compress@v0.5.6/zlib/zlib/inflate.ts": "92e73581121f675e6cbf8064bf1bee4c6bedcf710722d72589d27503916747fd",
-    "https://deno.land/x/compress@v0.5.6/zlib/zlib/inftrees.ts": "a3b9d35c25309653a1b2830803fbb83f8c808056c7c69cd5d6761cc2b6a9e954",
-    "https://deno.land/x/compress@v0.5.6/zlib/zlib/messages.ts": "69278c7f7cb1769f472b676da35aad57d642fc5c78642b368200cad223b4fde1",
-    "https://deno.land/x/compress@v0.5.6/zlib/zlib/status.ts": "6e27b66b6ce864e5fc2c2d9771b6078dd5007245eff5a13840651d2c62b3d1a5",
-    "https://deno.land/x/compress@v0.5.6/zlib/zlib/trees.ts": "142a3dee0168e947ce967156aca9b76df4a652ff6ff3f0d884a2128c737df0e2",
-    "https://deno.land/x/compress@v0.5.6/zlib/zlib/zstream.ts": "1bec7df2a16bc564f7e38ad05db3a57610adedc8e2ce3b7aaeeca325bf469ec3",
     "https://esm.sh/gh/actions/github-script@v9.0.0": "64da0cc1fe9ac17f3097719d31381e22dfdba38c274e5576e77f1c975f28b6cd",
     "https://esm.sh/gh/actions/github-script@v9.0.0/denonext/github-script.mjs": "156821044e17c7bb610cd8f543fe1872d1c8d511475b705101236a883336f17a",
     "https://esm.sh/monaco-editor@0.57.0/denonext/monaco-editor.bundle.mjs": "bffeceed30203d2f2be763bf83d104e805f909b5f10b8e2b8055248790be7f6f",
@@ -1485,6 +1469,7 @@
       },
       "website": {
         "dependencies": [
+          "jsr:@deno-library/compress@0.5.6",
           "npm:markdown-it-anchor@10.1.0"
         ]
       },
