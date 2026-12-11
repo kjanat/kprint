@@ -7,7 +7,7 @@ use std::time::UNIX_EPOCH;
 use super::LogFn;
 use super::WasmHostState;
 use anyhow::Result;
-use rand::RngCore;
+use rand::Rng;
 
 pub trait LogOutput {
   fn permits_sleep(&self) -> bool {

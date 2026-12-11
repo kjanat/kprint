@@ -114,6 +114,7 @@ impl<TProxyUrlProvider: ProxyProvider> AgentStore<TProxyUrlProvider> {
             if ignored.0.is_empty() { "all" } else { "some" }
           );
         }
+        #[expect(deprecated, reason = "Keep the existing ring provider until a backend migration is tested")]
         let previous_provider = rustls::crypto::ring::default_provider().install_default();
         debug_assert!(previous_provider.is_ok());
       });
