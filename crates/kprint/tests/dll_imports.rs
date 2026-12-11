@@ -29,6 +29,7 @@ powrprof.dll: delay
 psapi.dll: delay
 shell32.dll: eager
 user32.dll: eager
+userenv.dll: delay
 ws2_32.dll: delay
 ";
 

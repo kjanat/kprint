@@ -41,6 +41,7 @@ fn set_windows_delay_load_dlls() {
     "pdh",      // sysinfo CPU usage—only while throttling CPU during a long format run
     "powrprof", // sysinfo CPU usage—only while throttling CPU during a long format run
     "psapi",    // sysinfo process info—only during plugin cache cleanup of a locked dir
+    "userenv",  // home directory fallback when resolving an executable path
   ];
   for dll in dlls {
     println!("cargo:rustc-link-arg-bin=kprint=/delayload:{dll}.dll");
