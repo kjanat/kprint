@@ -75,7 +75,7 @@ Deno.test("managed publication plans the complete matrix at the approved signed 
 });
 
 Deno.test("managed publication rejects other operations before writing the plan", async () => {
-  const result = await runPlan({ RELEASE_CONTEXT: context.replace('"release"', '"prepare"') });
+  const result = await runPlan({ RELEASE_CONTEXT: context.replace("\"release\"", "\"prepare\"") });
   deepStrictEqual(result.code, 1);
   deepStrictEqual(result.output, "");
   match(result.error, /Expected Beepboop operation release, got prepare/);
