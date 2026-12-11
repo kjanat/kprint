@@ -1,9 +1,22 @@
 name: Benchmark
 on:
   pull_request:
-    paths-ignore:
-      - deployment/**
-      - website/**
+    paths:
+      - Cargo.toml
+      - Cargo.lock
+      - .cargo/**
+      - rust-toolchain.toml
+      - crates/**
+      - "!crates/**/*.md"
+      - wit/**
+      - kprint.toml
+      - tombi.toml
+      - deno.jsonc
+      - deno.lock
+      - .github/bench/**
+      - .github/scripts/bench.ts
+      - .github/scripts/deno.jsonc
+      - .github/workflows/bench.yml
 permissions: { contents: read }
 concurrency:
   group: "${{ github.workflow }}-${{ github.event.pull_request.number }}"
