@@ -101,11 +101,11 @@ impl<TProxyUrlProvider: ProxyProvider> AgentStore<TProxyUrlProvider> {
   }
 
   fn build_agent(&self, kind: AgentKind, proxy: Option<&str>) -> Result<ureq::Agent> {
-    static INSTALLED_PROVIDER: std::sync::OnceLock<()> = std::sync::OnceLock::new();
+    static CERTIFICATE_WARNING: std::sync::OnceLock<()> = std::sync::OnceLock::new();
     let proxy = proxy.map(ureq::Proxy::new).transpose()?;
     let needs_tls = kind == AgentKind::Https || proxy.as_ref().is_some_and(|proxy| proxy.protocol() == ureq::ProxyProtocol::Https);
     let tls = if needs_tls {
-      INSTALLED_PROVIDER.get_or_init(|| {
+      CERTIFICATE_WARNING.get_or_init(|| {
         if let Some(ignored) = &self.unsafely_ignore_certificates {
           log_warn!(
             self.logger,
@@ -114,8 +114,6 @@ impl<TProxyUrlProvider: ProxyProvider> AgentStore<TProxyUrlProvider> {
             if ignored.0.is_empty() { "all" } else { "some" }
           );
         }
-        let previous_provider = rustls::crypto::ring::default_provider().install_default();
-        debug_assert!(previous_provider.is_ok());
       });
 
       #[allow(clippy::disallowed_methods)]
