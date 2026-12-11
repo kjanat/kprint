@@ -75,18 +75,17 @@ fn load_store(logger: &Logger, store: CaStore, root_cert_store: &mut RootCertSto
     CaStore::Mozilla => {
       root_cert_store.roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
     }
-    CaStore::System => match rustls_native_certs::load_native_certs() {
-      Ok(roots) => {
-        for root in roots {
-          if let Err(err) = root_cert_store.add(root) {
-            log_debug!(logger, "Failed to add native cert to root cert store. {:#}", err);
-          }
+    CaStore::System => {
+      let result = rustls_native_certs::load_native_certs();
+      for root in result.certs {
+        if let Err(err) = root_cert_store.add(root) {
+          log_debug!(logger, "Failed to add native cert to root cert store. {:#}", err);
         }
       }
-      Err(err) => {
+      for err in result.errors {
         log_warn!(logger, "Failed loading native certs. {:#}", err);
       }
-    },
+    }
   }
 }
 

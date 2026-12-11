@@ -55,7 +55,7 @@ thiserror           = { workspace = true }
 tokio               = { workspace = true, features = ["io-std"] }
 tokio-util          = { workspace = true }
 toml_edit           = { workspace = true }
-ureq                = { workspace = true, features = ["gzip", "socks-proxy", "tls"] }
+ureq                = { workspace = true, features = ["gzip", "socks-proxy"] }
 url                 = { workspace = true }
 webpki-roots        = { workspace = true }
 

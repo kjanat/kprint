@@ -12,9 +12,18 @@ use anyhow::Result;
 use anyhow::bail;
 use deno_terminal::colors;
 use parking_lot::Mutex;
+use ureq::unversioned::resolver::DefaultResolver;
+use ureq::unversioned::resolver::ResolvedSocketAddrs;
+use ureq::unversioned::resolver::Resolver;
+use ureq::unversioned::transport::Connector;
+use ureq::unversioned::transport::DefaultConnector;
+use ureq::unversioned::transport::NextTimeout;
 use url::Url;
 
+use self::tls::TlsConnector;
 use self::unsafe_certs::NoCertificateVerification;
+
+mod tls;
 
 use super::Logger;
 use super::certs::get_root_cert_store;
@@ -93,8 +102,9 @@ impl<TProxyUrlProvider: ProxyProvider> AgentStore<TProxyUrlProvider> {
 
   fn build_agent(&self, kind: AgentKind, proxy: Option<&str>) -> Result<ureq::Agent> {
     static INSTALLED_PROVIDER: std::sync::OnceLock<()> = std::sync::OnceLock::new();
-    let mut agent = ureq::AgentBuilder::new();
-    if kind == AgentKind::Https {
+    let proxy = proxy.map(ureq::Proxy::new).transpose()?;
+    let needs_tls = kind == AgentKind::Https || proxy.as_ref().is_some_and(|proxy| proxy.protocol() == ureq::ProxyProtocol::Https);
+    let tls = if needs_tls {
       INSTALLED_PROVIDER.get_or_init(|| {
         if let Some(ignored) = &self.unsafely_ignore_certificates {
           log_warn!(
@@ -118,14 +128,16 @@ impl<TProxyUrlProvider: ProxyProvider> AgentStore<TProxyUrlProvider> {
           .dangerous()
           .set_certificate_verifier(Arc::new(NoCertificateVerification::new(unsafe_certificates.0.clone(), root_store)?));
       }
-      agent = agent.tls_config(Arc::new(config));
-    }
-    agent = agent.redirects(0);
-    if let Some(proxy) = proxy {
-      agent = agent.proxy(ureq::Proxy::new(proxy)?);
-    }
-    agent = agent.resolver(self.resolver.clone());
-    Ok(agent.build())
+      Some(Arc::new(config))
+    } else {
+      None
+    };
+    let config = ureq::Agent::config_builder().max_redirects(0).proxy(proxy).build();
+    Ok(ureq::Agent::with_parts(
+      config,
+      DefaultConnector::new().chain(TlsConnector(tls)),
+      self.resolver.clone(),
+    ))
   }
 }
 
@@ -178,7 +190,7 @@ impl BoundedResolver {
   }
 }
 
-impl ureq::Resolver for BoundedResolver {
+impl BoundedResolver {
   fn resolve(&self, netloc: &str) -> std::io::Result<Vec<SocketAddr>> {
     let Some(deadline) = REQUEST_DEADLINE.get() else {
       return (self.lookup)(netloc);
@@ -196,6 +208,29 @@ impl ureq::Resolver for BoundedResolver {
       move || drop(sender.send(lookup(&netloc)))
     })?;
     receiver.recv_timeout(remaining).unwrap_or_else(|_| Err(timed_out()))
+  }
+}
+
+impl std::fmt::Debug for BoundedResolver {
+  fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+    f.write_str("BoundedResolver")
+  }
+}
+
+impl Resolver for BoundedResolver {
+  fn resolve(&self, uri: &ureq::http::Uri, _: &ureq::config::Config, _: NextTimeout) -> Result<ResolvedSocketAddrs, ureq::Error> {
+    let netloc = uri
+      .scheme()
+      .zip(uri.authority())
+      .and_then(|(scheme, authority)| DefaultResolver::host_and_port(scheme, authority))
+      .ok_or_else(|| ureq::Error::BadUri(uri.to_string()))?;
+    let mut result = self.empty();
+    for address in self.resolve(&netloc)? {
+      if result.try_push(address).is_err() {
+        break;
+      }
+    }
+    if result.is_empty() { Err(ureq::Error::HostNotFound) } else { Ok(result) }
   }
 }
 
@@ -411,18 +446,18 @@ impl RealUrlDownloader {
     max_len: Option<usize>,
     agent: &ureq::Agent,
   ) -> Result<Option<DownloadedFile>, AttemptError> {
-    let mut request = agent.request_url("GET", url);
+    let mut request = agent.get(url.as_str());
     if let Some(deadline) = deadline {
       // the whole request, reading the response included, gives up at the
       // deadline, and so does looking up the host (see `BoundedResolver`)
       match deadline.checked_duration_since(Instant::now()) {
-        Some(remaining) if !remaining.is_zero() => request = request.timeout(remaining),
+        Some(remaining) if !remaining.is_zero() => request = request.config().timeout_global(Some(remaining)).build(),
         _ => return Err(AttemptError::timed_out(anyhow::anyhow!("Error downloading {} - Timed out.", url))),
       }
     }
     let resp = match BoundedResolver::with_request_deadline(deadline, || request.call().map_err(Box::new)) {
       Ok(resp) => resp,
-      Err(err) if matches!(err.as_ref(), ureq::Error::Status(404, _)) => {
+      Err(err) if matches!(err.as_ref(), ureq::Error::StatusCode(404)) => {
         return Ok(None);
       }
       Err(err) => {
@@ -432,11 +467,17 @@ impl RealUrlDownloader {
       }
     };
 
-    let status = resp.status();
+    let status = resp.status().as_u16();
     let headers: HashMap<String, String> = resp
-      .headers_names()
-      .into_iter()
-      .filter_map(|name| resp.header(&name).map(|value| (name, value.to_string())))
+      .headers()
+      .keys()
+      .filter_map(|name| {
+        resp
+          .headers()
+          .get(name)
+          .and_then(|value| value.to_str().ok())
+          .map(|value| (name.to_string(), value.to_string()))
+      })
       .collect();
 
     if (300..400).contains(&status) {
@@ -451,7 +492,7 @@ impl RealUrlDownloader {
     {
       return Err(response_too_large_error(url, Some(len), max_len).into());
     }
-    let mut reader = resp.into_reader();
+    let mut reader = resp.into_body().into_reader();
     let content = match read_response(
       url,
       retry_count,
@@ -503,21 +544,16 @@ impl From<anyhow::Error> for AttemptError {
 /// Whether a request failed by timing out: by the request's time limit, or
 /// by the host lookup's (see [`BoundedResolver`]).
 fn is_timeout(err: &ureq::Error) -> bool {
-  let ureq::Error::Transport(transport) = err else {
-    return false;
-  };
-  let mut source = std::error::Error::source(transport);
-  while let Some(err) = source {
-    if err.downcast_ref::<std::io::Error>().is_some_and(is_io_timeout) {
-      return true;
-    }
-    source = err.source();
+  match err {
+    ureq::Error::Timeout(_) => true,
+    ureq::Error::Io(err) => is_io_timeout(err),
+    _ => false,
   }
-  transport.kind() == ureq::ErrorKind::Io && transport.to_string().contains("timed out")
 }
 
 fn is_io_timeout(err: &std::io::Error) -> bool {
   matches!(err.kind(), std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock)
+    || matches!(err.get_ref().and_then(|err| err.downcast_ref::<ureq::Error>()), Some(ureq::Error::Timeout(_)))
 }
 
 fn read_response(
@@ -605,12 +641,12 @@ mod test {
 
     let agent = agent_store.get(super::AgentKind::Http, &"http://example.com".parse().unwrap()).unwrap();
     let agent2 = agent_store.get(super::AgentKind::Http, &"http://other.com".parse().unwrap()).unwrap();
-    assert_eq!(format!("{:?}", agent), format!("{:?}", agent2));
-    assert!(format!("{:?}", agent).contains("p@ssw0rd"));
+    for agent in [agent, agent2] {
+      assert_eq!(agent.config().proxy().and_then(ureq::Proxy::password), Some("p@ssw0rd"));
+    }
 
     let agent3 = agent_store.get(super::AgentKind::Http, &"http://dprint.dev".parse().unwrap()).unwrap();
-    assert_ne!(format!("{:?}", agent), format!("{:?}", agent3));
-    assert!(!format!("{:?}", agent3).contains("p@ssw0rd"));
+    assert!(agent3.config().proxy().is_none());
   }
 
   #[test]
@@ -700,7 +736,7 @@ mod test {
 
   /// Starts a local server that does `respond` with each connection, and
   /// counts the connections.
-  fn start_local_server(respond: fn(TcpStream)) -> (String, Arc<AtomicUsize>) {
+  fn start_local_server(respond: impl Fn(TcpStream) + Copy + Send + 'static) -> (String, Arc<AtomicUsize>) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("http://{}/schema.json", listener.local_addr().unwrap());
     let connections = Arc::new(AtomicUsize::new(0));
@@ -741,6 +777,29 @@ mod test {
       .download(&url, None, Some(max_len))
       .map(|file| file.map(|file| file.content))
       .map_err(|err| err.to_string())
+  }
+
+  #[test]
+  fn leaves_redirects_to_the_caller_and_reports_missing_files() {
+    for (response, expected_location) in [
+      (b"HTTP/1.1 302 Found\r\nLocation: /next\r\nContent-Length: 0\r\n\r\n".as_slice(), Some("/next")),
+      (b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n".as_slice(), None),
+    ] {
+      let (url, requests) = start_local_server(move |mut stream| {
+        let _ = stream.read(&mut [0; 1024]);
+        stream.write_all(response).unwrap();
+      });
+      let result = create_silent_downloader().download(&super::Url::parse(&url).unwrap(), None, None).unwrap();
+      match expected_location {
+        Some(location) => {
+          let file = result.unwrap();
+          assert_eq!(file.headers.get("location").map(String::as_str), Some(location));
+          assert!(file.content.is_empty());
+        }
+        None => assert!(result.is_none()),
+      }
+      assert_eq!(requests.load(Ordering::SeqCst), 1);
+    }
   }
 
   #[test]
@@ -821,8 +880,6 @@ mod test {
 
   #[test]
   fn a_host_lookup_gives_up_at_the_requests_deadline() {
-    use ureq::Resolver;
-
     let lookups = Arc::new(AtomicUsize::new(0));
     let stalled = BoundedResolver::new(stalled_lookup(&lookups));
     let start = Instant::now();
