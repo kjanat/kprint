@@ -1,6 +1,6 @@
 {
   "tasks": {
-    "lume": "echo \"import 'lume/cli.ts'\" | deno run -A -",
+    "lume": "deno run -A lume.ts",
     "build:ci": "deno task build && cp -r playground/dist _site/playground",
     "build": "deno task lume",
     "serve": "deno task lume -s",
