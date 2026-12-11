@@ -50,8 +50,7 @@
       "matchPackageNames": ["wasmi", "wasmi_*", "wasmtime", "wasmtime-*", "wasmparser", "wat", "wast"],
       "groupName": "Rust Wasm runtimes and tools",
       "groupSlug": "rust-wasm"
-    }
-,
+    },
     {
       "matchManagers": ["cargo"],
       "matchUpdateTypes": ["major", "minor", "patch"],
