@@ -8,13 +8,15 @@ on:
       - rust-toolchain.toml
       - crates/**
       - "!crates/**/*.md"
+      - "!crates/kprint-development/trace_analyzer/**"
+      - crates/kprint-development/trace_analyzer/app.js
+      - crates/kprint-development/trace_analyzer/app.css
       - wit/**
       - kprint.toml
       - tombi.toml
       - .github/bench/**
       - .github/scripts/bench.ts
       - .github/scripts/deno.jsonc
-      - .github/workflows/bench.yml
 permissions: { contents: read }
 concurrency:
   group: "${{ github.workflow }}-${{ github.event.pull_request.number }}"

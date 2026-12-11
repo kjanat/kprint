@@ -63,9 +63,5 @@ webpki-roots        = { workspace = true }
 kprint-test-support = { workspace = true, features = ["plugins"] }
 pretty_assertions   = { workspace = true }
 
-[target.'cfg(target_os = "freebsd")'.dependencies]
-# mio 0.8 (via crossterm 0.27) uses libc::NOTE_PCTRLMASK, which libc 0.2.190 removed for FreeBSD.
-libc = ">=0.2.149, <0.2.190"
-
 [target."cfg(unix)".dependencies]
 signal-hook = { workspace = true }

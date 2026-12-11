@@ -159,7 +159,7 @@ mod test {
     // conhost.exe Windows starts for a console program's console)
     let program = if cfg!(windows) { "ping" } else { "sleep" };
     let is_program = |process: &sysinfo::Process| process.name().to_string_lossy().to_ascii_lowercase().trim_end_matches(".exe") == program;
-    let mut system = System::new();
+    let mut system = System::new().expect("process inspection must be supported on the test platform");
     let started = wait_until(|| {
       system.refresh_processes(ProcessesToUpdate::All, true);
       system

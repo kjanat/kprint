@@ -54,7 +54,6 @@
     "jsr:@std/yaml@^1.0.5": "1.2.0",
     "jsr:@zip-js/zip-js@2.7.53": "2.7.53",
     "npm:@dprint/formatter@0.5.1": "0.5.1",
-    "npm:@types/d3@6.7.8": "6.7.8",
     "npm:@types/decompress@4.2.7": "4.2.7",
     "npm:@types/node@24.19.1": "24.19.1",
     "npm:@types/nunjucks@3.2.6": "3.2.6",
@@ -487,174 +486,11 @@
       ],
       "scripts": true
     },
-    "@types/d3-array@2.12.8": {
-      "integrity": "sha512-k+ozvEjpOc1etEyZYq/HnUtuuXuhc5OWgD2Dfvo1eLvuDTq3X2S+t8CaqNMzYxeGB6zhrQt+h8Lh8psRs3wMCA=="
-    },
-    "@types/d3-axis@2.1.6": {
-      "integrity": "sha512-X/CazlQun7XcSbRhaxwr605neUIGiUeURvsOGAIdvH1nD6o25pzkdxPNe7XcTKyRJeShlubjsUEG9tNeZZdRaQ==",
-      "dependencies": [
-        "@types/d3-selection"
-      ]
-    },
-    "@types/d3-brush@2.1.5": {
-      "integrity": "sha512-ycizd1l+vIceUIO+JA6HAjivlXSGlDbqKXe4Q8cjUPtY/NMkz6CvpcBqzLPRa9iMDqRnUQHwSIEakb0sX+PM2A==",
-      "dependencies": [
-        "@types/d3-selection"
-      ]
-    },
-    "@types/d3-chord@2.0.6": {
-      "integrity": "sha512-PTZyfJ7z9Ttl7joKRfyBl0icMYAMRj4n5trsE9Iinipp8Fe0DlwK6xwboWWMTEaj6Vzko68brnpvpoDl4qAKwA=="
-    },
-    "@types/d3-color@2.0.6": {
-      "integrity": "sha512-tbaFGDmJWHqnenvk3QGSvD3RVwr631BjKRD7Sc7VLRgrdX5mk5hTyoeBL6rXZaeoXzmZwIl1D2HPogEdt1rHBg=="
-    },
-    "@types/d3-contour@2.0.7": {
-      "integrity": "sha512-oJNOYtQzKY+04lhEr4aTnW2IrCVK5jiF2YMJf687HV5dIGsOgM8Xc15uSuu9zu4FYOJJ/FTqVaspHFR9pxVNTg==",
-      "dependencies": [
-        "@types/d3-array",
-        "@types/geojson"
-      ]
-    },
-    "@types/d3-delaunay@5.3.4": {
-      "integrity": "sha512-GEQuDXVKQvHulQ+ecKyCubOmVjXrifAj7VR26rWVAER/IbWemaT/Tmo84ESiTtoDghg5ILdMZH7pYXQEt/Vu9A=="
-    },
-    "@types/d3-dispatch@2.0.4": {
-      "integrity": "sha512-63uJJO3Eflu1tYXjD+Gmkk5Bc/ribIWyCnOfAY+WB9ihBw7Tdd1IRKZ34ASxy+Dzlg+lOT5+ZHCSZw0V+UNAEQ=="
-    },
-    "@types/d3-drag@2.0.5": {
-      "integrity": "sha512-VbvN7t3TelH6R0cKVXkOXmDiC7pRhtoodiPZ94p0n9TayGqg0Z/5vSxsPelVsZyVzloEo2kdZ7BO1n9ezWux+w==",
-      "dependencies": [
-        "@types/d3-selection"
-      ]
-    },
-    "@types/d3-dsv@2.0.9": {
-      "integrity": "sha512-mjbmiSz8p7rCCyan4Ai6Rxqtp4MW447RfyKPfE1VaFl61l/nkLsFObF26X279eQMjHqGKDI2kdx26qEdkLAVBQ=="
-    },
-    "@types/d3-ease@2.0.4": {
-      "integrity": "sha512-DGh1MzShlCPTTau4+C8JLJjKt9sT9LgGZokYFx8fSxy+Z6fHns/Lc+lwTc4owuq8FwCDg7Mw2/mp0G8S5DBm7Q=="
-    },
-    "@types/d3-fetch@2.0.5": {
-      "integrity": "sha512-azKhvVVUbAK6sJy22b9t8TtsGmPlauU9aGVLSP5cGYSWMCbtMRf3nGz58Eu+UgP1u3VEK+12JVc4HB1MMeVaSg==",
-      "dependencies": [
-        "@types/d3-dsv"
-      ]
-    },
-    "@types/d3-force@2.1.7": {
-      "integrity": "sha512-x5pvWw0HUBrcpMaMOd70ICEL27gOeC9hyhilTc+OP+4tErgEg3w+fZWA475eTrG7gi8BB0TNdfGRprpy09Vo9A=="
-    },
-    "@types/d3-format@2.0.5": {
-      "integrity": "sha512-ntJZQfz4BK8m53vkUVk+3PE7PHr9esrfVkClxebcMNP/4N1F0rPdzv9hKNqx2gZBRHSYg1kQumeUDIrHDpQGwQ=="
-    },
-    "@types/d3-geo@2.0.7": {
-      "integrity": "sha512-RIXlxPdxvX+LAZFv+t78CuYpxYag4zuw9mZc+AwfB8tZpKU90rMEn2il2ADncmeZlb7nER9dDsJpRisA3lRvjA==",
-      "dependencies": [
-        "@types/geojson"
-      ]
-    },
-    "@types/d3-hierarchy@2.0.5": {
-      "integrity": "sha512-t/xXqB6MXT6Hp0BgFV00ZonpZbs9fUtYPM3QzqOlmghefovpnnxEN7mAdUqE/mNinRI/eR8gewDAobFJA0TNBw=="
-    },
-    "@types/d3-interpolate@2.0.5": {
-      "integrity": "sha512-UINE41RDaUMbulp+bxQMDnhOi51rh5lA2dG+dWZU0UY/IwQiG/u2x8TfnWYU9+xwGdXsJoAvrBYUEQl0r91atg==",
-      "dependencies": [
-        "@types/d3-color"
-      ]
-    },
-    "@types/d3-path@2.0.4": {
-      "integrity": "sha512-jjZVLBjEX4q6xneKMmv62UocaFJFOTQSb/1aTzs3m3ICTOFoVaqGBHpNLm/4dVi0/FTltfBKgmOK1ECj3/gGjA=="
-    },
-    "@types/d3-polygon@2.0.3": {
-      "integrity": "sha512-4hwYYp/KDSNDdBFhf08SifGD7YJgMyUuDulnMsAGVi9X2w5QvdB47wlXMiJr+rdiBKALMq3VJ/i8qKy9gUzCbg=="
-    },
-    "@types/d3-quadtree@2.0.6": {
-      "integrity": "sha512-PsbDucsVzy1tSX+y9MEqosOk3gChbolcw7QWdR87Bo/T1iwjZg8AZ0E8d1swxsNBt7cAKF/ISk0SDJNd95bMMw=="
-    },
-    "@types/d3-random@2.2.3": {
-      "integrity": "sha512-Ghs4R3CcgJ3o6svszRzIH4b8PPYex/COo+rhhZjDAs+bVducXwjmVSi27WcDOaLLCBV2t3tfVH9bYXAL76IvQA=="
-    },
-    "@types/d3-scale-chromatic@2.0.4": {
-      "integrity": "sha512-OUgfg6wmoZVhs0/pV8HZhsMw7pYJnS6smfNK2S5ogMaPHfDUaTMu7JA5ssZrRupwf2vWI+haPAuUpsz+M1BOKA=="
-    },
-    "@types/d3-scale@3.3.5": {
-      "integrity": "sha512-YOpKj0kIEusRf7ofeJcSZQsvKbnTwpe1DUF+P2qsotqG53kEsjm7EzzliqQxMkAWdkZcHrg5rRhB4JiDOQPX+A==",
-      "dependencies": [
-        "@types/d3-time"
-      ]
-    },
-    "@types/d3-selection@2.0.5": {
-      "integrity": "sha512-71BorcY0yXl12S7lvb01JdaN9TpeUHBDb4RRhSq8U8BEkX/nIk5p7Byho+ZRTsx5nYLMpAbY3qt5EhqFzfGJlw=="
-    },
-    "@types/d3-shape@2.1.7": {
-      "integrity": "sha512-HedHlfGHdwzKqX9+PiQVXZrdmGlwo7naoefJP7kCNk4Y7qcpQt1tUaoRa6qn0kbTdlaIHGO7111qLtb/6J8uuw==",
-      "dependencies": [
-        "@types/d3-path"
-      ]
-    },
-    "@types/d3-time-format@3.0.4": {
-      "integrity": "sha512-or9DiDnYI1h38J9hxKEsw513+KVuFbEVhl7qdxcaudoiqWWepapUen+2vAriFGexr6W5+P4l9+HJrB39GG+oRg=="
-    },
-    "@types/d3-time@2.1.4": {
-      "integrity": "sha512-BTfLsxTeo7yFxI/haOOf1ZwJ6xKgQLT9dCp+EcmQv87Gox6X+oKl4mLKfO6fnWm3P22+A6DknMNEZany8ql2Rw=="
-    },
-    "@types/d3-timer@2.0.3": {
-      "integrity": "sha512-jhAJzaanK5LqyLQ50jJNIrB8fjL9gwWZTgYjevPvkDLMU+kTAZkYsobI59nYoeSrH1PucuyJEi247Pb90t6XUg=="
-    },
-    "@types/d3-transition@2.0.6": {
-      "integrity": "sha512-bbqOUh3Jcd9NmUxGLPqlynhNgwJO/Ic1kWl00k1IJ3vAxMYmrczi8kzlAL3UPCBmtiGN4B/2tATkbLDYZzyHww==",
-      "dependencies": [
-        "@types/d3-selection"
-      ]
-    },
-    "@types/d3-zoom@2.0.7": {
-      "integrity": "sha512-JWke4E8ZyrKUQ68ESTWSK16fVb0OYnaiJ+WXJRYxKLn4aXU0o4CLYxMWBEiouUfO3TTCoyroOrGPcBG6u1aAxA==",
-      "dependencies": [
-        "@types/d3-interpolate",
-        "@types/d3-selection"
-      ]
-    },
-    "@types/d3@6.7.8": {
-      "integrity": "sha512-hlPt5L0wvDzeZx9VfLdgLJ3Yr+/bAWY0ECjN88Grx7EZaDHKui+2YZXGMB2IMZMerJM+WLwoZ5pOTPHSutGEEw==",
-      "dependencies": [
-        "@types/d3-array",
-        "@types/d3-axis",
-        "@types/d3-brush",
-        "@types/d3-chord",
-        "@types/d3-color",
-        "@types/d3-contour",
-        "@types/d3-delaunay",
-        "@types/d3-dispatch",
-        "@types/d3-drag",
-        "@types/d3-dsv",
-        "@types/d3-ease",
-        "@types/d3-fetch",
-        "@types/d3-force",
-        "@types/d3-format",
-        "@types/d3-geo",
-        "@types/d3-hierarchy",
-        "@types/d3-interpolate",
-        "@types/d3-path",
-        "@types/d3-polygon",
-        "@types/d3-quadtree",
-        "@types/d3-random",
-        "@types/d3-scale",
-        "@types/d3-scale-chromatic",
-        "@types/d3-selection",
-        "@types/d3-shape",
-        "@types/d3-time",
-        "@types/d3-time-format",
-        "@types/d3-timer",
-        "@types/d3-transition",
-        "@types/d3-zoom"
-      ]
-    },
     "@types/decompress@4.2.7": {
       "integrity": "sha512-9z+8yjKr5Wn73Pt17/ldnmQToaFHZxK0N1GHysuk/JIPT8RIdQeoInM01wWPgypRcvb6VH1drjuFpQ4zmY437g==",
       "dependencies": [
         "@types/node"
       ]
-    },
-    "@types/geojson@7946.0.16": {
-      "integrity": "sha512-6C8nqWur3j98U6+lXDfTUWIfgvZU+EumvpHKcYjujKH7woYyLj2sUmff0tRhrqM7BohUw7Pz3ZB1jj2gW9Fvmg=="
     },
     "@types/node@24.19.1": {
       "integrity": "sha512-aS3/DG0oM05K0RIXXP+hKjinGG5IgSSVGzswZxW3O0sS3pH4/fycXundUC9XsszgKCk4gHXylTEK6hyFxVxnoQ==",
@@ -1451,11 +1287,6 @@
       ".github/scripts": {
         "dependencies": [
           "npm:@types/node@24.19.1"
-        ]
-      },
-      "crates/kprint-development/trace_analyzer": {
-        "dependencies": [
-          "npm:@types/d3@6.7.8"
         ]
       },
       "deployment/npm": {

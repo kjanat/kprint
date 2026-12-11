@@ -232,7 +232,7 @@ fn parse_json_config(config_file_text: &str) -> Result<ConfigKeyMap> {
       let mut properties = ConfigKeyMap::new();
       for (key, value) in obj.into_iter() {
         let value = json_value_to_config_value(value, &key)?;
-        properties.insert(key, value);
+        properties.insert(key.into_owned(), value);
       }
       Ok(properties)
     }
@@ -250,7 +250,7 @@ fn json_value_to_config_value(value: JsonValue, path: &str) -> Result<ConfigKeyV
       let mut properties = ConfigKeyMap::new();
       for (key, value) in obj.into_iter() {
         let value = json_value_to_config_value(value, &format!("{} -> {}", path, key))?;
-        properties.insert(key, value);
+        properties.insert(key.into_owned(), value);
       }
       ConfigKeyValue::Object(properties)
     }
@@ -367,7 +367,9 @@ fn jsonc_to_json(value: jsonc_parser::JsonValue) -> serde_json::Value {
     },
     jsonc_parser::JsonValue::String(text) => serde_json::Value::String(text.into_owned()),
     jsonc_parser::JsonValue::Array(values) => serde_json::Value::Array(values.into_iter().map(jsonc_to_json).collect()),
-    jsonc_parser::JsonValue::Object(object) => serde_json::Value::Object(object.into_iter().map(|(key, value)| (key, jsonc_to_json(value))).collect()),
+    jsonc_parser::JsonValue::Object(object) => {
+      serde_json::Value::Object(object.into_iter().map(|(key, value)| (key.into_owned(), jsonc_to_json(value))).collect())
+    }
   }
 }
 
