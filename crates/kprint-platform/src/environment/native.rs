@@ -716,7 +716,10 @@ impl<S: NativeServices> crate::environment::ConcurrencyEnvironment for NativeEnv
 impl<S: NativeServices> crate::environment::ProcessEnvironment for NativeEnvironment<S> {
   fn kill_processes_using_dir(&self, dir_path: impl AsRef<Path>) -> usize {
     let dir_path = dir_path.as_ref();
-    let mut system = self.system.lock();
+    let Some(system) = &self.system else {
+      return 0;
+    };
+    let mut system = system.lock();
     system.refresh_processes(sysinfo::ProcessesToUpdate::All, true);
     let mut killed_pids = Vec::new();
     for process in system.processes().values() {
