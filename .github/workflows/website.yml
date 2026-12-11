@@ -2,7 +2,15 @@ name: Website
 on:
   workflow_dispatch:
     inputs: { deploy: { description: Deploy to GitHub Pages, type: boolean, default: false } }
-  push: { branches: [master] }
+  push:
+    branches: [master]
+    paths:
+      - website/**
+      - crates/kprint-config/schema/v0.json
+      - deno.jsonc
+      - deno.lock
+      - mise.toml
+      - .github/workflows/website.yml
   pull_request:
 permissions: {}
 
@@ -12,21 +20,45 @@ jobs:
     runs-on: &slim ubuntu-slim
     timeout-minutes: 5
     cancel-timeout-minutes: 1
-    permissions: { contents: &r read }
+    permissions: { contents: &r read, pull-requests: read }
+    outputs:
+      build: ${{ steps.paths.outputs.build }}
     steps:
+      - id: paths
+        name: Check website inputs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          build=true
+          if [[ -n "${PR}" ]]; then
+            files="$(gh api --paginate --slurp "repos/${GITHUB_REPOSITORY}/pulls/${PR}/files")"
+            build="$(jq -r '
+              flatten | length == 0 or length >= 3000 or
+              any(.[] | .filename, .previous_filename // empty;
+                test("^(website/|crates/kprint-config/schema/v0[.]json$|deno[.]jsonc$|deno[.]lock$|mise[.]toml$|[.]github/workflows/website[.]yml$)"))
+            ' <<< "${files}")"
+          fi
+          echo "build=${build}" >> "${GITHUB_OUTPUT}"
       - name: Checkout
+        if: steps.paths.outputs.build == 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
       - parallel:
           - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6
+            if: steps.paths.outputs.build == 'true'
           - uses: denoland/setup-deno@22d081ff2d3a40755e97629de92e3bcbfa7cf2ed # v2.0.5
+            if: steps.paths.outputs.build == 'true'
           - uses: kjanat/runner@b32ea932a1813ae0be44e755c16df9f9f5ca86a4 # v0.28.0
+            if: steps.paths.outputs.build == 'true'
       - name: Do it all
+        if: steps.paths.outputs.build == 'true'
         working-directory: website
         # runner would also pick cargo for the repository's Cargo.toml
         env: { RUNNER_PM: deno }
         run: runner install -s playground:build playground:test build:ci
       - name: Upload artifact
+        if: steps.paths.outputs.build == 'true'
         uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5
         with: { path: "website/_site" }
 
@@ -35,7 +67,7 @@ jobs:
     runs-on: *slim
     timeout-minutes: 2
     cancel-timeout-minutes: 1
-    if: (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/master') && github.repository_owner == 'kjanat'
+    if: needs.build.outputs.build == 'true' && github.ref == 'refs/heads/master' && github.repository_owner == 'kjanat'
     permissions: { contents: *r, pages: &w write, id-token: *w }
     environment: { name: github-pages, url: "${{ steps.deployment.outputs.page_url }}" }
     concurrency: { group: "pages-deploy", cancel-in-progress: false }

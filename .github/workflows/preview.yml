@@ -6,9 +6,31 @@ run-name: "Preview ${{ github.event.pull_request && format('#{0}', github.event.
 on:
   push:
     branches: [master, the-big-split]
-    paths-ignore: [website/**]
+    paths: &preview-paths
+      - Cargo.toml
+      - Cargo.lock
+      - .cargo/**
+      - rust-toolchain.toml
+      - crates/**
+      - "!crates/**/*.md"
+      - wit/**
+      - bin/**
+      - deployment/**
+      - deno.jsonc
+      - deno.lock
+      - LICENSE
+      - README.md
+      - .github/actions/**
+      - .github/build-matrix.json
+      - .github/scripts/build.sh
+      - .github/scripts/freebsd-*.sh
+      - .github/scripts/zig-aarch64.sh
+      - .github/scripts/docker-index.sh
+      - .github/workflows/build.yml
+      - .github/workflows/docker.yml
+      - .github/workflows/preview.yml
   pull_request:
-    paths-ignore: [website/**]
+    paths: *preview-paths
   workflow_dispatch:
 
 permissions: { contents: read }
