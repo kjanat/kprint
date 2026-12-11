@@ -1,4 +1,6 @@
 {
+  "workspace": [],
+  "nodeModulesDir": "manual",
   "compilerOptions": {
     "lib": ["dom", "dom.iterable", "esnext"],
     "types": ["./types.d.ts"]
@@ -7,7 +9,7 @@
     "d3": "npm:@types/d3@7.4.3"
   },
   "tasks": {
-    "build": "deno bundle --platform=browser --format=esm --output=app.js app.ts",
-    "check": "deno check app.ts"
+    "build": "deno bundle --frozen --platform=browser --format=esm --output=app.js app.ts",
+    "check": "deno check --frozen app.ts"
   }
 }

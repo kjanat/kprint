@@ -8,6 +8,9 @@ on:
       - rust-toolchain.toml
       - crates/**
       - "!crates/**/*.md"
+      - "!crates/kprint-development/trace_analyzer/**"
+      - crates/kprint-development/trace_analyzer/app.js
+      - crates/kprint-development/trace_analyzer/app.css
       - wit/**
       - kprint.toml
       - tombi.toml
