@@ -51,6 +51,40 @@
       "groupName": "Rust Wasm runtimes and tools",
       "groupSlug": "rust-wasm"
     }
+,
+    {
+      "matchManagers": ["cargo"],
+      "matchUpdateTypes": ["major", "minor", "patch"],
+      "matchIsBreaking": true,
+      "matchJsonata": ["$not(isVulnerabilityAlert = true)"],
+      "dependencyDashboardApproval": true,
+      "automerge": false,
+      "matchPackageNames": ["crossterm", "dirs", "sysinfo", "winreg"],
+      "groupName": "Rust platform compatibility",
+      "group": { "branchTopic": "rust-platform-compatibility" }
+    },
+    {
+      "matchManagers": ["cargo"],
+      "matchUpdateTypes": ["major", "minor", "patch"],
+      "matchIsBreaking": true,
+      "matchJsonata": ["$not(isVulnerabilityAlert = true)"],
+      "dependencyDashboardApproval": true,
+      "automerge": false,
+      "matchPackageNames": ["rustls-native-certs", "ureq"],
+      "groupName": "Rust HTTP and TLS compatibility",
+      "group": { "branchTopic": "rust-http-tls-compatibility" }
+    },
+    {
+      "matchManagers": ["cargo"],
+      "matchUpdateTypes": ["major", "minor", "patch"],
+      "matchIsBreaking": true,
+      "matchJsonata": ["$not(isVulnerabilityAlert = true)"],
+      "dependencyDashboardApproval": true,
+      "automerge": false,
+      "matchPackageNames": ["jsonc-parser", "similar"],
+      "groupName": "Rust editor and config compatibility",
+      "group": { "branchTopic": "rust-editor-config-compatibility" }
+    }
   ],
   "customManagers": [
     {
