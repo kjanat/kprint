@@ -2,7 +2,6 @@ use anyhow::Result;
 use std::borrow::Cow;
 use std::path::PathBuf;
 
-const EXT_ADDED_FILE_PATH_MARKER: &str = ".dprint-ext-added.";
 use indexmap::IndexMap;
 use std::collections::HashMap;
 use std::path::Path;
@@ -18,6 +17,35 @@ use crate::utils::get_shebang_line;
 use crate::utils::is_shebang_prefix_match;
 
 include!(concat!(env!("OUT_DIR"), "/language_extensions.rs"));
+
+const EXT_ADDED_FILE_PATH_MARKER: &str = ".dprint-ext-added.";
+pub(crate) const EMBEDDED_PATH_MARKER: &str = ".embedded.";
+
+/// Schema discovery runs before we read shebangs or find embedded blocks.
+pub(crate) fn may_format_as(input: &Path, name: &str) -> bool {
+  let Some(file) = input.file_name().and_then(|s| s.to_str()) else {
+    return true;
+  };
+  let Some((outer, suffix)) = name.split_at_checked(file.len()) else {
+    return false;
+  };
+  outer.eq_ignore_ascii_case(file)
+    && (suffix.is_empty() || suffix.starts_with(EMBEDDED_PATH_MARKER) || (input.extension().is_none() && suffix.starts_with(EXT_ADDED_FILE_PATH_MARKER)))
+}
+
+#[test]
+fn schema_discovery_recognizes_shebang_paths() {
+  let maps = PluginNameResolutionMaps {
+    shebang_to_extension: vec![("#!/usr/bin/env toml".into(), "toml".into())],
+    ..Default::default()
+  };
+  let input = Path::new("config");
+  let target = maps.get_plugin_file_path(input, b"#!/usr/bin/env toml\n");
+  assert_eq!(target.as_ref(), Path::new("config.dprint-ext-added.toml"));
+  assert!(may_format_as(input, target.to_str().unwrap()));
+  assert!(!may_format_as(Path::new("config.txt"), "config.txt.dprint-ext-added.toml"));
+  assert!(!may_format_as(input, "config-other.dprint-ext-added.toml"));
+}
 
 /// Looks up Linguist's preferred extension for a language name or alias.
 pub fn resolve_language_extension(language_id: &str) -> Option<&'static str> {

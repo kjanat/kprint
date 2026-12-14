@@ -47,7 +47,7 @@ use crate::configuration::resolve_config_from_args;
 use crate::configuration::resolve_config_from_path_with_bytes;
 use crate::configuration::resolve_descendant_config_from_path_with_bytes;
 use crate::configuration::resolve_global_config_path_and_text;
-use crate::configuration::resolve_plugin_config_file;
+use crate::configuration::resolve_plugin_config_file_for_inputs;
 use crate::environment::CanonicalizedPathBuf;
 use crate::environment::HostEnvironment as Environment;
 use crate::incremental::FileMetadata;
@@ -1023,7 +1023,7 @@ fn embedded_path(outer_path: &Path, extension: &str) -> Option<PathBuf> {
     return None;
   }
   let mut name = outer_path.file_name()?.to_os_string();
-  name.push(".embedded.");
+  name.push(crate::name_resolution::EMBEDDED_PATH_MARKER);
   name.push(extension);
   Some(outer_path.with_file_name(name))
 }
@@ -1311,7 +1311,8 @@ impl<'a, TEnvironment: Environment> PluginsAndPathsResolver<'a, TEnvironment> {
     }
 
     let resolved = future::join_all(scopes.into_iter().map(|scope| async move {
-      let plugins_scope = resolve_plugins_scope(scope.config, self.environment, self.plugin_resolver).await?;
+      let inputs = self.skip_scopes_without_files.then_some(scope.file_paths.as_slice());
+      let plugins_scope = resolve_plugins_scope_for_files(scope.config, self.environment, self.plugin_resolver, inputs).await?;
       let file_paths_by_plugins = get_file_paths_by_plugins(&plugins_scope.plugin_name_maps, scope.file_paths, self.environment)?;
       Ok::<_, anyhow::Error>(PluginsScopeAndPaths {
         scope: plugins_scope,
@@ -1883,7 +1884,16 @@ pub async fn resolve_plugins_scope<TEnvironment: Environment>(
   environment: &TEnvironment,
   plugin_resolver: &Rc<PluginResolver<TEnvironment>>,
 ) -> Result<PluginsScope<TEnvironment>, ResolvePluginsError> {
-  let resolve = resolve_plugins_scope_inner(&config, environment, plugin_resolver);
+  resolve_plugins_scope_for_files(config, environment, plugin_resolver, None).await
+}
+
+async fn resolve_plugins_scope_for_files<TEnvironment: Environment>(
+  config: Rc<ResolvedConfig>,
+  environment: &TEnvironment,
+  plugin_resolver: &Rc<PluginResolver<TEnvironment>>,
+  inputs: Option<&[PathBuf]>,
+) -> Result<PluginsScope<TEnvironment>, ResolvePluginsError> {
+  let resolve = resolve_plugins_scope_inner(&config, environment, plugin_resolver, inputs);
   if let Some(policy) = EditorPolicy::current() {
     let approval = ProcessPluginConfiguration {
       source: config.origin.source.display(),
@@ -1899,6 +1909,7 @@ async fn resolve_plugins_scope_inner<TEnvironment: Environment>(
   config: &Rc<ResolvedConfig>,
   environment: &TEnvironment,
   plugin_resolver: &Rc<PluginResolver<TEnvironment>>,
+  inputs: Option<&[PathBuf]>,
 ) -> Result<PluginsScope<TEnvironment>, ResolvePluginsError> {
   // resolve the plugins
   let mut plugins = filter_duplicate_plugin_names(plugin_resolver.resolve_plugins(config.plugins.sources.clone()).await?);
@@ -1966,13 +1977,14 @@ async fn resolve_plugins_scope_inner<TEnvironment: Environment>(
     plugin_futures.push(
       async move {
         let mut files_read = Vec::new();
-        let properties = resolve_plugin_config_file(
+        let properties = resolve_plugin_config_file_for_inputs(
           plugin.info(),
           plugin_config.config_file,
           plugin_config.properties,
           config_file_base.as_ref(),
           &environment,
           &mut files_read,
+          inputs,
         )
         .await?;
         let format_config = Arc::new(FormatConfig {

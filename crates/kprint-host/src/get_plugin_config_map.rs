@@ -81,11 +81,23 @@ impl PluginConfigFileState {
 /// property, so one with a `configFile` option of its own keeps it.
 pub async fn resolve_plugin_config_file(
   plugin_info: &PluginInfo,
+  config_file: Option<PluginConfigFile>,
+  properties: ConfigKeyMap,
+  base_dir: &Path,
+  environment: &impl HostEnvironment,
+  files_read: &mut Vec<PluginConfigFileState>,
+) -> Result<ConfigKeyMap> {
+  resolve_plugin_config_file_for_inputs(plugin_info, config_file, properties, base_dir, environment, files_read, None).await
+}
+
+pub(crate) async fn resolve_plugin_config_file_for_inputs(
+  plugin_info: &PluginInfo,
   mut config_file: Option<PluginConfigFile>,
   mut properties: ConfigKeyMap,
   base_dir: &Path,
   environment: &impl HostEnvironment,
   files_read: &mut Vec<PluginConfigFileState>,
+  inputs: Option<&[PathBuf]>,
 ) -> Result<ConfigKeyMap> {
   if plugin_info.config_files.is_none() {
     if let Some(config_file) = config_file.take() {
@@ -176,15 +188,18 @@ pub async fn resolve_plugin_config_file(
       object.insert(key.clone(), serde_json::to_value(value)?);
     }
   }
+  // Filter only the copies used for discovery. The plugin receives the original configuration.
+  filter_tombi_schemas(plugin_info, &mut schema_content, &source, inputs);
   read_config_schemas(plugin_info, &schema_content, &source, &root, environment, files_read, &mut schemas).await?;
   let documents = read_config_references(plugin_info, &content, &source, &root, environment, files_read).await?;
   for document in documents.values() {
-    let content = parse_config_file(Path::new(document.source.path()), &document.text)?;
+    let mut content = parse_config_file(Path::new(document.source.path()), &document.text)?;
     let schema_base = if plugin_info.config_local_schemas_use_root && document.source.scheme() == "file" {
       &source
     } else {
       &document.source
     };
+    filter_tombi_schemas(plugin_info, &mut content, schema_base, inputs);
     read_config_schemas(plugin_info, &content, schema_base, &root, environment, files_read, &mut schemas).await?;
   }
   properties.insert(
@@ -447,6 +462,41 @@ fn config_reference_base(plugin: &PluginInfo, source: &url::Url) -> Result<url::
     }
   }
   Ok(source.clone())
+}
+
+fn filter_tombi_schemas(plugin: &PluginInfo, content: &mut JsonValue, source: &url::Url, inputs: Option<&[PathBuf]>) {
+  if plugin.name != "dprint-plugin-tombi" || plugin.config_key != "toml" {
+    return;
+  }
+  let Some(inputs) = inputs.filter(|paths| !paths.is_empty()) else {
+    return;
+  };
+  let Some(schemas) = content.get_mut("schemas").and_then(JsonValue::as_array_mut) else {
+    return;
+  };
+  schemas.retain(|schema| {
+    let Some(path) = schema.get("path").and_then(JsonValue::as_str) else {
+      return true;
+    };
+    if !source.join(path).is_ok_and(|url| matches!(url.scheme(), "http" | "https")) {
+      return true;
+    }
+    let Some(patterns) = schema.get("include").and_then(JsonValue::as_array).filter(|patterns| !patterns.is_empty()) else {
+      return true;
+    };
+    // A literal final component is necessary even for **/Cargo.toml.
+    // Leave wildcard filenames and ambiguous patterns to Tombi.
+    patterns.iter().any(|pattern| {
+      let Some(pattern) = pattern.as_str() else {
+        return true;
+      };
+      let name = pattern.rsplit('/').next().unwrap_or_default();
+      if name.is_empty() || name.contains(['*', '?']) || pattern.contains(['[', ']', '{', '}', '\\', '!']) || Path::new(pattern).is_absolute() {
+        return true;
+      }
+      inputs.iter().any(|input| crate::name_resolution::may_format_as(input, name))
+    })
+  });
 }
 
 fn schema_paths<'a>(value: &'a JsonValue, segments: &[String], paths: &mut Vec<&'a str>) {
@@ -1050,6 +1100,105 @@ line-width = 100
         assert!(result.err().unwrap().to_string().contains("exceed 256 files"));
       }
     }
+  }
+
+  #[test]
+  fn tombi_fetches_only_possible_remote_schemas_and_their_references() {
+    let all = &["runner", "base", "mise", "part", "embedded", "nested", "script", "dependency"][..];
+    for (inputs, expected) in [
+      (Some(vec!["mise.toml"]), &["mise", "part"][..]),
+      (Some(vec!["mise.toml", "sub/.runner.toml"]), &["runner", "base", "mise", "part"][..]),
+      (Some(vec!["docs/README.md"]), &["embedded", "nested"][..]),
+      (Some(vec!["docs/README"]), &[][..]),
+      (Some(vec!["config"]), &["script", "dependency"][..]),
+      (Some(vec!["config.toml"]), &[][..]),
+      (None, all),
+      (Some(vec![]), all),
+    ] {
+      let inputs = inputs.map(|paths| paths.into_iter().map(|path| Path::new("/project").join(path)).collect::<Vec<_>>());
+      let environment = crate::environment::TestEnvironment::new();
+      environment.add_remote_file(
+        "https://example.com/tombi.toml",
+        br#"
+extends = ["base.toml"]
+[[schemas]]
+path = "https://example.com/runner.json"
+include = ["runner.toml", ".runner.toml"]
+[[schemas]]
+path = "mise.json"
+include = ["**/mise.toml"]
+[[schemas]]
+path = "embedded.json"
+include = ["README.md.embedded.toml"]
+[[schemas]]
+path = "script.json"
+include = ["config.dprint-ext-added.toml"]
+"#,
+      );
+      environment.add_remote_file(
+        "https://example.com/base.toml",
+        br#"
+[[schemas]]
+path = "base.json"
+include = ["**/.runner.toml"]
+[[schemas]]
+path = "wildcard.json"
+include = ["*.toml"]
+[[schemas]]
+path = "nested.json"
+include = ["**/README.md.embedded.md.embedded.toml"]
+"#,
+      );
+      for name in ["runner", "base", "wildcard", "part", "embedded", "nested", "dependency"] {
+        environment.add_remote_file(&format!("https://example.com/{name}.json"), b"{}");
+      }
+      environment.add_remote_file("https://example.com/mise.json", br#"{"$ref":"part.json"}"#);
+      environment.add_remote_file("https://example.com/script.json", br#"{"$ref":"dependency.json"}"#);
+      let mut info = tombi_info(Some(vec!["tombi.toml"]));
+      info.config_schema_paths = vec![vec!["schemas".into(), "*".into(), "path".into()]];
+      info.config_reference_paths = vec![vec!["extends".into(), "*".into()]];
+      let result = environment
+        .run_in_runtime(super::resolve_plugin_config_file_for_inputs(
+          &info,
+          Some(PluginConfigFile::Path("https://example.com/tombi.toml".into())),
+          ConfigKeyMap::new(),
+          Path::new("/project"),
+          &environment,
+          &mut Vec::new(),
+          inputs.as_deref(),
+        ))
+        .unwrap();
+      assert_eq!(config_file_content(&result).unwrap().1["schemas"][0]["path"], "https://example.com/runner.json");
+      assert_eq!(environment.remote_file_download_count("https://example.com/wildcard.json"), 1);
+      for name in all {
+        assert_eq!(
+          environment.remote_file_download_count(&format!("https://example.com/{name}.json")),
+          usize::from(expected.contains(name)),
+          "{name} for {inputs:?}"
+        );
+      }
+    }
+  }
+
+  #[test]
+  fn keeps_local_schemas_ambiguous_includes_and_other_plugins() {
+    let mut info = tombi_info(Some(vec!["tombi.toml"]));
+    let source = url::Url::parse("file:///project/tombi.toml").unwrap();
+    let inputs = [PathBuf::from("mise.toml")];
+    let mut content = serde_json::json!({"schemas": [
+      {"path":"local.json","include":["runner.toml"]},
+      {"path":"https://example.com/all.json"},
+      {"path":"https://example.com/empty.json","include":[]},
+      {"path":"https://example.com/pattern.json","include":["[ab].toml"]},
+      {"path":"https://example.com/unknown.json","include":[42]},
+    ]});
+    let original = content.clone();
+    filter_tombi_schemas(&info, &mut content, &source, Some(&inputs));
+    assert_eq!(content, original);
+    info.name = "other".into();
+    let mut other = serde_json::json!({"schemas":[{"path":"https://example.com/other.json","include":["other.toml"]}]});
+    filter_tombi_schemas(&info, &mut other, &source, Some(&inputs));
+    assert_eq!(other["schemas"].as_array().unwrap().len(), 1);
   }
 
   #[test]
