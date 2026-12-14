@@ -278,11 +278,7 @@ mod unsafe_certs {
   }
 
   impl NoCertificateVerification {
-    pub fn new(
-      ic_allowlist: Arc<Vec<String>>,
-      root_cert_store: Arc<RootCertStore>,
-      provider: Arc<CryptoProvider>,
-    ) -> Result<Self, VerifierBuilderError> {
+    pub fn new(ic_allowlist: Arc<Vec<String>>, root_cert_store: Arc<RootCertStore>, provider: Arc<CryptoProvider>) -> Result<Self, VerifierBuilderError> {
       Ok(Self {
         ic_allowlist,
         default_verifier: WebPkiServerVerifier::builder_with_provider(root_cert_store, provider).build()?,
