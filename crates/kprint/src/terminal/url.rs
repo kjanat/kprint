@@ -120,11 +120,14 @@ impl<TProxyUrlProvider: ProxyProvider> AgentStore<TProxyUrlProvider> {
       let root_store = Arc::new(get_root_cert_store(&self.logger, &|env_var| std::env::var(env_var).ok(), &|file_path| {
         std::fs::read(file_path)
       })?);
-      let mut config = rustls::ClientConfig::builder().with_root_certificates(root_store.clone()).with_no_client_auth();
+      let provider = Arc::new(rustls::crypto::ring::default_provider());
+      let mut config = rustls::ClientConfig::builder_with_provider(provider.clone())
+        .with_safe_default_protocol_versions()?
+        .with_root_certificates(root_store.clone())
+        .with_no_client_auth();
       if let Some(unsafe_certificates) = &self.unsafely_ignore_certificates {
-        config
-          .dangerous()
-          .set_certificate_verifier(Arc::new(NoCertificateVerification::new(unsafe_certificates.0.clone(), root_store)?));
+        let verifier = NoCertificateVerification::new(unsafe_certificates.0.clone(), root_store, provider)?;
+        config.dangerous().set_certificate_verifier(Arc::new(verifier));
       }
       Some(Arc::new(config))
     } else {
@@ -261,6 +264,7 @@ mod unsafe_certs {
   use rustls::client::danger::HandshakeSignatureValid;
   use rustls::client::danger::ServerCertVerified;
   use rustls::client::danger::ServerCertVerifier;
+  use rustls::crypto::CryptoProvider;
   use rustls::pki_types::ServerName;
   use rustls::server::VerifierBuilderError;
 
@@ -274,10 +278,14 @@ mod unsafe_certs {
   }
 
   impl NoCertificateVerification {
-    pub fn new(ic_allowlist: Arc<Vec<String>>, root_cert_store: Arc<RootCertStore>) -> Result<Self, VerifierBuilderError> {
+    pub fn new(
+      ic_allowlist: Arc<Vec<String>>,
+      root_cert_store: Arc<RootCertStore>,
+      provider: Arc<CryptoProvider>,
+    ) -> Result<Self, VerifierBuilderError> {
       Ok(Self {
         ic_allowlist,
-        default_verifier: WebPkiServerVerifier::builder(root_cert_store).build()?,
+        default_verifier: WebPkiServerVerifier::builder_with_provider(root_cert_store, provider).build()?,
       })
     }
   }

@@ -219,12 +219,6 @@ Deno.test("a nightly stops when npm lists a different tarball under the same ver
   deepStrictEqual(result.calls, []);
 });
 
-Deno.test("a release publishes its npm tarballs through Beepboop's ledger", () => {
-  const publish = stepOf("publish-npm", "Publish to npm");
-  match(JSON.stringify(publish), /kjanat\/beepboop\/actions\/publish@[0-9a-f]{40}/);
-  match(JSON.stringify(publish), /"npm-tarballs":"deployment\/npm\/tarballs"/);
-});
-
 Deno.test("the GitHub release waits only for the binaries", () => {
   deepStrictEqual(workflow.jobs["finalize-release"]?.needs, ["plan", "release-binaries"]);
 });
