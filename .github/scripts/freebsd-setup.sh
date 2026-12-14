@@ -41,8 +41,8 @@ unpack() {
 
 (
 	# renovate: ftp/curl
-	unpack https://curl.se/download/curl-8.23.0.tar.xz \
-		8dadd7d2536a314f982ad05a651b713f426bf7d02cc2c76cffb9796f2218e6c5
+	unpack https://curl.se/download/curl-8.24.0.tar.xz \
+		fc2186817a3966cc99567da5d7284bcd5ed0538d654a634f666ebeeeebe4b174
 	./configure --prefix="$tools" --disable-shared --with-openssl --with-ca-fallback \
 		--without-libpsl --disable-ldap --disable-ldaps
 	gmake -j 2
