@@ -1,9 +1,0 @@
-//! Contracts for embedding a host. Implementations live in kprint-platform
-//! and frontends supply filesystem, output, interaction and compiler services.
-#[macro_use]
-pub mod environment;
-pub mod compiler;
-pub mod editor_policy;
-pub mod options;
-pub mod selection;
-pub mod ui;
