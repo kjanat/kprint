@@ -34,7 +34,6 @@ fn set_windows_delay_load_dlls() {
   }
 
   let dlls = [
-    "ws2_32",   // networking—only needed when downloading plugins
     "crypt32",  // TLS certificate store—only needed when downloading plugins
     "combase",  // COM/OLE—off the common startup path
     "oleaut32", // COM/OLE—off the common startup path

@@ -29,7 +29,7 @@ psapi.dll: delay
 shell32.dll: eager
 user32.dll: eager
 userenv.dll: delay
-ws2_32.dll: delay
+ws2_32.dll: eager
 ";
 
 #[test]
@@ -160,4 +160,37 @@ fn read_c_string(buf: &[u8], offset: usize) -> String {
     end += 1;
   }
   String::from_utf8_lossy(&buf[offset..end]).into_owned()
+}
+
+// Only the linked CLI gets build.rs's DLL loading policy. Unit tests of the
+// downloader alone won't catch a crash on the first Winsock call.
+#[test]
+fn windows_cli_downloads_plugin() {
+  use std::io::BufRead;
+  use std::io::BufReader;
+  use std::io::Write;
+  use std::net::TcpListener;
+  use std::process::Command;
+
+  let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+  let addr = listener.local_addr().unwrap();
+  let server = std::thread::spawn(move || {
+    let (mut stream, _) = listener.accept().unwrap();
+    let mut lines = BufReader::new(&stream).lines();
+    assert_eq!(lines.next().unwrap().unwrap(), "GET /test.wasm HTTP/1.1");
+    while !lines.next().unwrap().unwrap().is_empty() {}
+    let plugin = include_bytes!("../../test-plugin/test_plugin.wasm");
+    write!(stream, "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", plugin.len()).unwrap();
+    stream.write_all(plugin).unwrap();
+  });
+
+  let config = format!(r#"{{"plugins":["http://{addr}/test.wasm"]}}"#);
+  let output = Command::new(env!("CARGO_BIN_EXE_kprint"))
+    .args(["fmt", "--reload=plugins", "--config", &config, "--stdin", "smoke.txt"])
+    .env("NO_PROXY", "127.0.0.1")
+    .output()
+    .unwrap();
+  assert!(output.status.success(), "{}: {}", output.status, String::from_utf8_lossy(&output.stderr));
+  server.join().unwrap();
+  assert_eq!(output.stdout.as_slice(), b"_formatted");
 }

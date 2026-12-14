@@ -135,3 +135,10 @@ jobs:
           path: target/${{ matrix.target }}/release/kprint-${{ matrix.target }}.zip
           if-no-files-found: error
           overwrite: true
+
+      - name: Compare release CLI with and without delayed Winsock
+        if: github.event_name == 'pull_request' && inputs.profile == 'release' && matrix.target == 'x86_64-pc-windows-msvc'
+        run: |
+          cargo test --locked --target "${TARGET}" --release -p kprint --test dll_imports
+          MSYS2_ARG_CONV_EXCL='link-arg=' cargo rustc --locked --target "${TARGET}" --release -p kprint --bin kprint -- -C link-arg=/delayload:ws2_32.dll
+          "target/${TARGET}/release/deps/"dll_imports-*.exe windows_cli_downloads_plugin || echo "Delayed Winsock failed the download test"
