@@ -67,6 +67,7 @@ The `conditions`, `condition_resolvers`, and `condition_helpers` modules have co
 
 Condition re-evaluations can be added to the graph to force a condition to be re-evaluated once the printer reaches that point. If the condition has changed then the printer will jump back to that condition.
 
+<!-- dprint-ignore -->
 ```rs
 let mut condition: Condition = ...;
 let condition_reevaluation = condition.create_reevaluation();
@@ -109,6 +110,7 @@ Anchors provide a way to update infos in the future when an anchor's line number
 
 For example, given the following code...
 
+<!-- dprint-ignore -->
 ```rs
 let mut items = PrintItems::new(arena);
 let end_ln = LineNumber::new(arena, "end");

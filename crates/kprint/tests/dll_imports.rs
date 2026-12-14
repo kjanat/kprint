@@ -17,7 +17,6 @@ use std::collections::BTreeMap;
 const EXPECTED: &str = "\
 advapi32.dll: eager
 api-ms-win-core-synch-l1-2-0.dll: eager
-bcrypt.dll: eager
 bcryptprimitives.dll: eager
 combase.dll: delay
 crypt32.dll: delay
