@@ -49,7 +49,7 @@ jobs:
           kprint --version | grep -Fx "kprint ${KPRINT_VERSION}"
           cd .action-smoke/project
           status=0
-          kprint check 'with space.ts' || status=$?
+          kprint check --log-level debug 'with space.ts' || status=$?
           test "${status}" = 20
       - uses: ./.action-smoke/fmt
         with:
