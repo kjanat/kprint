@@ -48,6 +48,26 @@ jobs:
         run: |
           kprint --version | grep -Fx "kprint ${KPRINT_VERSION}"
           cd .action-smoke/project
+          if [[ "${RUNNER_OS}" == Windows ]]; then
+          	node --input-type=module <<'JS'
+          import {spawnSync} from "node:child_process";
+          import {readFileSync, writeFileSync} from "node:fs";
+          import {createHash} from "node:crypto";
+          const source = readFileSync("kprint.toml","utf8");
+          function probe(name, env={}) {
+            const {status,signal} = spawnSync("kprint.exe",["check","--log-level","debug","with space.ts"],{stdio:"inherit",env:{...process.env,...env}});
+            console.log(name, status, signal, (status >>> 0).toString(16));
+          }
+          probe("default");
+          probe("mozilla",{DPRINT_TLS_CA_STORE:"mozilla"});
+          const plugin=Buffer.from(await (await fetch("https://plugins.dprint.dev/typescript-0.96.1.wasm")).arrayBuffer());
+          if(createHash("sha256").update(plugin).digest("hex")!=="9c52244de2c25a33addc7ddacff4443234a2dc4b5d3f34131262d1e0df35007c") throw new Error("unexpected plugin");
+          writeFileSync("typescript.wasm",plugin);
+          writeFileSync("kprint.toml",'plugins = ["./typescript.wasm"]');
+          probe("local");
+          writeFileSync("kprint.toml",source);
+          JS
+          fi
           status=0
           kprint check --log-level debug 'with space.ts' || status=$?
           test "${status}" = 20
