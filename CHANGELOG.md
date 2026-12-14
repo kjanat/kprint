@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.67.0] - 2026-12-14
+
 ### Fixed
 
 - The CLI reports downloads still pending after 10 seconds and limits each request to 60 seconds including retries. [#124](https://github.com/kjanat/kprint/issues/124)
@@ -214,7 +216,8 @@
 - kprint re-checks a cached remote configuration file after an hour, or after an immutable response's `max-age`. When the check fails, it uses the cached copy.
 - Shell completions complete option values. `--excludes`, `--excludes-override`, `--includes-override` and `--plugins` can repeat, and a bare `--config-discovery` uses the default mode.
 
-[Unreleased]: https://github.com/kjanat/kprint/compare/0.66.0...HEAD
+[Unreleased]: https://github.com/kjanat/kprint/compare/0.67.0...HEAD
+[0.67.0]: https://github.com/kjanat/kprint/compare/0.66.0...0.67.0
 [0.66.0]: https://github.com/kjanat/kprint/compare/0.65.0...0.66.0
 [0.65.0]: https://github.com/kjanat/kprint/compare/0.64.1...0.65.0
 [0.64.1]: https://github.com/kjanat/kprint/compare/0.64.0...0.64.1
