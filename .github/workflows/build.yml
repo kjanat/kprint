@@ -140,5 +140,16 @@ jobs:
         if: github.event_name == 'pull_request' && inputs.profile == 'release' && matrix.target == 'x86_64-pc-windows-msvc'
         run: |
           cargo test --locked --target "${TARGET}" --release -p kprint --test dll_imports
-          MSYS2_ARG_CONV_EXCL='link-arg=' cargo rustc --locked --target "${TARGET}" --release -p kprint --bin kprint -- -C link-arg=/delayload:ws2_32.dll
-          "target/${TARGET}/release/deps/"dll_imports-*.exe windows_cli_downloads_plugin || echo "Delayed Winsock failed the download test"
+          cli="${PWD}/target/${TARGET}/release/kprint.exe"
+          mkdir -p .windows-download
+          cd .windows-download
+          printf 'plugins = ["https://plugins.dprint.dev/typescript-0.96.1.wasm"]\n' > kprint.toml
+          printf 'const value={foo:1}\n' > 'with space.ts'
+          status=0
+          "${cli}" check --reload=plugins 'with space.ts' || status=$?
+          echo "HTTPS check returned ${status}"
+          test "${status}" = 20
+          cd ..
+          sed -i '/let dlls = \[/a\    "ws2_32",' crates/kprint/build.rs
+          git diff -- crates/kprint/build.rs
+          cargo test --locked --target "${TARGET}" --release -p kprint --test dll_imports windows_cli_downloads_plugin
