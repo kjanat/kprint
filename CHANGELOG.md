@@ -4,6 +4,7 @@
 
 ### Fixed
 
+- The CLI reports downloads still pending after 10 seconds and limits each request to 60 seconds including retries. [#124](https://github.com/kjanat/kprint/issues/124)
 - Both `npx kprint` and `npx dprint` can find the installed native executable on Windows with npm 11.21.3.
 
 ## [0.66.0] (2026-12-11)
