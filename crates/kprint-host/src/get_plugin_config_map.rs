@@ -25,7 +25,6 @@ use crate::configuration::ConfigMapValue;
 use crate::configuration::RawPluginConfig;
 use crate::environment::HostEnvironment;
 use crate::plugins::PluginWrapper;
-use crate::resolution::EMBEDDED_PATH_MARKER;
 use kprint_config::PluginConfigFile;
 
 pub fn get_plugin_config_map(plugin: &PluginWrapper, config_map: &mut ConfigMap) -> Result<RawPluginConfig> {
@@ -495,15 +494,7 @@ fn filter_tombi_schemas(plugin: &PluginInfo, content: &mut JsonValue, source: &u
       if name.is_empty() || name.contains(['*', '?']) || pattern.contains(['[', ']', '{', '}', '\\', '!']) || Path::new(pattern).is_absolute() {
         return true;
       }
-      // Each embedded block appends a marker and extension to its outer filename.
-      inputs.iter().any(|input| {
-        let Some(file) = input.file_name().and_then(|s| s.to_str()) else {
-          return true;
-        };
-        name
-          .split_at_checked(file.len())
-          .is_some_and(|(outer, suffix)| outer.eq_ignore_ascii_case(file) && (suffix.is_empty() || suffix.starts_with(EMBEDDED_PATH_MARKER)))
-      })
+      inputs.iter().any(|input| crate::name_resolution::may_format_as(input, name))
     })
   });
 }
@@ -1113,19 +1104,18 @@ line-width = 100
 
   #[test]
   fn tombi_fetches_only_possible_remote_schemas_and_their_references() {
-    for (inputs, runner, mise, embedded) in [
-      (Some(vec![PathBuf::from("/project/mise.toml")]), 0, 1, 0),
-      (
-        Some(vec![PathBuf::from("/project/mise.toml"), PathBuf::from("/project/sub/.runner.toml")]),
-        1,
-        1,
-        0,
-      ),
-      (Some(vec![PathBuf::from("/project/docs/README.md")]), 0, 0, 1),
-      (Some(vec![PathBuf::from("/project/docs/README")]), 0, 0, 0),
-      (None, 1, 1, 1),
-      (Some(vec![]), 1, 1, 1),
+    let all = &["runner", "base", "mise", "part", "embedded", "nested", "script", "dependency"][..];
+    for (inputs, expected) in [
+      (Some(vec!["mise.toml"]), &["mise", "part"][..]),
+      (Some(vec!["mise.toml", "sub/.runner.toml"]), &["runner", "base", "mise", "part"][..]),
+      (Some(vec!["docs/README.md"]), &["embedded", "nested"][..]),
+      (Some(vec!["docs/README"]), &[][..]),
+      (Some(vec!["config"]), &["script", "dependency"][..]),
+      (Some(vec!["config.toml"]), &[][..]),
+      (None, all),
+      (Some(vec![]), all),
     ] {
+      let inputs = inputs.map(|paths| paths.into_iter().map(|path| Path::new("/project").join(path)).collect::<Vec<_>>());
       let environment = crate::environment::TestEnvironment::new();
       environment.add_remote_file(
         "https://example.com/tombi.toml",
@@ -1140,6 +1130,9 @@ include = ["**/mise.toml"]
 [[schemas]]
 path = "embedded.json"
 include = ["README.md.embedded.toml"]
+[[schemas]]
+path = "script.json"
+include = ["config.dprint-ext-added.toml"]
 "#,
       );
       environment.add_remote_file(
@@ -1156,10 +1149,11 @@ path = "nested.json"
 include = ["**/README.md.embedded.md.embedded.toml"]
 "#,
       );
-      for name in ["runner", "base", "wildcard", "part", "embedded", "nested"] {
+      for name in ["runner", "base", "wildcard", "part", "embedded", "nested", "dependency"] {
         environment.add_remote_file(&format!("https://example.com/{name}.json"), b"{}");
       }
       environment.add_remote_file("https://example.com/mise.json", br#"{"$ref":"part.json"}"#);
+      environment.add_remote_file("https://example.com/script.json", br#"{"$ref":"dependency.json"}"#);
       let mut info = tombi_info(Some(vec!["tombi.toml"]));
       info.config_schema_paths = vec![vec!["schemas".into(), "*".into(), "path".into()]];
       info.config_reference_paths = vec![vec!["extends".into(), "*".into()]];
@@ -1175,18 +1169,11 @@ include = ["**/README.md.embedded.md.embedded.toml"]
         ))
         .unwrap();
       assert_eq!(config_file_content(&result).unwrap().1["schemas"][0]["path"], "https://example.com/runner.json");
-      for (name, count) in [
-        ("runner", runner),
-        ("base", runner),
-        ("mise", mise),
-        ("part", mise),
-        ("wildcard", 1),
-        ("embedded", embedded),
-        ("nested", embedded),
-      ] {
+      assert_eq!(environment.remote_file_download_count("https://example.com/wildcard.json"), 1);
+      for name in all {
         assert_eq!(
           environment.remote_file_download_count(&format!("https://example.com/{name}.json")),
-          count,
+          usize::from(expected.contains(name)),
           "{name} for {inputs:?}"
         );
       }

@@ -1014,8 +1014,6 @@ struct HostFormatInput {
   token: Arc<dyn CancellationToken>,
 }
 
-pub(crate) const EMBEDDED_PATH_MARKER: &str = ".embedded.";
-
 fn embedded_path(outer_path: &Path, extension: &str) -> Option<PathBuf> {
   if extension.is_empty()
     || !extension
@@ -1025,7 +1023,7 @@ fn embedded_path(outer_path: &Path, extension: &str) -> Option<PathBuf> {
     return None;
   }
   let mut name = outer_path.file_name()?.to_os_string();
-  name.push(EMBEDDED_PATH_MARKER);
+  name.push(crate::name_resolution::EMBEDDED_PATH_MARKER);
   name.push(extension);
   Some(outer_path.with_file_name(name))
 }
