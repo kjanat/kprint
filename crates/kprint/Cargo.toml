@@ -46,7 +46,7 @@ indexmap            = { workspace = true }
 jsonc-parser        = { workspace = true, features = ["cst", "preserve_order"] }
 once_cell           = { workspace = true }
 parking_lot         = { workspace = true }
-rustls              = { workspace = true, features = ["logging", "ring", "std", "tls12"] }
+rustls              = { workspace = true, features = ["aws_lc_rs", "logging", "std", "tls12"] }
 rustls-native-certs = { workspace = true }
 rustls-pemfile      = { workspace = true }
 serde               = { workspace = true }

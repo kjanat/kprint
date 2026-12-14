@@ -120,7 +120,7 @@ impl<TProxyUrlProvider: ProxyProvider> AgentStore<TProxyUrlProvider> {
       let root_store = Arc::new(get_root_cert_store(&self.logger, &|env_var| std::env::var(env_var).ok(), &|file_path| {
         std::fs::read(file_path)
       })?);
-      let provider = Arc::new(rustls::crypto::ring::default_provider());
+      let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
       let mut config = rustls::ClientConfig::builder_with_provider(provider.clone())
         .with_safe_default_protocol_versions()?
         .with_root_certificates(root_store.clone())
