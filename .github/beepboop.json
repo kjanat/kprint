@@ -23,6 +23,23 @@
         "pkg:npm/%40kprint/kprint-android-x64"
       ],
       "versionScope": "one-for-stream",
+      "versionFiles": [
+        {
+          "path": "CHANGELOG.md",
+          "format": "keep-a-changelog"
+        },
+        {
+          "path": "deployment/action/README.md",
+          "format": "text",
+          "pattern": "^    version: (?<version>[0-9][0-9A-Za-z.+-]*)$"
+        },
+        {
+          "path": "docs/editor-extension-development.md",
+          "format": "text",
+          "prefix": "\"cliVersion\": \"",
+          "suffix": "\""
+        }
+      ],
       "mustPublish": [
         "pkg:github/kjanat/kprint",
         "pkg:npm/%40kprint/kprint",
@@ -47,7 +64,6 @@
       "workflows": {},
       "prepare": {
         "strategy": "managed",
-        "version": "manual",
         "versionLands": "via-version-pr",
         "versionPrMerge": "manual",
         "workflow": {

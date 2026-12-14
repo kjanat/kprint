@@ -2,6 +2,17 @@ import { deepStrictEqual, throws } from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { expectedArchives, validateArchives, validateUploaded } from "./release.ts";
 
+Deno.test("the changelog and CLI examples match the release manifest", async () => {
+  const read = (path: string) => Deno.readTextFile(new URL(`../../${path}`, import.meta.url));
+  const version = (await read("crates/kprint/Cargo.toml")).match(/^version\s*=\s*"([^"]+)"/m)?.[1];
+  if (!version) throw new Error("Missing kprint version");
+  const changelog = await read("CHANGELOG.md");
+  deepStrictEqual(changelog.match(/^## \[([^\]]+)\] - \d{4}-\d{2}-\d{2}$/m)?.[1], version);
+  deepStrictEqual(changelog.match(/^\[Unreleased\]: .*\/compare\/(.+)\.\.\.HEAD$/m)?.[1], version);
+  deepStrictEqual((await read("deployment/action/README.md")).match(/^    version: (\S+)$/m)?.[1], version);
+  deepStrictEqual((await read("docs/editor-extension-development.md")).match(/"cliVersion": "([^"]+)"/)?.[1], version);
+});
+
 Deno.test("every declared npm target requires its binary, even on partial matrix success", () => {
   validateArchives([...expectedArchives]);
   for (const name of expectedArchives) throws(() => validateArchives(expectedArchives.filter((other) => other !== name)), /Expected exactly one/);
