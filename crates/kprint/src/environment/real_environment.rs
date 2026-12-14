@@ -2,6 +2,7 @@ use anyhow::Result;
 use std::hash::Hash;
 use std::io;
 use std::sync::Arc;
+use std::time::Duration;
 use url::Url;
 
 use kprint_async_runtime::async_trait;
@@ -116,14 +117,20 @@ impl kprint_platform::environment::InteractionEnvironment for CliServices {
 #[async_trait(?Send)]
 impl UrlDownloader for CliServices {
   async fn download_file_no_redirects(&self, url: &Url, max_len: Option<usize>) -> Result<Option<DownloadedFile>> {
-    log_debug!(self, "Downloading url: {}", url);
-
+    let label = download_label(url);
+    log_debug!(self, "Downloading url: {}", label);
     let downloader = self.url_downloader.clone();
     let url = url.clone();
-    // the download gives up at the deadline itself, so it doesn't keep going
-    // once what it's for has given up
     let deadline = crate::utils::current_deadline();
-    kprint_async_runtime::spawn_blocking(move || downloader.download(&url, deadline, max_len)).await?
+    let mut download = kprint_async_runtime::spawn_blocking(move || downloader.download(&url, deadline, max_len));
+    // Keep waiting on the same worker. The transport enforces the deadline.
+    match tokio::time::timeout(Duration::from_secs(10), &mut download).await {
+      Ok(result) => result?,
+      Err(_) => {
+        log_warn!(self, "Still downloading {} after 10s.", label);
+        download.await?
+      }
+    }
   }
 }
 impl NativeServices for CliServices {
@@ -166,5 +173,18 @@ impl kprint_platform::environment::ConsentEnvironment for CliServices {
 impl super::InitEnvironment for RealEnvironment {
   fn prompt_terminal(&self) -> Option<Box<dyn crate::terminal::PromptTerminal + '_>> {
     Some(Box::new(crate::terminal::LoggerPromptTerminal::new(&self.services().logger)))
+  }
+}
+
+fn download_label(url: &Url) -> String {
+  format!("{}{}", url.origin().ascii_serialization(), url.path())
+}
+
+#[cfg(test)]
+mod tests {
+  #[test]
+  fn slow_download_label_omits_user_info_query_and_fragment() {
+    let url = url::Url::parse("https://user:pass@example.com:8443/schema.json?token=value#part").unwrap();
+    assert_eq!(super::download_label(&url), "https://example.com:8443/schema.json");
   }
 }

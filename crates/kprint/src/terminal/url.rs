@@ -6,6 +6,7 @@ use std::net::ToSocketAddrs;
 use std::sync::Arc;
 use std::sync::OnceLock;
 use std::sync::mpsc;
+use std::time::Duration;
 use std::time::Instant;
 
 use anyhow::Result;
@@ -354,6 +355,7 @@ mod unsafe_certs {
 }
 
 pub struct RealUrlDownloader {
+  request_timeout: Duration,
   progress_bars: Option<Arc<dyn ProgressReporter>>,
   agent_store: AgentStore<RealProxyUrlProvider>,
   logger: Arc<Logger>,
@@ -367,6 +369,7 @@ impl RealUrlDownloader {
     unsafely_ignore_certificates: Option<UnsafelyIgnoreCertificates>,
   ) -> Result<Self> {
     Ok(Self {
+      request_timeout: Duration::from_secs(60),
       progress_bars,
       agent_store: AgentStore {
         agents: Default::default(),
@@ -387,18 +390,19 @@ impl RealUrlDownloader {
     self
   }
 
-  /// Downloads the file, giving up at the deadline when there's one, and on a
-  /// response over `max_len` bytes when that's given (see
-  /// `UrlDownloader::download_file_no_redirects`).
+  /// DNS, retries and reading the response share one deadline. A caller
+  /// with less time left (for example an editor refresh) wins.
   pub fn download(&self, url: &Url, deadline: Option<Instant>, max_len: Option<usize>) -> Result<Option<DownloadedFile>> {
+    let limit = Instant::now() + self.request_timeout;
+    let deadline = deadline.map_or(limit, |earlier| earlier.min(limit));
     let agent = self.get_agent(url)?;
     self.download_with_retries(url, deadline, max_len, &agent)
   }
 
-  fn download_with_retries(&self, url: &Url, deadline: Option<Instant>, max_len: Option<usize>, agent: &ureq::Agent) -> Result<Option<DownloadedFile>> {
+  fn download_with_retries(&self, url: &Url, deadline: Instant, max_len: Option<usize>, agent: &ureq::Agent) -> Result<Option<DownloadedFile>> {
     let mut last_error = None;
     for retry_count in 0..(MAX_RETRIES + 1) {
-      match self.inner_download(url, retry_count, deadline, max_len, agent) {
+      match self.inner_download(url, retry_count, Some(deadline), max_len, agent) {
         Ok(result) => return Ok(result),
         Err(attempt) => {
           if retry_count < MAX_RETRIES {
@@ -407,7 +411,7 @@ impl RealUrlDownloader {
           // retrying doesn't extend the deadline: an attempt that timed out
           // had what was left to it, so the deadline is reached, whatever
           // the timers say of the last few milliseconds
-          let deadline_reached = deadline.is_some_and(|deadline| attempt.timed_out || Instant::now() >= deadline);
+          let deadline_reached = attempt.timed_out || Instant::now() >= deadline;
           last_error = Some(attempt.error);
           if deadline_reached {
             break;
@@ -951,7 +955,7 @@ mod test {
     assert!(elapsed < Duration::from_secs(3), "{:?}", elapsed);
     assert_eq!(lookups.load(Ordering::SeqCst), 1);
 
-    // without a deadline, a timed out attempt is retried like any other
+    // The default request deadline also applies without a caller deadline.
     let lookups = Arc::new(AtomicUsize::new(0));
     let downloader = create_silent_downloader().with_lookup({
       let lookups = lookups.clone();
@@ -962,7 +966,46 @@ mod test {
     });
     let url = super::Url::parse("http://timing-out.invalid/schema.json").unwrap();
     assert!(downloader.download(&url, None, None).is_err());
+    assert_eq!(lookups.load(Ordering::SeqCst), 1);
+  }
+
+  #[test]
+  fn transient_errors_still_retry_with_the_default_deadline() {
+    let lookups = Arc::new(AtomicUsize::new(0));
+    let downloader = create_silent_downloader().with_lookup({
+      let lookups = lookups.clone();
+      Arc::new(move |_| {
+        lookups.fetch_add(1, Ordering::SeqCst);
+        Err(std::io::ErrorKind::ConnectionReset.into())
+      })
+    });
+    let url = super::Url::parse("http://reset.invalid/schema.json").unwrap();
+    assert!(downloader.download(&url, None, None).is_err());
     assert_eq!(lookups.load(Ordering::SeqCst), usize::from(super::MAX_RETRIES) + 1);
+  }
+
+  #[test]
+  fn default_deadline_bounds_a_missing_final_byte() {
+    let (url, connections) = start_local_server(|mut stream| {
+      let mut request = [0; 1024];
+      let _ = stream.read(&mut request);
+      let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{");
+      std::thread::sleep(Duration::from_secs(5));
+      let _ = stream.write_all(b"}");
+    });
+    let mut downloader = create_silent_downloader();
+    downloader.request_timeout = Duration::from_millis(500);
+    let start = Instant::now();
+    let Err(err) = downloader.download(&super::Url::parse(&url).unwrap(), None, None) else {
+      panic!("expected a timeout")
+    };
+    let elapsed = start.elapsed();
+    assert!(err.to_string().contains(&url), "{err}");
+    assert!(
+      gave_up_at(elapsed, downloader.request_timeout) && elapsed < Duration::from_secs(3),
+      "{elapsed:?}"
+    );
+    assert_eq!(connections.load(Ordering::SeqCst), 1);
   }
 
   #[test]
