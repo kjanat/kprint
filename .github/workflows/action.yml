@@ -50,22 +50,27 @@ jobs:
           cd .action-smoke/project
           if [[ "${RUNNER_OS}" == Windows ]]; then
           	node --input-type=module <<'JS'
-          import {spawnSync} from "node:child_process";
-          import {readFileSync, writeFileSync} from "node:fs";
+          import {spawn,spawnSync} from "node:child_process";
+          import {createServer} from "node:http";
+          import {once} from "node:events";
+          import {readFileSync,writeFileSync} from "node:fs";
           import {createHash} from "node:crypto";
-          const source = readFileSync("kprint.toml","utf8");
-          function probe(name, env={}) {
-            const {status,signal} = spawnSync("kprint.exe",["check","--log-level","debug","with space.ts"],{stdio:"inherit",env:{...process.env,...env}});
-            console.log(name, status, signal, (status >>> 0).toString(16));
-          }
-          probe("default");
-          probe("mozilla",{DPRINT_TLS_CA_STORE:"mozilla"});
+          const source=readFileSync("kprint.toml","utf8");
           const plugin=Buffer.from(await (await fetch("https://plugins.dprint.dev/typescript-0.96.1.wasm")).arrayBuffer());
           if(createHash("sha256").update(plugin).digest("hex")!=="9c52244de2c25a33addc7ddacff4443234a2dc4b5d3f34131262d1e0df35007c") throw new Error("unexpected plugin");
-          writeFileSync("typescript.wasm",plugin);
-          writeFileSync("kprint.toml",'plugins = ["./typescript.wasm"]');
-          probe("local");
+          const server=createServer((req,res)=>{console.log("received",req.url);res.end(plugin)});
+          server.listen(0,"127.0.0.1");
+          await once(server,"listening");
+          const port=server.address().port;
+          for(const url of ["http://127.0.0.1:"+port+"/typescript.wasm","http://localhost:"+port+"/typescript.wasm","https://plugins.dprint.dev/typescript-0.96.1.wasm"]){
+            writeFileSync("kprint.toml","plugins = "+JSON.stringify([url]));
+            const child=spawn("kprint.exe",["check","--log-level","debug","with space.ts"],{stdio:"inherit"});
+            const [status,signal]=await once(child,"exit");
+            console.log("probe",url,status,signal,(status>>>0).toString(16));
+          }
+          server.close();
           writeFileSync("kprint.toml",source);
+          spawnSync("pwsh",["-NoProfile","-Command",'Get-WinEvent -FilterHashtable @{LogName="Application";Id=1000;StartTime=(Get-Date).AddMinutes(-2)} -ErrorAction SilentlyContinue | Where-Object { $_.Message -match "kprint.exe" } | Select-Object -First 3 -ExpandProperty Message'],{stdio:"inherit"});
           JS
           fi
           status=0
