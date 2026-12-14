@@ -5,6 +5,7 @@
 ### Fixed
 
 - Both `npx kprint` and `npx dprint` can find the installed native executable on Windows with npm 11.21.3.
+- Skip remote Tombi schemas whose filename patterns exclude every input file.
 
 ## [0.66.0] (2026-12-11)
 
