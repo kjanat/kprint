@@ -6,7 +6,11 @@ import { basename, join } from "node:path";
 import { arch, env, platform, report } from "node:process";
 
 const releases = "https://github.com/kjanat/kprint/releases";
-const versionPattern = /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/;
+const number = "(?:0|[1-9][0-9]*)";
+const identifier = `(?:${number}|[0-9]*[A-Za-z-][0-9A-Za-z-]*)`;
+const versionPattern = new RegExp(
+  `^${number}\\.${number}\\.${number}(?:-${identifier}(?:\\.${identifier})*)?(?:\\+[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?$`,
+);
 const mode = basename(import.meta.filename, ".mjs");
 
 /** @param {"GITHUB_PATH" | "GITHUB_OUTPUT" | "RUNNER_TEMP"} name */

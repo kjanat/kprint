@@ -40,6 +40,8 @@ jobs:
           mkdir -p .action-smoke/project
           printf 'plugins = ["https://plugins.dprint.dev/typescript-0.96.1.wasm"]\n' > .action-smoke/project/kprint.toml
           printf 'const value={foo:1}\n' > '.action-smoke/project/with space.ts'
+      - name: Test exact CLI pins
+        run: node --test deployment/action/version.test.mjs
       - uses: ./.action-smoke/install
         id: kprint
       - name: Check PATH and detect dirty formatting
