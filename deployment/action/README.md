@@ -11,7 +11,7 @@ After checkout, use one of:
 ```yaml
 - uses: kjanat/kprint@action/v1/check
   with:
-    version: 0.65.0
+    version: 0.66.0
     working-directory: frontend
     args: '["src"]'
 ```
