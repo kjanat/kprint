@@ -21,7 +21,7 @@ Outputs something like:
 ```
 {
     "schemaVersion": 5,
-    "cliVersion": "0.67.0",
+    "cliVersion": "0.68.0",
     "configSchemaUrl": "https://dprint.kjanat.dev/schemas/v0.json",
     "plugins":[{
         "name": "test-plugin",
