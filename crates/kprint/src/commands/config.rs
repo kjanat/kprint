@@ -2345,9 +2345,13 @@ async fn get_plugin_schemas(environment: &impl Environment, mut sources: Vec<Plu
   let downloads = join_all_bounded(urls.into_iter().map(|url| async move {
     let result = download_json(environment, &url).await.and_then(|(downloaded_url, mut schema)| {
       validate_json_schema(&schema)?;
-      if url == "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json"
+      let is_typescript = url
+        .strip_prefix("https://plugins.dprint.dev/dprint/dprint-plugin-typescript/")
+        .and_then(|path| path.strip_suffix("/schema.json"))
+        .is_some_and(|version| !version.is_empty() && !version.contains(['/', '?', '#']));
+      if is_typescript
         && let Some(extension) = schema
-          .pointer_mut("/properties/taggedTemplate.embeddedLanguages/additionalProperties")
+          .pointer_mut("/definitions/taggedTemplate.embeddedLanguages/additionalProperties")
           .and_then(serde_json::Value::as_object_mut)
       {
         extension.entry("pattern").or_insert_with(|| serde_json::json!(r"^\.*[^./\\][^/\\]*$"));
@@ -2935,6 +2939,61 @@ mod test {
     assert_eq!(plugin["$id"], serde_json::json!("https://plugins.dprint.dev/test/schema.json"));
     assert_eq!(plugin["properties"]["ending"], serde_json::json!({ "$ref": "#/definitions/ending" }));
     assert!(plugin["properties"]["associations"].is_object());
+  }
+
+  async fn embedded_languages_schema(url: &str, extension: serde_json::Value) -> serde_json::Value {
+    let environment = TestEnvironment::new();
+    let schema = json!({
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": { "taggedTemplate.embeddedLanguages": { "$ref": "#/definitions/taggedTemplate.embeddedLanguages" } },
+      "definitions": { "taggedTemplate.embeddedLanguages": { "type": "object", "additionalProperties": extension } }
+    });
+    environment.add_remote_file_bytes(url, serde_json::to_vec(&schema).unwrap());
+    let source = super::PluginSchemaSource {
+      name: "dprint-plugin-typescript".to_string(),
+      config_key: "typescript".to_string(),
+      supports_config_file: false,
+      location: super::PluginSchemaLocation::Url(url.to_string()),
+    };
+    let mut schemas = super::get_plugin_schemas(&environment, vec![source]).await;
+    let plugin = schemas.pop().unwrap().unwrap_or_else(|err| panic!("{err}"));
+    build_config_schema(vec![plugin]).unwrap().schema
+  }
+
+  #[tokio::test]
+  async fn typescript_schema_checks_embedded_language_extensions_across_versions() {
+    for version in ["0.101.0", "0.102.0"] {
+      let url = format!("https://plugins.dprint.dev/dprint/dprint-plugin-typescript/{version}/schema.json");
+      let schema = embedded_languages_schema(&url, json!({ "type": "string" })).await;
+      let validate = |ext| crate::test_helpers::validate_with_schema(&schema, &json!({ "typescript": { "taggedTemplate.embeddedLanguages": { "css": ext } } }));
+      for ext in ["css", ".css"] {
+        assert_eq!(validate(ext), Ok(()));
+      }
+      for ext in ["styles/css", r"styles\css", ".", "...", ""] {
+        assert!(validate(ext).is_err(), "{version} accepted {ext:?}");
+      }
+    }
+  }
+
+  #[tokio::test]
+  async fn keeps_existing_embedded_language_patterns_and_other_plugins_unchanged() {
+    for (url, extension) in [
+      (
+        "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.102.0/schema.json",
+        json!({ "type": "string", "pattern": "^css$" }),
+      ),
+      (
+        "https://plugins.dprint.dev/other/dprint-plugin-typescript/0.101.0/schema.json",
+        json!({ "type": "string" }),
+      ),
+    ] {
+      let schema = embedded_languages_schema(url, extension.clone()).await;
+      assert_eq!(
+        schema["$defs"]["plugin:typescript"]["definitions"]["taggedTemplate.embeddedLanguages"]["additionalProperties"],
+        extension
+      );
+    }
   }
 
   #[test]
