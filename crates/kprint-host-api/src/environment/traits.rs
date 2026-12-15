@@ -81,6 +81,7 @@ pub struct TestFilePermissions {
   pub readonly: bool,
 }
 
+#[derive(Clone)]
 pub struct DownloadedFile {
   pub headers: std::collections::HashMap<String, String>,
   pub content: Vec<u8>,
