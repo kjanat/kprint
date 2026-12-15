@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- `kprint config add` updates an installed plugin without adding a duplicate when its metadata URL redirects. [#177](https://github.com/kjanat/kprint/pull/177)
+- The TypeScript schema rejects paths and empty extensions in `taggedTemplate.embeddedLanguages`. [#178](https://github.com/kjanat/kprint/pull/178)
+- Other formatters can run when kprint blocks every command in a remote preset. [#179](https://github.com/kjanat/kprint/pull/179)
+- `kprint config update` checks for concurrent edits and applies plugin migrations with the version changes shown in the dry run. [#180](https://github.com/kjanat/kprint/pull/180)
+- Cached plugins must match the configured checksum. For npm plugins, kprint checks the tarball digest. [#181](https://github.com/kjanat/kprint/pull/181)
+- `fmt` skips files with unresolved merge conflicts and continues formatting other files. `check` reports the conflicts and exits with code 20. [#182](https://github.com/kjanat/kprint/pull/182)
+- Cancelling an editor request while it waits for approval frees the language server to handle other requests. [#183](https://github.com/kjanat/kprint/pull/183)
+
 ## [0.67.0] - 2026-12-14
 
 ### Fixed
