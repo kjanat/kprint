@@ -67,7 +67,7 @@ pub struct PluginCacheMeta {
   pub executable_sub_path: Option<String>,
   /// Modification stamps for the local source file(s). Present only for local
   /// sources, where edits must invalidate the cache; absent for content-pinned
-  /// remote and versioned-npm sources, whose mere presence is a cache hit.
+  /// remote and versioned-npm sources.
   #[serde(skip_serializing_if = "Option::is_none", default)]
   pub local_stamps: Option<Vec<LocalStamp>>,
   /// SHA-256 of the plugin file it was set up from, which identifies the
@@ -76,6 +76,10 @@ pub struct PluginCacheMeta {
   /// before it was recorded.
   #[serde(skip_serializing_if = "Option::is_none", default)]
   pub source_checksum: Option<String>,
+  /// An npm pin covers the package archive, separately from the extracted
+  /// plugin file. Absent for direct CDN downloads and older entries.
+  #[serde(skip_serializing_if = "Option::is_none", default)]
+  pub npm_tarball_checksum: Option<String>,
   /// Digest of the source and, for process plugins, the selected archive.
   /// Independent of paths, timestamps, compiler, and CPU compatibility.
   #[serde(default)]
@@ -329,6 +333,7 @@ mod test {
       local_stamps: None,
       formatting_checksum: "formatting-checksum".into(),
       source_checksum: None,
+      npm_tarball_checksum: None,
       previous_module_file_name: None,
     }
   }
