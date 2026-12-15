@@ -4219,6 +4219,18 @@ lineWidth = 80
     }
 
     #[test]
+    fn filtered_remote_commands_do_not_mask_inherited_local_commands() {
+      let result = resolve_inheriting(
+        LOCAL_BASE,
+        "{}",
+        &remote_config(""),
+        r#"{ "inherit": true, "extends": "<https://dprint.dev/exec>" }"#,
+      );
+      assert_eq!(result.exec.properties, ExecProperties::new(&["local-base"], None));
+      assert!(result.plugins.is_empty());
+    }
+
+    #[test]
     fn inherits_a_local_override_identical_to_a_remote_one_without_it() {
       // the base has the same override as the remote configuration, followed
       // by another one for the same files, which the remote one comes after

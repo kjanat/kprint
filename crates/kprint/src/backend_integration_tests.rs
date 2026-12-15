@@ -1,4 +1,3 @@
-#[cfg(unix)]
 use crate::environment::FileSystemEnvironment;
 use crate::environment::TestEnvironmentBuilder;
 use crate::test_helpers::run_test_cli;
@@ -94,6 +93,39 @@ fn builtin_exec_inherits_local_commands_without_a_plugin_reference() {
   run_test_cli(vec!["fmt", "/file.txt"], &environment).unwrap();
   assert_eq!(environment.read_file("/file.txt").unwrap(), "TEXT\n");
   environment.take_stdout_messages();
+}
+
+#[test]
+fn filtered_remote_commands_leave_other_formatters_usable() {
+  for policy in ["", "[exec]\nplayWithFire = [\"gofmt\"]\n"] {
+    let environment = TestEnvironmentBuilder::with_remote_wasm_plugin()
+      .write_file("/kprint.toml", format!("extends = \"https://example.com/config.json\"\n{policy}"))
+      .with_remote_config("https://example.com/config.json", |config| {
+        config
+          .add_remote_wasm_plugin()
+          .add_config_section("exec", r#"{"commands":[{"command":"rustfmt","exts":["rs"]}]}"#);
+      })
+      .write_file("/file.txt", "text")
+      .build();
+
+    run_test_cli(vec!["output-resolved-config"], &environment).unwrap();
+    let resolved: serde_json::Value = serde_json::from_str(&environment.take_stdout_messages()[0]).unwrap();
+    assert_eq!(resolved["exec"]["commands"], serde_json::json!([]));
+    assert!(environment.take_stderr_messages().iter().any(|message| message.contains("exec command")));
+
+    run_test_cli(vec!["fmt", "/file.txt"], &environment).unwrap();
+    assert_eq!(environment.read_file("/file.txt").unwrap(), "text_formatted");
+    environment.take_stdout_messages();
+    environment.take_stderr_messages();
+  }
+}
+
+#[test]
+fn builtin_exec_still_requires_commands_in_local_config() {
+  let environment = TestEnvironmentBuilder::new().write_file("/kprint.toml", "[exec]\ntimeout = 10\n").build();
+  run_test_cli(vec!["output-resolved-config"], &environment).unwrap_err().assert_exit_code(1);
+  let diagnostics = environment.take_stderr_messages().join("\n");
+  assert!(diagnostics.contains("Expected to find a \"commands\" array property"), "{diagnostics}");
 }
 
 #[test]

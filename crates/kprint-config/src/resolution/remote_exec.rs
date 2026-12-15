@@ -446,6 +446,17 @@ fn make_exec_config(
     None => config_map.shift_remove(EXEC_CONFIG_KEY),
   };
 
+  // The built-in exec still validates its table when all remote commands
+  // were filtered. Only fill the gap after merging inherited commands, and
+  // don't let the empty list activate a remote plugin reference.
+  let has_configured_commands = has_commands(config_map);
+  if !has_configured_commands
+    && scopes.iter().any(|scope| scope.remote.commands.is_some())
+    && let Some(ConfigMapValue::PluginConfig(exec)) = config_map.get_mut(EXEC_CONFIG_KEY)
+  {
+    exec.properties.insert(names().commands.clone(), ConfigKeyValue::Array(Vec::new()));
+  }
+
   // the exec plugin of remote configuration only matters when the local
   // configuration doesn't use exec (in any version), and only one of it is
   // added
@@ -468,7 +479,7 @@ fn make_exec_config(
     return Ok(None);
   }
   match remote_plugin {
-    Some(plugin) if has_commands(config_map) => {
+    Some(plugin) if has_configured_commands => {
       plugins.push(plugin.clone());
       Ok(Some(plugin))
     }
