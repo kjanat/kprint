@@ -277,6 +277,50 @@ pub enum RunParallelizedError {
   Io(#[from] std::io::Error),
 }
 
+/// Match a complete Git conflict, including diff3 and custom marker widths.
+/// An isolated divider, a label in a string, or a run of operators isn't enough.
+pub(crate) fn has_merge_conflict(bytes: &[u8]) -> bool {
+  if !bytes.contains(&b'<') {
+    return false;
+  }
+  let bytes = bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(bytes);
+  // A shift operator inside one side mustn't reset a wider conflict.
+  let mut markers = HashMap::new();
+  for line in bytes.split(|&b| b == b'\n') {
+    let line = line.strip_suffix(b"\r").unwrap_or(line);
+    let Some(marker @ (b'<' | b'=' | b'>')) = line.first().copied() else {
+      continue;
+    };
+    let width = line.iter().take_while(|&&b| b == marker).count();
+    let suffix = &line[width..];
+    if marker == b'=' {
+      if suffix.is_empty()
+        && let Some(separated) = markers.get_mut(&width)
+      {
+        *separated = true;
+      }
+      continue;
+    }
+
+    // Bare <, >, << and >> are common operators. Require Git's space
+    // and a label for those sizes, even when the divider matches.
+    if width < 3 {
+      if !suffix.starts_with(b" ") || suffix.trim_ascii().is_empty() {
+        continue;
+      }
+    } else if suffix.first().is_some_and(|b| !b.is_ascii_whitespace()) {
+      continue;
+    }
+
+    if marker == b'<' {
+      markers.insert(width, false);
+    } else if markers.get(&width) == Some(&true) {
+      return true;
+    }
+  }
+  false
+}
+
 /// How many files are checked against the incremental file at a time.
 const INCREMENTAL_CHECK_CHUNK_LEN: usize = if cfg!(test) { 3 } else { 4096 };
 
@@ -290,6 +334,33 @@ pub async fn run_parallelized<F, TEnvironment: Environment>(
 ) -> Result<(), RunParallelizedError>
 where
   F: Fn(PathBuf, Vec<u8>, Vec<u8>, Instant, TEnvironment) -> Result<(), RunForFilePathError> + 'static + Clone + Send + Sync,
+{
+  run_parallelized_with_conflicts(
+    scope_and_paths,
+    environment,
+    incremental_file,
+    ensure_stable_format,
+    line_ranges,
+    move |path, input, output, start, environment| match output {
+      Some(output) => f(path, input, output, start, environment),
+      None => Ok(()),
+    },
+  )
+  .await
+}
+
+/// Like `run_parallelized`, but also reports conflicted files to the caller
+/// with `None` for their output so `check` can flag them without a diff.
+pub async fn run_parallelized_with_conflicts<F, TEnvironment: Environment>(
+  scope_and_paths: PluginsScopeAndPaths<TEnvironment>,
+  environment: &TEnvironment,
+  incremental_file: Option<Arc<IncrementalFile<TEnvironment>>>,
+  ensure_stable_format: EnsureStableFormat,
+  line_ranges: Rc<LineRangesByPath>,
+  f: F,
+) -> Result<(), RunParallelizedError>
+where
+  F: Fn(PathBuf, Vec<u8>, Option<Vec<u8>>, Instant, TEnvironment) -> Result<(), RunForFilePathError> + 'static + Clone + Send + Sync,
 {
   if let Some(config) = &scope_and_paths.scope.config {
     log_debug!(environment, "Running for config: {}", config.origin.source.display());
@@ -390,7 +461,7 @@ where
             let line_ranges = line_ranges.clone();
             format_handles.push(kprint_async_runtime::spawn(async move {
               let long_format_token = CancellationToken::new();
-              let stage = Rc::new(RefCell::new(FormatStage::StartingPlugins));
+              let stage = Rc::new(RefCell::new(FormatStage::Reading));
               kprint_async_runtime::spawn({
                 let long_format_token = long_format_token.clone();
                 let environment = environment.clone();
@@ -571,22 +642,24 @@ where
     f: F,
   ) -> Result<(), RunForFilePathError>
   where
-    F: Fn(PathBuf, Vec<u8>, Vec<u8>, Instant, TEnvironment) -> Result<(), RunForFilePathError> + 'static + Clone + Send + Sync,
+    F: Fn(PathBuf, Vec<u8>, Option<Vec<u8>>, Instant, TEnvironment) -> Result<(), RunForFilePathError> + 'static + Clone + Send + Sync,
   {
-    // the plugins that failed to initialize were reported, and as no file of
-    // the group can be formatted, stopping the group skips reading the rest
-    let Some(plugins) = group_plugins.get(&environment, error_logger).await else {
-      return Err(RunForFilePathError::Stop);
-    };
-
-    // it's a big perf improvement to do this work on a blocking thread
-    stage.replace(FormatStage::Reading);
-    let (file_path, file_text, environment) = kprint_async_runtime::spawn_blocking(move || {
+    let (file_path, file_text, conflict, environment) = kprint_async_runtime::spawn_blocking(move || {
       let file_text = environment.read_file_bytes(&file_path)?;
-      Ok::<_, std::io::Error>((file_path, file_text, environment))
+      let conflict = has_merge_conflict(&file_text);
+      Ok::<_, std::io::Error>((file_path, file_text, conflict, environment))
     })
     .await??;
 
+    if conflict {
+      log_warn!(environment, "Skipping {} due to unresolved merge conflicts.", file_path.display());
+      return f(file_path, file_text, None, Instant::now(), environment);
+    }
+
+    stage.replace(FormatStage::StartingPlugins);
+    let Some(plugins) = group_plugins.get(&environment, error_logger).await else {
+      return Err(RunForFilePathError::Stop);
+    };
     let plugin_file_path = scope.plugin_name_maps.get_plugin_file_path(&file_path, &file_text).into_owned();
     let (start_instant, formatted_text) = if line_ranges.is_empty() {
       let (start_instant, formatted_text, _) = run_single_pass_for_file_path(
@@ -633,7 +706,7 @@ where
     };
 
     stage.replace(FormatStage::Finishing);
-    kprint_async_runtime::spawn_blocking(move || f(file_path, file_text, formatted_text, start_instant, environment)).await??;
+    kprint_async_runtime::spawn_blocking(move || f(file_path, file_text, Some(formatted_text), start_instant, environment)).await??;
 
     Ok(())
   }
@@ -1006,6 +1079,47 @@ mod test {
 
   use super::*;
   use crate::utils::Semaphore;
+
+  #[test]
+  fn detects_complete_conflicts_including_diff3_and_custom_sizes() {
+    assert!(has_merge_conflict(b"before\n<<<<<<< HEAD\na\n=======\nb\n>>>>>>> topic"));
+    assert!(has_merge_conflict(
+      b"\xef\xbb\xbf<<<<<<< HEAD\r\na\r\n||||||| parent\r\nb\r\n=======\r\nc\r\n>>>>>>> topic\r\n"
+    ));
+    assert!(has_merge_conflict(b"<<<<<<<<<\n=========\n>>>>>>>>>\n"));
+  }
+
+  #[test]
+  fn detects_short_git_markers_without_confusing_shift_operators_with_them() {
+    for width in 1..7 {
+      let (start, divider, end) = ("<".repeat(width), "=".repeat(width), ">".repeat(width));
+      let input = format!("{start} HEAD\nours\n{divider}\ntheirs\n{end} topic\n");
+      assert!(has_merge_conflict(input.as_bytes()), "{input}");
+    }
+    assert!(has_merge_conflict(b"<<<\nours\n===\ntheirs\n>>>\n"));
+    assert!(has_merge_conflict(b"<<< HEAD\nours\n||| base\noriginal\n===\ntheirs\n>>> topic\n"));
+    assert!(has_merge_conflict(b"<<<<<<< HEAD\n<< count\n=======\n>> other\n>>>>>>> topic\n"));
+  }
+
+  #[test]
+  fn leaves_dividers_operators_and_marker_fragments_alone() {
+    for input in [
+      "title\n=======\n",
+      "<\na\n=\nb\n>",
+      "<<\nleft\n==\nright\n>>",
+      "<<<input\n===\n>>> output",
+      "<< EOF\n===\n>> file",
+      "<<< HEAD\nours\n===\ntheirs\n>> topic",
+      "<<< HEAD\nours\n===\ntheirs",
+      "print('<<<<<<< HEAD')\n=======\nowner\n>>>>>>> branch",
+      "<<<<<<<x\n=======\n>>>>>>>y",
+      "<<<<<<< HEAD\n======\n>>>>>>> topic",
+      "<<<<<<< HEAD\n=======\n>>>>>>>> topic",
+      "<<<<<<< HEAD\na\n=======\nb",
+    ] {
+      assert!(!has_merge_conflict(input.as_bytes()), "{input}");
+    }
+  }
 
   #[test]
   fn target_cpu_calc() {

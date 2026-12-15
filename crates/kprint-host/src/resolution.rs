@@ -934,6 +934,9 @@ impl<TEnvironment: Environment> PluginsScope<TEnvironment> {
     embedder: Option<(Embedder, bool)>,
     language_id: Option<&str>,
   ) -> LocalBoxFuture<'static, FormatResult> {
+    if crate::format::has_merge_conflict(&request.file_bytes) {
+      return std::future::ready(Ok(None)).boxed_local();
+    }
     let HostFormatRoute {
       real_path: real_file_path,
       plugin_path: plugin_file_path,

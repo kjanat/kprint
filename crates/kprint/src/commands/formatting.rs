@@ -31,6 +31,7 @@ use crate::environment::Environment;
 use crate::format::EnsureStableFormat;
 use crate::format::RunForFilePathError;
 use crate::format::run_parallelized;
+use crate::format::run_parallelized_with_conflicts;
 use crate::incremental::GetIncrementalFileOptions;
 use crate::incremental::IncrementalFile;
 use crate::incremental::get_incremental_file;
@@ -219,6 +220,7 @@ pub async fn check<TEnvironment: Environment>(
   scopes.ensure_valid_for_cli_args(args)?;
   let incremental_files = get_incremental_files(&scopes, cmd.incremental, &cmd.patterns, environment);
   scopes.plan_format_engines(&incremental_files).await?;
+  let has_conflicts = Arc::new(AtomicFlag::default());
   let not_formatted_files_count = Arc::new(AtomicCounter::default());
   let list_different = cmd.list_different;
   let output_json = cmd.json;
@@ -226,32 +228,36 @@ pub async fn check<TEnvironment: Environment>(
   let fail_fast_flag = cmd.fail_fast.then(|| Arc::new(AtomicFlag::default()));
 
   for (scope_and_paths, incremental_file) in scopes.into_iter().zip(incremental_files) {
-    run_parallelized(
+    run_parallelized_with_conflicts(
       scope_and_paths,
       environment,
       incremental_file.clone(),
       EnsureStableFormat(false),
       Default::default(),
       {
+        let has_conflicts = has_conflicts.clone();
         let not_formatted_files_count = not_formatted_files_count.clone();
         let incremental_file = incremental_file.clone();
         let fail_fast_flag = fail_fast_flag.clone();
         move |file_path, file_bytes, formatted_bytes, _, environment| {
-          if formatted_bytes != file_bytes {
+          if formatted_bytes.as_ref() != Some(&file_bytes) {
+            if formatted_bytes.is_none() {
+              has_conflicts.raise();
+            }
             not_formatted_files_count.inc();
             if output_json {
               output_json_difference(
                 OutputJsonDifferenceOptions {
                   file_path: &file_path,
                   file_bytes: &file_bytes,
-                  formatted_bytes: &formatted_bytes,
+                  formatted_bytes: formatted_bytes.as_deref(),
                   diff_format,
                 },
                 &environment,
               );
             } else if list_different {
               log_stdout_info!(environment, "{}", file_path.display());
-            } else {
+            } else if let Some(formatted_bytes) = formatted_bytes {
               output_difference(
                 OutputDifferenceOptions {
                   file_path: &file_path,
@@ -272,7 +278,7 @@ pub async fn check<TEnvironment: Environment>(
             // correctly formatted file because it hasn't undergone a stable
             // formatting check
             if let Some(incremental_file) = &incremental_file {
-              incremental_file.update_file(&formatted_bytes);
+              incremental_file.update_file(&file_bytes);
             }
           }
           Ok(())
@@ -295,7 +301,7 @@ pub async fn check<TEnvironment: Environment>(
     Ok(())
   } else {
     Err(
-      if list_different || output_json {
+      if list_different || output_json || has_conflicts.is_raised() {
         CheckError::DisplayNone
       } else {
         CheckError::Files {
@@ -369,7 +375,7 @@ fn get_unified_diff_display_path(file_path: &Path, environment: &impl Environmen
 struct OutputJsonDifferenceOptions<'a> {
   file_path: &'a Path,
   file_bytes: &'a [u8],
-  formatted_bytes: &'a [u8],
+  formatted_bytes: Option<&'a [u8]>,
   diff_format: DiffFormat,
 }
 
@@ -378,12 +384,12 @@ fn output_json_difference(options: OutputJsonDifferenceOptions, environment: &im
   struct UnformattedFile<'a> {
     file: Cow<'a, str>,
     /// Diff of the file's text to its formatted text in the requested
-    /// format. `None` when either isn't valid utf-8.
+    /// format. `None` for conflicts or non-UTF-8 input or output.
     diff: Option<String>,
   }
 
-  let diff = match (std::str::from_utf8(options.file_bytes), std::str::from_utf8(options.formatted_bytes)) {
-    (Ok(file_text), Ok(formatted_text)) => Some(match options.diff_format {
+  let diff = match (std::str::from_utf8(options.file_bytes), options.formatted_bytes.map(std::str::from_utf8)) {
+    (Ok(file_text), Some(Ok(formatted_text))) => Some(match options.diff_format {
       DiffFormat::Pretty => get_difference(file_text, formatted_text),
       DiffFormat::Unified => get_unified_difference(UnifiedDifferenceOptions {
         old_text: file_text,
@@ -644,6 +650,57 @@ mod test {
     run_test_cli(vec!["fmt", "/file.txt"], &environment).unwrap();
     assert_eq!(environment.take_stdout_messages(), vec![get_singular_formatted_text()]);
     assert_eq!(environment.read_file(file_path1).unwrap(), "text_formatted");
+  }
+
+  #[test]
+  fn skips_conflicted_files_without_caching_them_as_formatted() {
+    let source = "[toolchain]\n<<<<<<< HEAD\nchannel = 'stable'\n=======\nchannel = 'nightly'\n>>>>>>> topic\n";
+    let environment = TestEnvironmentBuilder::with_initialized_remote_wasm_plugin()
+      .with_default_config(|config| {
+        config
+          .add_remote_wasm_plugin()
+          .add_config_section("test-plugin", r#"{"file_extensions":["toml","txt"]}"#);
+      })
+      .write_file("/rust-toolchain.toml", source)
+      .write_file("/ordinary.txt", "text")
+      .build();
+
+    run_test_cli(vec!["fmt"], &environment).unwrap();
+    assert_eq!(environment.read_file("/rust-toolchain.toml").unwrap(), source);
+    assert_eq!(environment.read_file("/ordinary.txt").unwrap(), "text_formatted");
+    assert_eq!(environment.take_stdout_messages(), vec![get_singular_formatted_text()]);
+    let warning = "Skipping /rust-toolchain.toml due to unresolved merge conflicts.";
+    assert_eq!(environment.take_stderr_messages(), vec![warning]);
+
+    run_test_cli(vec!["check", "--json"], &environment).unwrap_err().assert_exit_code(20);
+    assert_eq!(environment.take_stdout_messages(), vec!["{\"file\":\"/rust-toolchain.toml\",\"diff\":null}\n"]);
+    assert_eq!(environment.take_stderr_messages(), vec![warning]);
+
+    run_test_cli(vec!["check", "--list-different"], &environment).unwrap_err().assert_exit_code(20);
+    assert_eq!(environment.take_stdout_messages(), vec!["/rust-toolchain.toml"]);
+    assert_eq!(environment.take_stderr_messages(), vec![warning]);
+
+    environment.write_file("/rust-toolchain.toml", "resolved").unwrap();
+    run_test_cli(vec!["fmt"], &environment).unwrap();
+    assert_eq!(environment.read_file("/rust-toolchain.toml").unwrap(), "resolved_formatted");
+    assert_eq!(environment.take_stdout_messages(), vec![get_singular_formatted_text()]);
+  }
+
+  #[test]
+  fn conflicts_outside_the_requested_lines_also_protect_the_file_and_stdin() {
+    let input = "text\n<<<<<<< HEAD\na\n=======\nb\n>>>>>>> topic\n";
+    let environment = TestEnvironmentBuilder::with_initialized_remote_wasm_plugin()
+      .write_file("/file.txt", input)
+      .build();
+    run_test_cli(vec!["fmt", "--lines", "1", "/file.txt"], &environment).unwrap();
+    assert_eq!(environment.read_file("/file.txt").unwrap(), input);
+    assert_eq!(
+      environment.take_stderr_messages(),
+      vec!["Skipping /file.txt due to unresolved merge conflicts."]
+    );
+
+    run_test_cli_with_stdin(vec!["fmt", "--stdin", "file.txt", "--lines", "1"], &environment, TestStdInReader::from(input)).unwrap();
+    assert_eq!(environment.take_stdout_messages(), vec![input]);
   }
 
   #[test]
