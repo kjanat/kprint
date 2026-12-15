@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.68.0] - 2026-12-15
+
 ### Fixed
 
 - `kprint config add` updates an installed plugin without adding a duplicate when its metadata URL redirects. [#177](https://github.com/kjanat/kprint/pull/177)
@@ -226,7 +228,8 @@
 - kprint re-checks a cached remote configuration file after an hour, or after an immutable response's `max-age`. When the check fails, it uses the cached copy.
 - Shell completions complete option values. `--excludes`, `--excludes-override`, `--includes-override` and `--plugins` can repeat, and a bare `--config-discovery` uses the default mode.
 
-[Unreleased]: https://github.com/kjanat/kprint/compare/0.67.0...HEAD
+[Unreleased]: https://github.com/kjanat/kprint/compare/0.68.0...HEAD
+[0.68.0]: https://github.com/kjanat/kprint/compare/0.67.0...0.68.0
 [0.67.0]: https://github.com/kjanat/kprint/compare/0.66.0...0.67.0
 [0.66.0]: https://github.com/kjanat/kprint/compare/0.65.0...0.66.0
 [0.65.0]: https://github.com/kjanat/kprint/compare/0.64.1...0.65.0
