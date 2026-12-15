@@ -6367,6 +6367,29 @@ text",
   }
 
   #[test]
+  fn config_add_by_name_replaces_an_existing_plugin_after_a_redirect() {
+    let latest = "https://plugins.dprint.dev/dprint/test-plugin/latest.json";
+    let target = "https://cdn.example.com/plugin.json";
+    let environment = get_setup_env(SetupEnvOptions {
+      config_has_wasm: true,
+      config_has_wasm_checksum: false,
+      config_has_process: false,
+      remote_has_wasm_checksum: false,
+      remote_has_process_checksum: false,
+    });
+    environment.add_remote_file_redirect(latest, target);
+    environment.add_remote_file_bytes(target, test_plugin_latest_json(false).into_bytes());
+
+    run_test_cli(vec!["config", "add", "test-plugin"], &environment).unwrap();
+
+    let config: serde_json::Value = serde_json::from_str(&environment.read_file("/dprint.json").unwrap()).unwrap();
+    assert_eq!(config["plugins"], json!(["https://plugins.dprint.dev/test-plugin.wasm"]));
+    assert_eq!(environment.remote_file_download_count(latest), 1);
+    assert_eq!(environment.remote_file_download_count(target), 1);
+    assert!(environment.take_stderr_messages().is_empty());
+  }
+
+  #[test]
   fn config_add_by_name_writes_npm_specifier_from_latest_json() {
     // `dprint add <name>` resolves through the plugin's latest.json, so that's
     // where it learns the plugin is distributed on npm
