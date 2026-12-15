@@ -6465,17 +6465,22 @@ text_formatted"
       .build();
 
     // mock the npm registry: packument + tarball
-    environment.add_remote_file_bytes(
-      "https://registry.npmjs.org/test-plugin/-/test-plugin-1.0.0.tgz",
-      create_test_npm_tarball(&[("package/plugin.wasm", WASM_PLUGIN_BYTES)]),
-    );
+    let tarball = create_test_npm_tarball(&[("package/plugin.wasm", WASM_PLUGIN_BYTES)]);
+    let checksum = crate::utils::get_sha256_checksum(&tarball);
+    environment.add_remote_file_bytes("https://registry.npmjs.org/test-plugin/-/test-plugin-1.0.0.tgz", tarball);
 
     run_test_cli(vec!["fmt", "/file.txt"], &environment).unwrap();
     assert_eq!(environment.take_stdout_messages(), vec![get_singular_formatted_text()]);
     assert_eq!(environment.read_file("/file.txt").unwrap(), "text_formatted");
 
     // tarball should be extracted under the registry-scoped cache dir
-    let extract_dir = environment.get_cache_dir().join("npm").join("registry.npmjs.org").join("test-plugin@1.0.0");
+    let extract_dir = environment
+      .get_cache_dir()
+      .join("npm")
+      .join("registry.npmjs.org")
+      .join("plugins")
+      .join("test-plugin@1.0.0")
+      .join(checksum);
     assert!(environment.path_exists(extract_dir.join("plugin.wasm")));
 
     let _ = environment.take_stderr_messages(); // drain wasm-compile progress

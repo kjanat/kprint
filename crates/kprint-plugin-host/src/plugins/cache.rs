@@ -76,6 +76,7 @@ struct SetupAndStoreOptions<'a> {
   plugin_kind: PluginKind,
   pre_resolved_tarball: Option<npm_resolution::PreResolvedProcessPluginTarball>,
   local_stamps: Option<Vec<LocalStamp>>,
+  npm_tarball_checksum: Option<String>,
 }
 
 /// Inputs to [`PluginCache::verify_and_store_plugin`]: the resolved bytes plus
@@ -87,6 +88,27 @@ struct VerifyAndStoreOptions<'a> {
   file_bytes: Vec<u8>,
   resolved_source: PathSource,
   primary_stamp: Option<LocalStamp>,
+}
+
+/// A source key identifies a candidate, but reuse depends on the current
+/// reference. Only npm packages resolved from node_modules may omit the
+/// checksum of a process plugin.
+#[derive(Clone, Copy)]
+enum CachePin<'a> {
+  File(Option<&'a str>),
+  NpmTarball(Option<&'a str>),
+  NodeModules,
+}
+
+impl CachePin<'_> {
+  fn matches(self, meta: &PluginCacheMeta) -> bool {
+    match self {
+      Self::File(Some(pin)) => meta.source_checksum.as_deref() == Some(pin),
+      Self::NpmTarball(Some(pin)) => meta.npm_tarball_checksum.as_deref() == Some(pin),
+      Self::File(None) | Self::NpmTarball(None) => meta.plugin_kind == PluginKind::Wasm,
+      Self::NodeModules => true,
+    }
+  }
 }
 
 /// On-disk cache of set-up plugins.
@@ -146,7 +168,7 @@ where
     if let PathSource::Npm(npm_source) = &source_reference.path_source
       && let Some(version) = &npm_source.specifier.version
     {
-      let extract_dir = npm_resolution::get_npm_extract_dir(&npm_source.specifier.name, version, &self.environment);
+      let extract_dir = npm_resolution::npm_package_cache_dir(&npm_source.specifier.name, version, &self.environment);
       self.environment.try_remove_dir_all(&extract_dir);
     }
 
@@ -211,13 +233,13 @@ where
   }
 
   async fn get_npm_registry_plugin(&self, source_reference: &PluginSourceReference, npm_source: &crate::utils::NpmPathSource) -> Result<PluginCacheItem> {
-    let (cache_key, hash, _setup_guard) = match self.lookup_or_lock(&source_reference.path_source).await? {
+    let checksum = source_reference.checksum.as_deref();
+    let (cache_key, hash, _setup_guard) = match self.lookup_or_lock(&source_reference.path_source, CachePin::NpmTarball(checksum)).await? {
       CacheLookup::Hit(item) => return Ok(*item),
       CacheLookup::Miss { cache_key, hash, guard } => (cache_key, hash, guard),
     };
 
     let specifier = &npm_source.specifier;
-    let checksum = source_reference.checksum.as_deref();
     let resolved = npm_resolution::resolve_npm_from_registry(
       npm_resolution::ResolveNpmRegistryOptions {
         specifier,
@@ -229,8 +251,6 @@ where
     )
     .await?;
 
-    // npm-versioned content is pinned by name@version, so there are no local
-    // stamps — a present entry is always a hit.
     self
       .setup_and_store(SetupAndStoreOptions {
         hash: &hash,
@@ -239,6 +259,7 @@ where
         file_bytes: resolved.plugin_bytes,
         plugin_kind: resolved.plugin_kind,
         pre_resolved_tarball: resolved.pre_resolved_tarball,
+        npm_tarball_checksum: resolved.tarball_checksum,
         local_stamps: None,
       })
       .await
@@ -274,7 +295,7 @@ where
           checksum,
         });
       }
-      if let Some((path, plugin_kind)) = npm_resolution::detect_extracted_npm_plugin(&specifier.name, version, &self.environment) {
+      if let Some((path, plugin_kind)) = npm_resolution::detect_extracted_npm_plugin(&specifier.name, version, &checksum, &self.environment) {
         return Ok(NpmAddResolution { plugin_kind, path, checksum });
       }
       // the extract dir is gone (or has no conventional plugin file) — fall
@@ -296,16 +317,19 @@ where
       .clone()
       .ok_or_else(|| anyhow::anyhow!("Internal error: registry resolve did not compute a checksum"))?;
 
-    // warm the plugin cache under the resolved path's key so the first
-    // `dprint fmt` is a hit (the key ignores the checksum, so writing it to
-    // config afterward still matches).
+    // Warm the cache for the resolved path and this exact tarball.
     let resolved_specifier = NpmSpecifier {
       name: specifier.name.clone(),
       version: Some(version.to_string()),
       path: resolved.resolved_path.clone(),
     };
     let path_source = PathSource::new_npm(resolved_specifier, base_dir.cloned());
-    if let CacheLookup::Miss { cache_key, hash, .. } = self.lookup_or_lock(&path_source).await? {
+    if let CacheLookup::Miss {
+      cache_key,
+      hash,
+      guard: _guard,
+    } = self.lookup_or_lock(&path_source, CachePin::NpmTarball(Some(&checksum))).await?
+    {
       self
         .setup_and_store(SetupAndStoreOptions {
           hash: &hash,
@@ -314,6 +338,7 @@ where
           file_bytes: resolved.plugin_bytes,
           plugin_kind: resolved.plugin_kind,
           pre_resolved_tarball: resolved.pre_resolved_tarball,
+          npm_tarball_checksum: resolved.tarball_checksum,
           local_stamps: None,
         })
         .await
@@ -342,7 +367,12 @@ where
     let file_bytes = file.content;
     let checksum = get_sha256_checksum(&file_bytes);
 
-    if let CacheLookup::Miss { cache_key, hash, .. } = self.lookup_or_lock(&source_reference.path_source).await? {
+    if let CacheLookup::Miss {
+      cache_key,
+      hash,
+      guard: _guard,
+    } = self.lookup_or_lock(&source_reference.path_source, CachePin::File(Some(&checksum))).await?
+    {
       let resolved_source = PathSource::new_remote(resolved_url.into_owned());
       self
         .setup_and_store(SetupAndStoreOptions {
@@ -352,6 +382,7 @@ where
           file_bytes,
           plugin_kind,
           pre_resolved_tarball: None,
+          npm_tarball_checksum: None,
           local_stamps: None,
         })
         .await
@@ -373,7 +404,7 @@ where
       .ok_or_else(|| anyhow::anyhow!("Expected local path for npm node_modules plugin"))?
       .clone();
 
-    let (cache_key, hash, _setup_guard) = match self.lookup_or_lock(&source_reference.path_source).await? {
+    let (cache_key, hash, _setup_guard) = match self.lookup_or_lock(&source_reference.path_source, CachePin::NodeModules).await? {
       CacheLookup::Hit(item) => return Ok(*item),
       CacheLookup::Miss { cache_key, hash, guard } => (cache_key, hash, guard),
     };
@@ -408,12 +439,14 @@ where
         plugin_kind,
         pre_resolved_tarball,
         local_stamps,
+        npm_tarball_checksum: None,
       })
       .await
   }
 
   async fn get_plugin(&self, source_reference: &PluginSourceReference) -> Result<PluginCacheItem> {
-    let (cache_key, hash, _setup_guard) = match self.lookup_or_lock(&source_reference.path_source).await? {
+    let pin = CachePin::File(source_reference.checksum.as_deref());
+    let (cache_key, hash, _setup_guard) = match self.lookup_or_lock(&source_reference.path_source, pin).await? {
       CacheLookup::Hit(item) => return Ok(*item),
       CacheLookup::Miss { cache_key, hash, guard } => (cache_key, hash, guard),
     };
@@ -500,6 +533,7 @@ where
         plugin_kind,
         pre_resolved_tarball: None,
         local_stamps,
+        npm_tarball_checksum: None,
       })
       .await
   }
@@ -508,15 +542,15 @@ where
   /// lock and probes again (the standard double-checked pattern). Centralizes
   /// the invariant that the lock key matches the key the entry is stored under.
   /// On `Miss` the returned guard must be held for the duration of the setup.
-  async fn lookup_or_lock(&self, source: &PathSource) -> Result<CacheLookup<TEnvironment>> {
+  async fn lookup_or_lock(&self, source: &PathSource, pin: CachePin<'_>) -> Result<CacheLookup<TEnvironment>> {
     let cache_key = self.compute_cache_key(source)?;
     let hash = entry_hash(&cache_key, &self.environment);
-    if let Some(item) = self.cached_item(source, &hash, &cache_key) {
+    if let Some(item) = self.cached_item(source, pin, &hash, &cache_key) {
       return Ok(CacheLookup::Hit(Box::new(item)));
     }
     let guard = self.fs_locks.lock(source).await;
     // re-check after acquiring the lock in case another process just set it up
-    if let Some(item) = self.cached_item(source, &hash, &cache_key) {
+    if let Some(item) = self.cached_item(source, pin, &hash, &cache_key) {
       return Ok(CacheLookup::Hit(Box::new(item)));
     }
     // Fail before starting network work if the artifact directory cannot be
@@ -526,13 +560,14 @@ where
       && meta.source == cache_key
       && meta.signature == current_signature(&self.environment)
       && meta.info_version < PLUGIN_INFO_VERSION
+      && pin.matches(&meta)
       && (!source.is_local() || self.local_stamps_match(&meta))
       && self.environment.path_is_file(meta.artifact_file_path(&hash, &self.environment))
     {
       meta.info = super::implementations::read_cached_plugin_info(&meta.artifact_file_path(&hash, &self.environment), &meta, &self.environment).await?;
       meta.info_version = PLUGIN_INFO_VERSION;
       write_meta(&hash, &meta, &self.environment)?;
-      if let Some(item) = self.cached_item(source, &hash, &cache_key) {
+      if let Some(item) = self.cached_item(source, pin, &hash, &cache_key) {
         return Ok(CacheLookup::Hit(Box::new(item)));
       }
     }
@@ -560,6 +595,7 @@ where
       plugin_kind,
       pre_resolved_tarball,
       mut local_stamps,
+      npm_tarball_checksum,
     } = options;
     self.ensure_cache_dir()?;
     let source_checksum = get_sha256_checksum(&file_bytes);
@@ -618,6 +654,7 @@ where
       executable_sub_path: setup_result.executable_sub_path,
       local_stamps,
       source_checksum: Some(source_checksum),
+      npm_tarball_checksum,
       formatting_checksum,
       previous_module_file_name: None,
     };
@@ -664,12 +701,13 @@ where
   /// Reads the cached entry for `hash`, validating it belongs to `cache_key`
   /// (collision guard) and, for local sources, that the stamped source files
   /// are unchanged. Returns `None` on any miss.
-  fn cached_item(&self, source: &PathSource, hash: &str, cache_key: &str) -> Option<PluginCacheItem> {
+  fn cached_item(&self, source: &PathSource, pin: CachePin<'_>, hash: &str, cache_key: &str) -> Option<PluginCacheItem> {
     let meta = read_meta(hash, &self.environment)?;
     if meta.source != cache_key
       || meta.signature != current_signature(&self.environment)
       || meta.info_version != PLUGIN_INFO_VERSION
       || meta.formatting_checksum.is_empty()
+      || !pin.matches(&meta)
     {
       return None;
     }
@@ -863,6 +901,7 @@ mod test {
       executable_sub_path: None,
       local_stamps: None,
       source_checksum: None,
+      npm_tarball_checksum: None,
       formatting_checksum: "formatting-checksum".into(),
       previous_module_file_name: None,
     }
@@ -920,6 +959,7 @@ mod test {
             tarball_bytes,
             executable_sub_path: "plugin".into(),
           }),
+          npm_tarball_checksum: None,
           local_stamps: None,
         })
         .await?;
@@ -1041,6 +1081,53 @@ mod test {
   }
 
   #[tokio::test]
+  async fn remote_cache_uses_the_current_pin_before_returning_or_refreshing_metadata() -> Result<()> {
+    let environment = TestEnvironment::new();
+    let url = "https://plugins.example.com/test.wasm";
+    environment.add_remote_file(url, WASM_PLUGIN_BYTES);
+    let mut source = PluginSourceReference::new_remote_from_str(url);
+    PluginCache::new(environment.clone()).get_plugin_cache_item(&source).await?;
+    let cache = PluginCache::new(environment.clone());
+    environment.remove_remote_file(url);
+    source.checksum = Some(get_sha256_checksum(WASM_PLUGIN_BYTES));
+    assert!(!cache.get_plugin_cache_item(&source).await?.was_set_up);
+    assert_eq!(environment.remote_file_download_count(url), 1);
+
+    source.checksum = Some(get_sha256_checksum(WASM_PLUGIN_0_1_0_BYTES));
+    assert!(cache.get_plugin_cache_item(&source).await.is_err());
+    let hash = entry_hash(&cache.compute_cache_key(&source.path_source)?, &environment);
+    let mut meta = read_meta(&hash, &environment).unwrap();
+    meta.info_version = 0;
+    write_meta(&hash, &meta, &environment)?;
+    environment.add_remote_file(url, WASM_PLUGIN_BYTES);
+    let error = cache.get_plugin_cache_item(&source).await.err().unwrap();
+    assert!(error.to_string().contains("Invalid checksum"), "{error:#}");
+    assert_eq!(read_meta(&hash, &environment).unwrap().info_version, 0);
+
+    environment.add_remote_file(url, WASM_PLUGIN_0_1_0_BYTES);
+    assert_eq!(cache.get_plugin_cache_item(&source).await?.info.version, "0.1.0");
+    Ok(())
+  }
+
+  #[tokio::test]
+  async fn remote_add_replaces_a_stale_warm_entry() -> Result<()> {
+    let environment = TestEnvironment::new();
+    let url = "https://plugins.example.com/test.wasm";
+    let cache = PluginCache::new(environment.clone());
+    let mut source = PluginSourceReference::new_remote_from_str(url);
+    environment.add_remote_file(url, WASM_PLUGIN_0_1_0_BYTES);
+    cache.get_plugin_cache_item(&source).await?;
+    environment.add_remote_file(url, WASM_PLUGIN_BYTES);
+    source.checksum = Some(cache.resolve_remote_for_add(&source).await?);
+    environment.remove_remote_file(url);
+    let item = cache.get_plugin_cache_item(&source).await?;
+    assert!(!item.was_set_up);
+    assert_eq!(item.info.version, "0.2.0");
+    assert!(cache.forget_and_recreate(&source).await.is_err());
+    Ok(())
+  }
+
+  #[tokio::test]
   async fn resolve_remote_for_add_returns_checksum_and_warms_cache() -> Result<()> {
     let environment = TestEnvironment::new();
     environment.set_cpu_arch("aarch64");
@@ -1092,6 +1179,113 @@ mod test {
     let item = plugin_cache.get_plugin_cache_item(&reference).await?;
     assert_eq!(item.info.name, "test-plugin");
     assert!(environment.take_stderr_messages().is_empty(), "resolve should have been a cache hit");
+    Ok(())
+  }
+
+  #[tokio::test]
+  async fn npm_pin_covers_the_tarball_even_when_plugin_bytes_match() -> Result<()> {
+    use crate::test_helpers::create_test_npm_tarball;
+
+    let environment = TestEnvironment::new();
+    let url = "https://registry.npmjs.org/foo/-/foo-1.0.0.tgz";
+    let tarball = create_test_npm_tarball(&[("package/plugin.wasm", WASM_PLUGIN_BYTES)]);
+    let repacked = create_test_npm_tarball(&[("package/plugin.wasm", WASM_PLUGIN_BYTES), ("package/readme", b"new")]);
+    let pin = get_sha256_checksum(&tarball);
+    let mut source = crate::plugins::parse_plugin_source_reference(
+      &format!("npm:foo@1.0.0@{pin}"),
+      &PathSource::new_local(CanonicalizedPathBuf::new_for_testing("/dprint.json")),
+      &environment,
+    )?;
+    environment.add_remote_file_bytes(url, tarball);
+    PluginCache::new(environment.clone()).get_plugin_cache_item(&source).await?;
+    let cache = PluginCache::new(environment.clone());
+    assert!(!cache.get_plugin_cache_item(&source).await?.was_set_up);
+    assert_eq!(environment.remote_file_download_count(url), 1);
+
+    for wrong in [get_sha256_checksum(WASM_PLUGIN_BYTES), get_sha256_checksum(&repacked)] {
+      source.checksum = Some(wrong);
+      let err = cache.get_plugin_cache_item(&source).await.err().unwrap();
+      assert!(err.to_string().contains("Invalid checksum"), "{err:#}");
+    }
+
+    // The package-level sidecar alone cannot vouch for a legacy cache entry.
+    source.checksum = Some(pin);
+    let hash = entry_hash(&cache.compute_cache_key(&source.path_source)?, &environment);
+    let mut meta = read_meta(&hash, &environment).unwrap();
+    meta.npm_tarball_checksum = None;
+    write_meta(&hash, &meta, &environment)?;
+    environment.remove_remote_file(url);
+    assert!(cache.get_plugin_cache_item(&source).await.is_err());
+
+    let changed = create_test_npm_tarball(&[("package/plugin.wasm", WASM_PLUGIN_0_1_0_BYTES)]);
+    source.checksum = Some(get_sha256_checksum(&changed));
+    environment.add_remote_file_bytes(url, changed);
+    assert_eq!(cache.get_plugin_cache_item(&source).await?.info.version, "0.1.0");
+    environment.remove_remote_file(url);
+    assert!(!cache.get_plugin_cache_item(&source).await?.was_set_up);
+    Ok(())
+  }
+
+  #[tokio::test]
+  async fn npm_add_replaces_a_cdn_hit_with_the_verified_package() -> Result<()> {
+    use crate::test_helpers::create_test_npm_tarball;
+
+    let environment = TestEnvironment::new();
+    let cache = PluginCache::new(environment.clone());
+    let specifier = NpmSpecifier {
+      name: "foo".into(),
+      version: Some("1.0.0".into()),
+      path: "plugin.wasm".into(),
+    };
+    let mut source = PluginSourceReference {
+      path_source: PathSource::new_npm(specifier.clone(), None),
+      checksum: None,
+    };
+    environment.add_remote_file("https://cdn.jsdelivr.net/npm/foo@1.0.0/plugin.wasm", WASM_PLUGIN_0_1_0_BYTES);
+    assert_eq!(cache.get_plugin_cache_item(&source).await?.info.version, "0.1.0");
+    let url = "https://registry.npmjs.org/foo/-/foo-1.0.0.tgz";
+    environment.add_remote_file_bytes(url, create_test_npm_tarball(&[("package/plugin.wasm", WASM_PLUGIN_BYTES)]));
+    source.checksum = Some(cache.resolve_npm_for_add(&specifier, false, None).await?.checksum);
+    environment.remove_remote_file(url);
+    let item = cache.get_plugin_cache_item(&source).await?;
+    assert!(!item.was_set_up);
+    assert_eq!(item.info.version, "0.2.0");
+    Ok(())
+  }
+
+  #[tokio::test]
+  async fn npm_process_plugin_requires_a_pin_even_after_setup() -> Result<()> {
+    use crate::test_helpers::PROCESS_PLUGIN_ZIP_BYTES;
+    use crate::test_helpers::TestProcessPluginFileBuilder;
+    use crate::test_helpers::create_test_npm_tarball;
+
+    let environment = TestEnvironment::new();
+    let manifest = TestProcessPluginFileBuilder::default().build().text().replace(
+      "https://github.com/dprint/test-process-plugin/releases/0.1.0/test-process-plugin.zip",
+      "./bin.zip",
+    );
+    let tarball = create_test_npm_tarball(&[
+      ("package/plugin.json", manifest.as_bytes()),
+      ("package/bin.zip", PROCESS_PLUGIN_ZIP_BYTES.as_slice()),
+    ]);
+    let source = PluginSourceReference {
+      path_source: PathSource::new_npm(
+        NpmSpecifier {
+          name: "foo".into(),
+          version: Some("1.0.0".into()),
+          path: "plugin.json".into(),
+        },
+        None,
+      ),
+      checksum: Some(get_sha256_checksum(&tarball)),
+    };
+    environment.add_remote_file_bytes("https://registry.npmjs.org/foo/-/foo-1.0.0.tgz", tarball);
+    let cache = PluginCache::new(environment.clone());
+    cache.get_plugin_cache_item(&source).await?;
+    assert!(!cache.get_plugin_cache_item(&source).await?.was_set_up);
+    let err = cache.get_plugin_cache_item(&source.without_checksum()).await.err().unwrap();
+    assert!(err.to_string().contains("must have a checksum"), "{err:#}");
+    environment.clear_logs();
     Ok(())
   }
 
@@ -1324,7 +1518,7 @@ mod test {
 
     // seed the npm extract dir and the module + sidecar as if a
     // previous resolve had run
-    let extract_dir = environment.get_cache_dir().join("npm").join("registry.npmjs.org").join("@dprint__test@1.0.0");
+    let extract_dir = npm_resolution::npm_package_cache_dir("@dprint/test", "1.0.0", &environment);
     environment.mk_dir_all(&extract_dir).unwrap();
     environment.write_file(extract_dir.join("plugin.wasm"), "fake").unwrap();
 
@@ -1524,7 +1718,9 @@ mod test {
     let packument_url = "https://registry.npmjs.org/some-plugin";
     let tarball_url = "https://registry.npmjs.org/some-plugin/-/some-plugin-1.0.0.tgz";
     environment.add_remote_file_bytes(packument_url, packument.to_string().into_bytes());
-    environment.add_remote_file_bytes(tarball_url, create_test_npm_tarball(&[("package/plugin.wasm", WASM_PLUGIN_BYTES)]));
+    let tarball = create_test_npm_tarball(&[("package/plugin.wasm", WASM_PLUGIN_BYTES)]);
+    let checksum = get_sha256_checksum(&tarball);
+    environment.add_remote_file_bytes(tarball_url, tarball);
 
     let plugin_cache = PluginCache::new(environment.clone());
     let plugin_source = PluginSourceReference {
@@ -1545,7 +1741,7 @@ mod test {
     assert_eq!(cache_item.info.version, "0.2.0");
 
     // tarball extracted under registry-host segment
-    let extract_dir = environment.get_cache_dir().join("npm").join("registry.npmjs.org").join("some-plugin@1.0.0");
+    let extract_dir = npm_resolution::npm_package_cache_dir("some-plugin", "1.0.0", &environment).join(checksum);
     assert!(environment.path_exists(extract_dir.join("plugin.wasm")));
 
     // drain the log so it doesn't fail the drop check
@@ -1716,6 +1912,8 @@ mod test {
     assert_eq!(cache_item.info.name, "test-process-plugin");
     assert_eq!(cache_item.info.version, "0.1.0");
 
+    let err = plugin_cache.get_plugin_cache_item(&plugin_source.without_checksum()).await.err().unwrap();
+    assert!(err.to_string().contains("must have a checksum"), "{err:#}");
     let hash = entry_hash(&plugin_cache.compute_cache_key(&plugin_source.path_source)?, &environment);
     let mut meta = read_meta(&hash, &environment).unwrap();
     meta.info_version = 0;

@@ -156,7 +156,13 @@ async fn download_npm_tarball(name: &str, version: &str, environment: &impl Envi
 /// plugin file the package ships), so `dprint add` can reuse it without
 /// re-downloading the tarball.
 pub fn read_npm_tarball_checksum(name: &str, version: &str, environment: &impl Environment) -> Option<String> {
-  Some(read_npm_tarball_meta(name, version, environment)?.tarball_sha256)
+  let checksum = read_npm_tarball_meta(name, version, environment)?.tarball_sha256;
+  if checksum.len() != 64 || !checksum.bytes().all(|b| b.is_ascii_hexdigit()) {
+    return None;
+  }
+  environment
+    .path_exists(npm_package_cache_dir(name, version, environment).join(&checksum))
+    .then_some(checksum)
 }
 
 /// For a pathless `dprint add` on a repeat add: if `name@version` is already
@@ -164,11 +170,8 @@ pub fn read_npm_tarball_checksum(name: &str, version: &str, environment: &impl E
 /// `plugin.wasm` over `plugin.json`) without re-downloading. Returns the path
 /// and its kind, or `None` if the package isn't extracted or ships neither
 /// conventional file (so the caller falls back to a full download).
-pub fn detect_extracted_npm_plugin(name: &str, version: &str, environment: &impl Environment) -> Option<(String, PluginKind)> {
-  let extract_dir = get_npm_extract_dir(name, version, environment);
-  if !environment.path_exists(&extract_dir) {
-    return None;
-  }
+pub fn detect_extracted_npm_plugin(name: &str, version: &str, checksum: &str, environment: &impl Environment) -> Option<(String, PluginKind)> {
+  let extract_dir = npm_package_cache_dir(name, version, environment).join(checksum);
   let path = detect_plugin_path_in_dir(&extract_dir, environment)?;
   let kind = plugin_kind_from_path(&path);
   Some((path, kind))
@@ -463,9 +466,8 @@ pub async fn resolve_npm_from_registry(options: ResolveNpmRegistryOptions<'_>, e
     }
   }
 
-  // extract and read the plugin file in a blocking task since
-  // tarball decompression and file I/O can be slow
-  let extract_dir = get_npm_extract_dir(&specifier.name, version, environment);
+  // Never reuse an extraction from a different tarball at the same version.
+  let extract_dir = npm_package_cache_dir(&specifier.name, version, environment).join(&tarball_sha256);
   kprint_platform::utils::extract_npm_tarball(
     tarball_bytes,
     extract_dir.clone(),
@@ -785,11 +787,12 @@ fn is_absolute_reference(reference: &str) -> bool {
   matches!(chars.first(), Some(c) if c.is_ascii_alphabetic()) && matches!(chars.get(1), Some(':')) && matches!(chars.get(2), Some('/' | '\\'))
 }
 
-/// Returns the directory where an npm package tarball should be extracted.
-pub(super) fn get_npm_extract_dir(package_name: &str, version: &str, environment: &impl Environment) -> PathBuf {
+/// Each tarball gets a SHA-256 subdirectory. Keep these separate from legacy
+/// extractions, which placed the package files directly under name@version.
+pub(super) fn npm_package_cache_dir(package_name: &str, version: &str, environment: &impl Environment) -> PathBuf {
   // use a sanitized name for the directory (replace / with __)
   let dir_name = format!("{}@{}", package_name.replace('/', "__"), version);
-  environment.get_cache_dir().join("npm").join(NPM_REGISTRY_HOST).join(dir_name)
+  environment.get_cache_dir().join("npm").join(NPM_REGISTRY_HOST).join("plugins").join(dir_name)
 }
 
 /// The tarball's SHA-256, cached so a later `dprint add` of the same
@@ -1330,7 +1333,7 @@ mod tests {
     // ...and re-detect the plugin file from the already-extracted package
     // (no package-level cached "kind").
     assert_eq!(
-      detect_extracted_npm_plugin("foo", "1.0.0", &environment),
+      detect_extracted_npm_plugin("foo", "1.0.0", &expected, &environment),
       Some(("plugin.wasm".to_string(), PluginKind::Wasm))
     );
   }
