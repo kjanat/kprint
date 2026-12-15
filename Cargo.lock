@@ -1898,6 +1898,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "deno_tower_lsp",
+ "futures",
  "jsonc-parser",
  "kprint-async-runtime",
  "kprint-config",

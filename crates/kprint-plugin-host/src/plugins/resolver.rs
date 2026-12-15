@@ -6,7 +6,6 @@ use kprint_communication::IdGenerator;
 use kprint_platform::editor_policy::EditorApprovalRequired;
 use kprint_platform::editor_policy::EditorPolicy;
 use kprint_platform::editor_policy::authorize_process_plugin;
-use kprint_platform::editor_policy::within_editor_policy;
 use kprint_plugin_types::FormatConfigId;
 use kprint_plugin_types::PluginInfo;
 use std::cell::RefCell;
@@ -282,15 +281,16 @@ impl<TEnvironment: Environment> PluginResolver<TEnvironment> {
   }
 
   pub async fn resolve_plugins(self: &Rc<Self>, plugin_references: Vec<PluginSourceReference>) -> Result<Vec<Rc<PluginWrapper>>> {
-    let handles = plugin_references
-      .into_iter()
-      .map(|plugin_ref| {
-        let resolver = self.clone();
-        let policy = EditorPolicy::current();
-        kprint_async_runtime::spawn(async move { within_editor_policy(policy, resolver.resolve_plugin(plugin_ref)).await })
-      })
-      .collect::<Vec<_>>();
-
+    // Keep approval waits under the caller's editor policy and drop them
+    // with the request. Spawning here would detach them on cancellation.
+    if EditorPolicy::current().is_some() {
+      let plugins = plugin_references.into_iter().map(|reference| self.resolve_plugin(reference));
+      return future::join_all(plugins).await.into_iter().collect();
+    }
+    let handles = plugin_references.into_iter().map(|reference| {
+      let resolver = self.clone();
+      kprint_async_runtime::spawn(async move { resolver.resolve_plugin(reference).await })
+    });
     let results = future::join_all(handles).await;
     let mut plugins = Vec::with_capacity(results.len());
     for result in results {

@@ -2,6 +2,9 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use anyhow::Result;
+use futures::FutureExt;
+use futures::future::BoxFuture;
+use futures::future::WeakShared;
 use kprint_async_runtime::async_trait;
 use kprint_config::resolution::resolve_global_config_dir_path;
 use kprint_host_api::editor_policy::EditorApprovalRequired;
@@ -16,10 +19,15 @@ use url::Url;
 
 const DEFAULT_TRUSTED_DOMAINS: [&str; 4] = ["registry.npmjs.org", "plugins.dprint.dev", "github.com", "githubusercontent.com"];
 
+enum Decision {
+  Pending(WeakShared<BoxFuture<'static, bool>>),
+  Answered(bool),
+}
+
 pub(crate) struct EditorTrust {
   trusted_domains: Vec<String>,
   allow_process_plugins: bool,
-  decisions: Mutex<HashMap<String, Arc<tokio::sync::OnceCell<bool>>>>,
+  decisions: Mutex<HashMap<String, Decision>>,
 }
 
 impl EditorTrust {
@@ -103,9 +111,26 @@ impl EditorTrust {
   }
 
   pub(crate) async fn decide(&self, approval: Approval, client: &crate::lsp::client::ClientWrapper) -> Result<()> {
-    let decision = self.decisions.lock().entry(approval.id.clone()).or_default().clone();
-    let allowed = decision.get_or_init(|| client.approve(approval.message.clone())).await;
-    if *allowed { Ok(()) } else { Err(approval.required().into()) }
+    // Only the waiters own the pending prompt. The last cancellation drops
+    // it, but cancelling the first waiter doesn't prompt the others again.
+    let prompt = {
+      let mut decisions = self.decisions.lock();
+      let pending = match decisions.get(&approval.id) {
+        Some(Decision::Answered(allowed)) => return approval.check(*allowed),
+        Some(Decision::Pending(prompt)) => prompt.upgrade(),
+        None => None,
+      };
+      pending.unwrap_or_else(|| {
+        let client = client.clone();
+        let message = approval.message.clone();
+        let prompt = async move { client.approve(message).await }.boxed().shared();
+        decisions.insert(approval.id.clone(), Decision::Pending(prompt.downgrade().expect("unpolled prompt")));
+        prompt
+      })
+    };
+    let allowed = prompt.await;
+    self.decisions.lock().insert(approval.id.clone(), Decision::Answered(allowed));
+    approval.check(allowed)
   }
 }
 
@@ -138,8 +163,8 @@ pub(crate) struct Approval {
 }
 
 impl Approval {
-  fn required(self) -> EditorApprovalRequired {
-    EditorApprovalRequired(self.message)
+  fn check(self, allowed: bool) -> Result<()> {
+    if allowed { Ok(()) } else { Err(EditorApprovalRequired(self.message).into()) }
   }
 }
 
