@@ -8,8 +8,8 @@ use crate::environment::HostEnvironment as Environment;
 use crate::resolution::PluginsScope;
 use crate::utils::get_bytes_hash;
 
-/// Bumped when the incremental file's format changes.
-const INCREMENTAL_FILE_VERSION: usize = 1;
+/// Version 1 could mark files with unresolved merge conflicts as formatted.
+const INCREMENTAL_FILE_VERSION: usize = 2;
 
 /// Upstream dprint keeps its incremental files directly in `incremental`.
 pub fn incremental_dir(environment: &impl Environment) -> crate::environment::CanonicalizedPathBuf {

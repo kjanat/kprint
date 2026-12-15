@@ -30,6 +30,8 @@ After [setting up a configuration file](/setup), run the `fmt` command:
 kprint fmt
 ```
 
+When a file contains Git merge conflict markers, `kprint fmt` warns, leaves the entire file unchanged and continues with the other files. Resolve the conflict before running `kprint check`, which reports the file and exits with code 20.
+
 To format a subset of the files the configuration file matches, you may specify the file paths, directories, or file patterns to format or not format:
 
 ```sh
@@ -125,7 +127,7 @@ kprint check --list-different
 
 ### JSON output
 
-Use the `--json` flag to output a JSON object per line (newline-delimited JSON) for each file that isn't formatted. Each object has a `file` property with the file path and a `diff` property with a unified diff of the changes that would be made (or `null` if the file isn't valid utf-8). Specify `--diff-format pretty` to get kprint's human readable diff in the `diff` property instead.
+Use the `--json` flag to output a JSON object per line (newline-delimited JSON) for each file that isn't formatted. Each object has a `file` property with the file path and a `diff` property with a unified diff of the changes that would be made (or `null` for a merge conflict or invalid UTF-8). Specify `--diff-format pretty` to get kprint's human readable diff in the `diff` property instead.
 
 ```sh
 kprint check --json
