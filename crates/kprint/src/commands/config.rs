@@ -1163,7 +1163,6 @@ pub async fn update_plugins_config_file<TEnvironment: Environment>(
   let mut plugin_responses = HashMap::new();
   let mut extends_responses = HashMap::new();
   let mut direct_updates = HashMap::with_capacity(scopes.len());
-  let mut originals = Vec::new();
   let mut staged = HashMap::new();
   for (i, scope) in scopes.iter().enumerate() {
     let is_main_config = i == 0;
@@ -1237,10 +1236,6 @@ pub async fn update_plugins_config_file<TEnvironment: Environment>(
     } else {
       None
     };
-    if selected.as_ref().is_some_and(HashSet::is_empty) {
-      direct_updates.insert(config_path.clone(), Vec::new());
-      continue;
-    }
 
     let in_config = if is_main_config {
       String::new()
@@ -1376,43 +1371,32 @@ pub async fn update_plugins_config_file<TEnvironment: Environment>(
     }
 
     if file_text != original {
-      originals.push((config_path.clone(), original));
       staged.insert(config_path.clone(), file_text);
     }
-    direct_updates.insert(config_path.clone(), updated_plugins);
-  }
-
-  if !dry_run {
-    originals.retain(|(path, original)| {
-      if environment.read_file(path).is_ok_and(|current| current == *original) {
-        true
-      } else {
-        log_warn!(environment, "Skipping {} because it changed during the update.", path.display());
-        staged.remove(path);
-        direct_updates.remove(path);
-        false
-      }
-    });
+    // A child without direct edits can still need migrations from an ancestor.
+    direct_updates.insert(config_path.clone(), (original, updated_plugins));
   }
 
   let mut schemas_to_refresh = Vec::new();
   let mut migrations_per_scope = HashMap::new();
-  let mut inherited_preview_texts = HashMap::new();
+  let mut candidates = Vec::new();
   if !staged.is_empty() {
     for scope in scopes.iter() {
       let Some(config) = &scope.scope.config else { continue };
       let Some(path) = config.origin.source.maybe_local_path() else { continue };
+      let Some((original, updates)) = direct_updates.remove(path) else { continue };
       let candidate = ResolvedConfigPathWithText {
         reload: false,
         source: config.origin.source.clone(),
         is_first_download: false,
-        content: environment.read_file(path)?,
+        content: original,
         base_path: config.origin.config_file_base.clone(),
         is_global_config: config.origin.is_global,
       };
       let resolved = resolve_staged_config(&candidate, &staged, environment)
         .await
         .with_context(|| format!("The selected updates are incompatible in {}", path.display()))?;
+      candidates.push((path.clone(), candidate));
       let proposed = resolved.plugins.sources;
       validate_new_plugin_references(plugin_resolver, &config.plugins.sources, &proposed).await?;
       if staged.contains_key(path) || config.plugins.sources != proposed {
@@ -1422,11 +1406,10 @@ pub async fn update_plugins_config_file<TEnvironment: Environment>(
         continue;
       }
 
-      let Some(updates) = direct_updates.get(path) else { continue };
       let mut seen = HashSet::new();
       let mut migrations = Vec::new();
       for (reference, plugin) in get_config_file_plugins(plugin_resolver, proposed).await {
-        let Ok(plugin) = plugin else { continue };
+        let plugin = plugin.map_err(crate::resolution::ResolvePluginsError::from)?;
         let info = plugin.info();
         if !seen.insert(plugin.referenced_plugin_name().to_string()) {
           continue;
@@ -1441,43 +1424,81 @@ pub async fn update_plugins_config_file<TEnvironment: Environment>(
           });
         if let Some(old_version) = old_version {
           migrations.push(PluginConfigMigration {
-            name: info.name.clone(),
             old_version: old_version.clone(),
-            new_reference: reference,
+            plugin,
           });
         }
       }
       if !migrations.is_empty() {
-        if dry_run && !staged.contains_key(path) {
-          inherited_preview_texts.insert(path.clone(), candidate.content);
-        }
         migrations_per_scope.insert(path.clone(), migrations);
       }
     }
   }
 
-  if dry_run {
-    return preview_plugin_config_updates(environment, plugin_resolver, &migrations_per_scope, &staged, &inherited_preview_texts).await;
-  }
+  finish_config_updates(
+    environment,
+    candidates,
+    staged,
+    dry_run,
+    async |path, text| match migrations_per_scope.get(path) {
+      Some(migrations) => migrate_plugin_config(path, text, migrations).await,
+      None => Ok(None),
+    },
+    |path, text| environment.write_file(path, text),
+  )
+  .await?;
 
-  for (path, original) in &originals {
-    if environment.read_file(path)? != *original {
-      bail!("{} changed while validating updates. Run the update again.", path.display());
+  if !dry_run {
+    for path in schemas_to_refresh {
+      update_config_schema_file(environment, plugin_resolver, path, &[]).await;
     }
   }
-  write_config_updates(environment, &originals, &staged, |path, text| environment.write_file(path, text))?;
+  Ok(())
+}
 
-  // now resolve the plugins again in every scope and run their config updates
-
-  run_plugin_config_updates(environment, args, &file_pattern_args, plugin_resolver, &migrations_per_scope)
-    .await
-    .with_context(|| "Failed running plugin config updates.".to_string())?;
-
-  for path in schemas_to_refresh {
-    update_config_schema_file(environment, plugin_resolver, path, &[]).await;
+/// Run all plugin hooks before the first write. Dry runs preview the same
+/// combined reference and option edits that a normal update would commit.
+async fn finish_config_updates(
+  environment: &impl Environment,
+  candidates: Vec<(CanonicalizedPathBuf, ResolvedConfigPathWithText)>,
+  mut staged: HashMap<CanonicalizedPathBuf, String>,
+  dry_run: bool,
+  migrate: impl AsyncFn(&CanonicalizedPathBuf, &str) -> Result<Option<String>>,
+  write_file: impl Fn(&CanonicalizedPathBuf, &str) -> std::io::Result<()>,
+) -> Result<()> {
+  let mut migrated = false;
+  for (path, candidate) in &candidates {
+    let input = staged.get(path).unwrap_or(&candidate.content);
+    if let Some(text) = migrate(path, input).await.with_context(|| format!("Failed migrating {}", path.display()))? {
+      staged.insert(path.clone(), text);
+      migrated = true;
+    }
   }
 
-  Ok(())
+  // A migrated parent can invalidate a child even when that child has no edits.
+  if migrated {
+    for (path, candidate) in &candidates {
+      resolve_staged_config(candidate, &staged, environment)
+        .await
+        .with_context(|| format!("The migrated configuration is incompatible in {}", path.display()))?;
+    }
+  }
+
+  if dry_run {
+    preview_config_updates(environment, &staged);
+    return Ok(());
+  }
+
+  let mut originals = Vec::with_capacity(staged.len());
+  for (path, candidate) in candidates {
+    if environment.read_file(&path)? != candidate.content {
+      bail!("{} changed while validating updates. Run the update again.", path.display());
+    }
+    if staged.contains_key(&path) {
+      originals.push((path, candidate.content));
+    }
+  }
+  write_config_updates(environment, &originals, &staged, write_file)
 }
 
 fn write_config_updates(
@@ -1629,210 +1650,54 @@ async fn resolve_npm_extends_update(
   }))
 }
 
-/// Dry-run counterpart of [`run_plugin_config_updates`]: resolves each updated
-/// plugin's new reference, asks it what config changes it would make, applies
-/// them to the in-memory (already plugin-url-bumped) config text, then prints
-/// the resulting file instead of writing it.
-async fn preview_plugin_config_updates<TEnvironment: Environment>(
-  environment: &TEnvironment,
-  plugin_resolver: &Rc<PluginResolver<TEnvironment>>,
-  migrations_per_scope: &HashMap<CanonicalizedPathBuf, Vec<PluginConfigMigration>>,
-  dry_run_texts: &HashMap<CanonicalizedPathBuf, String>,
-  inherited_texts: &HashMap<CanonicalizedPathBuf, String>,
-) -> Result<()> {
-  let mut configs = dry_run_texts.iter().chain(inherited_texts).collect::<Vec<_>>();
+fn preview_config_updates(environment: &impl Environment, staged: &HashMap<CanonicalizedPathBuf, String>) {
+  let mut configs = staged.iter().collect::<Vec<_>>();
   configs.sort_by_key(|(path, _)| path.display().to_string());
-  for (config_path, input_text) in configs {
-    let migrations = migrations_per_scope.get(config_path).map(Vec::as_slice).unwrap_or_default();
-    let mut file_text = input_text.clone();
-    let format = ConfigFileFormat::from_file(config_path, &file_text);
-    let config_map = match format.parse(&file_text) {
-      Ok(map) => map,
-      Err(err) => {
-        log_warn!(environment, "Failed deserializing config file '{}': {:#}", config_path.display(), err);
-        continue;
-      }
-    };
-    let mut all_diagnostics = Vec::new();
-    for update_info in migrations {
-      let plugin = match plugin_resolver.resolve_plugin(update_info.new_reference.clone()).await {
-        Ok(plugin) => plugin,
-        Err(err) => {
-          log_warn!(environment, "Failed resolving {}. {:#}", update_info.name, err);
-          continue;
-        }
-      };
-      let config_key = &plugin.info().config_key;
-      let Some(plugin_config) = config_map.get(config_key).and_then(|c| c.as_object()).cloned() else {
-        continue;
-      };
-      let initialized_plugin = match plugin.initialize().await {
-        Ok(plugin) => plugin,
-        Err(err) => {
-          log_warn!(environment, "Failed initializing {}. {:#}", update_info.name, err);
-          continue;
-        }
-      };
-
-      let changes = match initialized_plugin
-        .check_config_updates(plugins::CheckConfigUpdatesMessage {
-          old_version: Some(update_info.old_version.clone()),
-          config: plugin_config,
-        })
-        .await
-      {
-        Ok(changes) => changes,
-        Err(err) => {
-          log_warn!(environment, "Failed applying update config changes for {}. {:#}", update_info.name, err);
-          continue;
-        }
-      };
-
-      if changes.is_empty() {
-        continue;
-      }
-
-      let result = format.apply_changes(&file_text, config_key, &changes);
-      all_diagnostics.extend(result.diagnostics);
-      file_text = result.new_text;
-    }
-
-    if !all_diagnostics.is_empty() {
-      log_warn!(environment, "Had diagnostics applying update config changes for {}:", config_path.display());
-      for diagnostic in &all_diagnostics {
-        log_warn!(environment, "* {}", diagnostic);
-      }
-    }
-
-    if !dry_run_texts.contains_key(config_path) && file_text == *input_text {
-      continue;
-    }
-    log_stdout_info!(
-      environment,
-      "\n{}\n{}",
-      colors::bold(format!("{} would be updated to:", config_path.display())),
-      file_text
-    );
+  for (path, text) in configs {
+    log_stdout_info!(environment, "\n{}\n{}", colors::bold(format!("{} would be updated to:", path.display())), text);
   }
 
-  if !dry_run_texts.is_empty() {
-    log_stderr_info!(environment, "\n{}", colors::gray("This was a dry run. No project files were changed."));
-  } else {
+  if staged.is_empty() {
     log_stderr_info!(environment, "{}", colors::gray("No updates available."));
+  } else {
+    log_stderr_info!(environment, "\n{}", colors::gray("This was a dry run. No project files were changed."));
   }
-
-  Ok(())
 }
 
 struct PluginConfigMigration {
-  name: String,
   old_version: String,
-  new_reference: PluginSourceReference,
+  plugin: Rc<PluginWrapper>,
 }
 
-async fn run_plugin_config_updates<TEnvironment: Environment>(
-  environment: &TEnvironment,
-  args: &CliArgs,
-  file_pattern_args: &FilePatternArgs,
-  plugin_resolver: &Rc<PluginResolver<TEnvironment>>,
-  migrations_per_scope: &HashMap<CanonicalizedPathBuf, Vec<PluginConfigMigration>>,
-) -> Result<()> {
-  if migrations_per_scope.is_empty() {
-    return Ok(());
-  }
-  let config_discovery = args.config_discovery(environment);
-  let scopes = resolve_plugins_scope_and_paths(
-    args,
-    file_pattern_args,
-    environment,
-    plugin_resolver,
-    ResolvePluginsScopeAndPathsOptions {
-      skip_traversal: config_discovery.is_global(),
-      // updates the plugins of every config file, whether it has files or not
-      skip_scopes_without_files: false,
-    },
-  )
-  .await?;
-  for scope in scopes.into_iter() {
-    let Some(config) = &scope.scope.config else {
+async fn migrate_plugin_config(path: &CanonicalizedPathBuf, input: &str, migrations: &[PluginConfigMigration]) -> Result<Option<String>> {
+  let format = ConfigFileFormat::from_file(path, input);
+  let config_map = format.parse(input)?;
+  let mut text = input.to_string();
+  for migration in migrations {
+    let plugin = &migration.plugin;
+    let info = plugin.info();
+    let Some(config) = config_map.get(&info.config_key).and_then(|c| c.as_object()).cloned() else {
       continue;
     };
-    let config_path = match &config.origin.source {
-      PathSource::Local(source) => &source.path,
-      PathSource::Remote(_) | PathSource::Npm(_) => {
-        continue;
-      }
-    };
-    let migrations = match migrations_per_scope.get(config_path) {
-      Some(migrations) => migrations,
-      None => {
-        continue;
-      }
-    };
-    let original = environment.read_file(config_path)?;
-    let mut file_text = original.clone();
-    let format = ConfigFileFormat::from_file(config_path, &file_text);
-    let config_map = match format.parse(&file_text) {
-      Ok(map) => map,
-      Err(err) => {
-        log_warn!(environment, "Failed deserializing config file '{}': {:#}", config_path.display(), err);
-        continue;
-      }
-    };
-    let mut all_diagnostics = Vec::new();
-    for plugin in scope.scope.plugins.values() {
-      let Some(update_info) = migrations.iter().find(|info| info.name == plugin.info().name) else {
-        continue;
-      };
-      log_debug!(environment, "Updating for {}", plugin.name());
-      let config_key = &plugin.info().config_key;
-      let Some(plugin_config) = config_map.get(config_key).and_then(|c| c.as_object()).cloned() else {
-        continue;
-      };
-      let initialized_plugin = match plugin.initialize().await {
-        Ok(plugin) => plugin,
-        Err(err) => {
-          log_warn!(environment, "Failed initializing {}. {:#}", update_info.name, err);
-          continue;
-        }
-      };
-
-      let changes = match initialized_plugin
-        .check_config_updates(plugins::CheckConfigUpdatesMessage {
-          old_version: Some(update_info.old_version.clone()),
-          config: plugin_config,
-        })
-        .await
-      {
-        Ok(changes) => changes,
-        Err(err) => {
-          log_warn!(environment, "Failed applying update config changes for {}. {:#}", update_info.name, err);
-          continue;
-        }
-      };
-
-      log_debug!(environment, "Had {} changes.", changes.len());
-      if changes.is_empty() {
-        continue;
-      }
-
-      let result = format.apply_changes(&file_text, config_key, &changes);
-      all_diagnostics.extend(result.diagnostics);
-      file_text = result.new_text;
+    let initialized = plugin.initialize().await.with_context(|| format!("Failed initializing {}", info.name))?;
+    let changes = initialized
+      .check_config_updates(plugins::CheckConfigUpdatesMessage {
+        old_version: Some(migration.old_version.clone()),
+        config,
+      })
+      .await
+      .with_context(|| format!("Failed getting configuration updates for {}", info.name))?;
+    if changes.is_empty() {
+      continue;
     }
 
-    // apply the changes to the config
-    if !all_diagnostics.is_empty() {
-      log_warn!(environment, "Had diagnostics applying update config changes for {}:", config_path.display());
-      for diagnostic in &all_diagnostics {
-        log_warn!(environment, "* {}", diagnostic);
-      }
+    let result = format.apply_changes(&text, &info.config_key, &changes);
+    if !result.diagnostics.is_empty() {
+      bail!("Failed applying configuration updates for {}: {}", info.name, result.diagnostics.join("\n"));
     }
-    if file_text != original {
-      environment.write_file(config_path, &file_text)?;
-    }
+    text = result.new_text;
   }
-  Ok(())
+  Ok((text != input).then_some(text))
 }
 
 struct PluginUpdateError {
@@ -6819,14 +6684,23 @@ text",
     let config = r#"{"extends":"npm:shared-config@1.0.0/base.json","test-plugin":{"should_set_past_version":"unset"}}"#;
     environment.write_file("/kprint.json", config).unwrap();
 
-    run_test_cli(vec!["config", "update", "--dry-run"], &environment).unwrap();
+    let child = r#"{"inherit":true,"test-plugin":{"should_set":"old"}}"#;
+    environment.mk_dir_all("/nested").unwrap();
+    environment.write_file("/nested/kprint.json", child).unwrap();
+
+    run_test_cli(vec!["config", "update", "--recursive", "--dry-run"], &environment).unwrap();
+    assert_eq!(environment.read_file("/nested/kprint.json").unwrap(), child);
     assert_eq!(environment.read_file("/kprint.json").unwrap(), config);
     let preview = environment.take_stdout_messages().join("\n");
     assert_contains!(preview, "shared-config@1.1.0");
+    assert_contains!(preview, r#""should_set":"new_value_wasm""#);
     assert_contains!(preview, r#""should_set_past_version":"0.1.0""#);
     let _ = environment.take_stderr_messages();
 
-    run_test_cli(vec!["config", "update", "--yes"], &environment).unwrap();
+    run_test_cli(vec!["config", "update", "--recursive", "--yes"], &environment).unwrap();
+    let migrated_child = environment.read_file("/nested/kprint.json").unwrap();
+    assert_contains!(preview, &migrated_child);
+    assert_contains!(migrated_child, r#""should_set":"new_value_wasm""#);
     let updated: serde_json::Value = serde_json::from_str(&environment.read_file("/kprint.json").unwrap()).unwrap();
     assert_eq!(updated["extends"], "npm:shared-config@1.1.0/base.json");
     assert_eq!(updated["test-plugin"]["should_set_past_version"], "0.1.0");
@@ -6905,36 +6779,122 @@ text",
     }
   }
 
+  fn update_candidates(environment: &TestEnvironment) -> Vec<(CanonicalizedPathBuf, ResolvedConfigPathWithText)> {
+    environment.mk_dir_all("/nested").unwrap();
+    [("/kprint.json", "{}"), ("/nested/kprint.json", r#"{"inherit":true}"#)]
+      .into_iter()
+      .map(|(name, original)| {
+        environment.write_file(name, original).unwrap();
+        let path = environment.canonicalize(name).unwrap();
+        let candidate = ResolvedConfigPathWithText {
+          source: crate::utils::PathSource::new_local(path.clone()),
+          base_path: path.parent().unwrap(),
+          content: original.to_string(),
+          reload: false,
+          is_first_download: false,
+          is_global_config: false,
+        };
+        (path, candidate)
+      })
+      .collect()
+  }
+
   #[test]
-  fn config_update_restores_originals_after_a_partial_write() {
-    let environment = TestEnvironmentBuilder::new()
-      .write_file("/kprint.json", "{}")
-      .write_file("/nested/kprint.json", r#"{"inherit":true}"#)
-      .build();
-    let parent = environment.canonicalize("/kprint.json").unwrap();
-    let child = environment.canonicalize("/nested/kprint.json").unwrap();
-    let originals = vec![
-      (parent.clone(), environment.read_file(&parent).unwrap()),
-      (child.clone(), environment.read_file(&child).unwrap()),
-    ];
-    let staged = HashMap::from([
-      (parent.clone(), r#"{"lineWidth":80}"#.to_string()),
-      (child.clone(), r#"{"inherit":true,"lineWidth":100}"#.to_string()),
-    ]);
-    let error = super::write_config_updates(&environment, &originals, &staged, |path, text| {
-      if path == &child && text == staged[&child] {
-        assert_eq!(environment.read_file(&parent).unwrap(), staged[&parent]);
-        environment.write_file(path, &text[..5])?;
-        return Err(std::io::Error::other("simulated write failure"));
-      }
-      environment.write_file(path, text)
-    })
-    .unwrap_err();
+  fn config_update_preserves_edits_while_an_inherited_migration_is_pending() {
+    for edited in [0, 1] {
+      let environment = TestEnvironment::new();
+      let candidates = update_candidates(&environment);
+      let parent = candidates[0].0.clone();
+      let child = candidates[1].0.clone();
+      let edit_path = candidates[edited].0.clone();
+      let edit = r#"{"lineWidth":120}"#;
+      let error = environment
+        .run_in_runtime(super::finish_config_updates(
+          &environment,
+          candidates,
+          HashMap::from([(parent, r#"{"lineWidth":80}"#.to_string())]),
+          false,
+          async |path, _| {
+            if path != &child {
+              return Ok(None);
+            }
+            // Let an editor save while the plugin hook is suspended.
+            let editor = environment.clone();
+            let target = edit_path.clone();
+            kprint_async_runtime::spawn(async move { editor.write_file(target, edit) }).await.unwrap()?;
+            Ok(Some(r#"{"inherit":true,"lineWidth":100}"#.to_string()))
+          },
+          |_, _| panic!("the edit should be detected before the first write"),
+        ))
+        .unwrap_err();
+      assert_contains!(format!("{error:#}"), "changed while validating updates");
+      assert_eq!(environment.read_file(&edit_path).unwrap(), edit);
+    }
+  }
+
+  #[test]
+  fn config_update_rejects_failed_and_incompatible_migrations_before_writing() {
+    for fail_hook in [false, true] {
+      let environment = TestEnvironment::new();
+      let candidates = update_candidates(&environment);
+      let parent = candidates[0].0.clone();
+      let child = candidates[1].0.clone();
+      let error = environment
+        .run_in_runtime(super::finish_config_updates(
+          &environment,
+          candidates,
+          HashMap::from([(parent, r#"{"test":{"locked":true,"ending":"parent"}}"#.to_string())]),
+          false,
+          async |path, _| {
+            if path != &child {
+              return Ok(None);
+            }
+            if fail_hook {
+              anyhow::bail!("migration hook failed");
+            }
+            Ok(Some(r#"{"inherit":true,"test":{"ending":"child"}}"#.to_string()))
+          },
+          |_, _| panic!("invalid migrations cannot be committed"),
+        ))
+        .unwrap_err();
+      let expected = if fail_hook {
+        "migration hook failed"
+      } else {
+        "The migrated configuration is incompatible"
+      };
+      assert_contains!(format!("{error:#}"), expected);
+    }
+  }
+
+  #[test]
+  fn config_update_restores_references_and_migrations_after_a_partial_write() {
+    let environment = TestEnvironment::new();
+    let candidates = update_candidates(&environment);
+    let parent = candidates[0].0.clone();
+    let child = candidates[1].0.clone();
+    let parent_update = r#"{"lineWidth":80}"#;
+    let child_update = r#"{"inherit":true,"lineWidth":100}"#;
+    let error = environment
+      .run_in_runtime(super::finish_config_updates(
+        &environment,
+        candidates,
+        HashMap::from([(parent.clone(), parent_update.to_string())]),
+        false,
+        async |path, _| Ok((path == &child).then(|| child_update.to_string())),
+        |path, text| {
+          if path == &child && text == child_update {
+            assert_eq!(environment.read_file(&parent).unwrap(), parent_update);
+            environment.write_file(path, &text[..5])?;
+            return Err(std::io::Error::other("simulated write failure"));
+          }
+          environment.write_file(path, text)
+        },
+      ))
+      .unwrap_err();
 
     assert_contains!(format!("{error:#}"), "simulated write failure");
-    for (path, original) in originals {
-      assert_eq!(environment.read_file(&path).unwrap(), original);
-    }
+    assert_eq!(environment.read_file(&parent).unwrap(), "{}");
+    assert_eq!(environment.read_file(&child).unwrap(), r#"{"inherit":true}"#);
   }
 
   #[test]
