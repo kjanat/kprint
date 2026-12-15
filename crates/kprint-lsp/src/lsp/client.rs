@@ -5,7 +5,7 @@ use tower_lsp::lsp_types::MessageActionItem;
 use tower_lsp::lsp_types::MessageType;
 use tower_lsp::lsp_types::Registration;
 
-#[kprint_async_runtime::async_trait(?Send)]
+#[kprint_async_runtime::async_trait]
 pub trait ClientTrait: std::fmt::Debug + Send + Sync {
   fn log(&self, message_type: MessageType, message: String);
   fn register(&self, _registrations: Vec<Registration>) {}
@@ -14,7 +14,7 @@ pub trait ClientTrait: std::fmt::Debug + Send + Sync {
   }
 }
 
-#[kprint_async_runtime::async_trait(?Send)]
+#[kprint_async_runtime::async_trait]
 impl ClientTrait for Client {
   fn log(&self, message_type: MessageType, message: String) {
     let client = self.clone();

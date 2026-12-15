@@ -1,11 +1,11 @@
-use std::cell::RefCell;
-use std::collections::HashMap;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
 
 use anyhow::Context;
 use anyhow::Result;
+use futures::StreamExt;
+use futures::stream::FuturesUnordered;
 use kprint_async_runtime::JoinHandle;
 use kprint_host_api::editor_policy::EditorPolicy;
 use kprint_plugin_types::FormatRange;
@@ -80,77 +80,6 @@ mod notebook;
 mod text;
 mod untitled;
 
-// tower-lsp will drop the future on cancellation,
-// so use this to cancel the containing token on drop.
-struct DropToken {
-  completed: bool,
-  token: Arc<CancellationToken>,
-}
-
-impl DropToken {
-  pub fn new(token: Arc<CancellationToken>) -> Self {
-    Self { token, completed: false }
-  }
-
-  pub fn completed(&mut self) {
-    self.completed = true;
-  }
-}
-
-impl Drop for DropToken {
-  fn drop(&mut self) {
-    if !self.completed {
-      self.token.cancel();
-    }
-  }
-}
-
-struct PendingTokenGuard {
-  id: u16,
-  tokens: Rc<RefCell<HashMap<u16, Arc<CancellationToken>>>>,
-}
-
-impl Drop for PendingTokenGuard {
-  fn drop(&mut self) {
-    self.tokens.borrow_mut().remove(&self.id);
-  }
-}
-
-#[derive(Default)]
-struct PendingTokens {
-  next_id: u16,
-  tokens: Rc<RefCell<HashMap<u16, Arc<CancellationToken>>>>,
-}
-
-impl PendingTokens {
-  pub fn insert(&mut self, token: Arc<CancellationToken>) -> PendingTokenGuard {
-    let id = self.next_id();
-    self.tokens.borrow_mut().insert(id, token);
-    PendingTokenGuard {
-      id,
-      tokens: self.tokens.clone(),
-    }
-  }
-
-  pub fn cancel_all(&mut self) {
-    let mut pending_tokens = self.tokens.borrow_mut();
-    for token in pending_tokens.values() {
-      token.cancel();
-    }
-    pending_tokens.clear();
-    self.next_id = 0;
-  }
-
-  pub fn next_id(&mut self) -> u16 {
-    if self.next_id == u16::MAX {
-      self.next_id = 0;
-    }
-    let id = self.next_id;
-    self.next_id += 1;
-    id
-  }
-}
-
 struct EditorFormatRequest {
   pub file_path: PathBuf,
   pub notebook_path: Option<PathBuf>,
@@ -166,6 +95,7 @@ struct ConfigEditorRequest {
   pub file_path: PathBuf,
   pub file_text: String,
   pub position: Position,
+  pub token: CancellationToken,
 }
 
 enum ChannelMessage {
@@ -291,6 +221,33 @@ pub async fn run_language_server<TEnvironment: Environment>(
   Ok(())
 }
 
+// Dropping the response receiver also cancels a request (tower-lsp can
+// discard a future without signalling its token). Cover the queue as well
+// as resolution, which may be waiting indefinitely for an editor prompt.
+fn spawn_request<T: 'static>(
+  policy: EditorPolicy,
+  limiter: Rc<Semaphore>,
+  token: CancellationToken,
+  mut sender: oneshot::Sender<T>,
+  work: impl Future<Output = T> + 'static,
+) -> JoinHandle<()> {
+  kprint_async_runtime::spawn(policy.scope(async move {
+    let cancel_on_drop = token.clone().drop_guard();
+    tokio::select! {
+      biased;
+      _ = token.cancelled() => {},
+      _ = sender.closed() => {},
+      result = async {
+        let _permit = limiter.acquire().await.unwrap();
+        work.await
+      } => {
+        let _ = cancel_on_drop.disarm();
+        let _ = sender.send(result);
+      }
+    }
+  }))
+}
+
 fn start_message_handler<TEnvironment: Environment>(
   environment: &TEnvironment,
   plugin_resolver: &Rc<PluginResolver<TEnvironment>>,
@@ -301,53 +258,58 @@ fn start_message_handler<TEnvironment: Environment>(
   // tower_lsp requires Backend to implement Send and Sync, but
   // we use a single threaded runtime. So spawn some tasks and
   // communicate over a channel.
-  let max_cores = environment.max_threads();
-  let concurrency_limiter = Rc::new(Semaphore::new(std::cmp::max(1, max_cores - 1)));
+  let limiter = Rc::new(Semaphore::new(environment.max_threads().saturating_sub(1).max(1)));
   let environment = environment.clone();
   let scope_container = Rc::new(HostSession::new(environment.clone(), plugin_resolver.clone(), config_override));
   let config_completions = Rc::new(ConfigCompletions::new(environment.clone(), scope_container.clone()));
   kprint_async_runtime::spawn(async move {
-    let mut pending_tokens = PendingTokens::default();
-    while let Some(message) = rx.recv().await {
-      match message {
+    let mut tasks = FuturesUnordered::new();
+    let shutdown = loop {
+      let message = tokio::select! {
+        biased;
+        _ = tasks.next(), if !tasks.is_empty() => continue,
+        message = rx.recv() => message,
+      };
+      let Some(message) = message else { break None };
+      let task = match message {
         ChannelMessage::Format(request, sender) => {
-          let token_guard = pending_tokens.insert(request.token.clone());
-          let concurrency_limiter = concurrency_limiter.clone();
           let scope_container = scope_container.clone();
           let environment = environment.clone();
-          kprint_async_runtime::spawn(policy.clone().scope(async move {
-            let _permit = concurrency_limiter.acquire().await;
-            let result = handle_format_request(request, scope_container, &environment).await;
-            let _ = sender.send(result);
-            drop(token_guard); // remove the token from the pending tokens
-          }));
+          spawn_request(policy.clone(), limiter.clone(), (*request.token).clone(), sender, async move {
+            handle_format_request(request, scope_container, &environment).await
+          })
         }
         ChannelMessage::Completion(request, sender) => {
           let config_completions = config_completions.clone();
-          kprint_async_runtime::spawn(policy.clone().scope(async move {
-            let result = config_completions.completions(&request.file_path, &request.file_text, request.position).await;
-            let _ = sender.send(result);
-          }));
+          spawn_request(policy.clone(), limiter.clone(), request.token, sender, async move {
+            config_completions.completions(&request.file_path, &request.file_text, request.position).await
+          })
         }
         ChannelMessage::Hover(request, sender) => {
           let config_completions = config_completions.clone();
-          kprint_async_runtime::spawn(policy.clone().scope(async move {
-            let result = config_completions.hover(&request.file_path, &request.file_text, request.position).await;
-            let _ = sender.send(result);
-          }));
+          spawn_request(policy.clone(), limiter.clone(), request.token, sender, async move {
+            config_completions.hover(&request.file_path, &request.file_text, request.position).await
+          })
         }
-        ChannelMessage::Shutdown(sender) => {
-          pending_tokens.cancel_all();
-          scope_container.shutdown().await;
-          let _ = sender.send(());
-          break; // exit
-        }
+        ChannelMessage::Shutdown(sender) => break Some(sender),
         #[cfg(test)]
         ChannelMessage::HasPending(sender) => {
-          let is_empty = pending_tokens.tokens.borrow().is_empty();
-          let _ = sender.send(!is_empty);
+          let _ = sender.send(!tasks.is_empty());
+          continue;
         }
-      }
+      };
+      tasks.push(task);
+    };
+    // Finish dropping all scopes, approval waiters and plugin requests
+    // before tearing down the host, including on transport disconnect.
+    drop(rx);
+    for task in &tasks {
+      task.abort();
+    }
+    while tasks.next().await.is_some() {}
+    scope_container.shutdown().await;
+    if let Some(sender) = shutdown {
+      let _ = sender.send(());
     }
   })
 }
@@ -399,9 +361,7 @@ impl<TEnvironment: Environment> Backend<TEnvironment> {
   async fn send_format_request(&self, uri: &Uri, request: EditorFormatRequest) -> LspResult<Option<Vec<TextEdit>>> {
     let start_time = std::time::Instant::now();
     log_debug!(self.environment, "Received format request for {}", uri.as_str());
-    let mut drop_token = DropToken::new(request.token.clone());
     let result = self.send_format_request_inner(request).await;
-    drop_token.completed();
     let result = match result {
       Ok(value) => Ok(value),
       Err(err) => {
@@ -421,7 +381,7 @@ impl<TEnvironment: Environment> Backend<TEnvironment> {
   async fn send_format_request_inner(&self, request: EditorFormatRequest) -> Result<Option<Vec<TextEdit>>> {
     let (sender, receiver) = oneshot::channel();
     self.sender.send(ChannelMessage::Format(request, sender))?;
-    receiver.await?
+    receiver.await.unwrap_or(Ok(None))
   }
 
   /// This is used in the test code to ensure there are no pending requests.
@@ -615,7 +575,7 @@ impl<TEnvironment: Environment> LanguageServer for Backend<TEnvironment> {
       .await
   }
 
-  async fn completion(&self, params: CompletionParams, _token: CancellationToken) -> LspResult<Option<CompletionResponse>> {
+  async fn completion(&self, params: CompletionParams, token: CancellationToken) -> LspResult<Option<CompletionResponse>> {
     let uri = params.text_document_position.text_document.uri;
     if !is_config_uri(&uri) {
       return Ok(None);
@@ -628,6 +588,7 @@ impl<TEnvironment: Environment> LanguageServer for Backend<TEnvironment> {
     };
     let (sender, receiver) = oneshot::channel();
     let request = ConfigEditorRequest {
+      token,
       file_path,
       file_text,
       position: params.text_document_position.position,
@@ -638,7 +599,7 @@ impl<TEnvironment: Environment> LanguageServer for Backend<TEnvironment> {
     Ok(receiver.await.ok().flatten().map(CompletionResponse::Array))
   }
 
-  async fn hover(&self, params: HoverParams, _token: CancellationToken) -> LspResult<Option<Hover>> {
+  async fn hover(&self, params: HoverParams, token: CancellationToken) -> LspResult<Option<Hover>> {
     let uri = params.text_document_position_params.text_document.uri;
     if !is_config_uri(&uri) {
       return Ok(None);
@@ -651,6 +612,7 @@ impl<TEnvironment: Environment> LanguageServer for Backend<TEnvironment> {
     };
     let (sender, receiver) = oneshot::channel();
     let request = ConfigEditorRequest {
+      token,
       file_path,
       file_text,
       position: params.text_document_position_params.position,
@@ -1470,6 +1432,114 @@ mod test {
     (Backend::new(client, environment, tx), recv_task, test_client)
   }
 
+  async fn bounded<T>(work: impl Future<Output = T>) -> T {
+    tokio::time::timeout(Duration::from_secs(10), work).await.expect("editor request stalled")
+  }
+
+  #[test]
+  fn cancelling_a_plugin_download_releases_the_only_format_permit() {
+    let source = "https://example.com/plugin.wasm";
+    let environment = TestEnvironmentBuilder::with_remote_wasm_plugin()
+      .add_remote_wasm_plugin_at_url(source)
+      .write_file("/blocked/kprint.json", format!(r#"{{"plugins":["{source}"]}}"#))
+      .with_local_config("/other/kprint.json", |config| {
+        config.add_remote_wasm_plugin();
+      })
+      .build();
+    environment.set_max_threads(1);
+    environment.run_in_runtime(bounded(async {
+      let (backend, handler, client) = setup_backend(environment.clone());
+      let mut prompts = client.hold_prompts();
+      let blocked: Uri = "file:///blocked/file.txt".parse().unwrap();
+      did_open!(backend, blocked, "input");
+      let params = DocumentFormattingParams {
+        text_document: TextDocumentIdentifier { uri: blocked },
+        options: Default::default(),
+        work_done_progress_params: Default::default(),
+      };
+      let token = CancellationToken::new();
+      let mut request = backend.formatting(params, token.clone());
+      assert!(futures::poll!(&mut request).is_pending());
+      let mut prompt = prompts.recv().await.unwrap();
+      token.cancel();
+      assert!(request.await.unwrap().is_none());
+      prompt.closed().await;
+      assert_eq!(environment.remote_file_download_count(source), 0);
+
+      let other: Uri = "file:///other/file.txt".parse().unwrap();
+      did_open!(backend, other, "input");
+      assert_format!(
+        backend,
+        other,
+        Some(vec![TextEdit {
+          range: Range::new(Position::new(0, 5), Position::new(0, 5)),
+          new_text: "_formatted".to_string(),
+        }])
+      );
+      backend.shutdown().await.unwrap();
+      handler.await.unwrap();
+    }));
+  }
+
+  #[test]
+  fn config_requests_release_unanswered_prompts_on_cancel_drop_and_shutdown() {
+    let config = r#"{"extends":"https://example.com/base.json"}"#;
+    let environment = TestEnvironmentBuilder::new().write_file("/workspace/kprint.json", config).build();
+    environment.set_max_threads(1);
+    environment.run_in_runtime(bounded(async {
+      let (backend, handler, client) = setup_backend(environment.clone());
+      let mut prompts = client.hold_prompts();
+      let uri: Uri = "file:///workspace/kprint.json".parse().unwrap();
+      did_open!(backend, uri, config);
+      let params = serde_json::json!({"textDocument": {"uri": uri}, "position": {"line": 0, "character": 1}});
+
+      let token = CancellationToken::new();
+      let mut completion = backend.completion(serde_json::from_value(params.clone()).unwrap(), token.clone());
+      assert!(futures::poll!(&mut completion).is_pending());
+      let mut prompt = prompts.recv().await.unwrap();
+      token.cancel();
+      assert!(completion.await.unwrap().is_none());
+      prompt.closed().await;
+
+      let mut hover = backend.hover(serde_json::from_value(params.clone()).unwrap(), CancellationToken::new());
+      assert!(futures::poll!(&mut hover).is_pending());
+      let mut prompt = prompts.recv().await.unwrap();
+      drop(hover);
+      prompt.closed().await;
+
+      let mut hover = backend.hover(serde_json::from_value(params).unwrap(), CancellationToken::new());
+      assert!(futures::poll!(&mut hover).is_pending());
+      let prompt = prompts.recv().await.unwrap();
+      backend.shutdown().await.unwrap();
+      assert!(prompt.is_closed());
+      assert!(hover.await.unwrap().is_none());
+      handler.await.unwrap();
+    }));
+  }
+
+  #[tokio::test]
+  async fn cancelling_the_first_waiter_preserves_the_shared_prompt_and_its_answer() {
+    use kprint_host_api::editor_policy::authorize_download;
+
+    let client = Arc::new(TestClient::default());
+    let mut prompts = client.hold_prompts();
+    let policy = crate::editor_trust::lsp_editor_policy(&TestEnvironment::new(), ClientWrapper::new(client.clone()));
+    for allowed in [true, false] {
+      let url = Url::parse(&format!("https://example.com/{allowed}")).unwrap();
+      let decide = || Box::pin(policy.clone().scope(authorize_download(&url)));
+      let mut first = decide();
+      let mut second = decide();
+      assert!(futures::poll!(&mut first).is_pending());
+      assert!(futures::poll!(&mut second).is_pending());
+      let prompt = prompts.try_recv().unwrap();
+      drop(first);
+      prompt.send(allowed).unwrap();
+      assert_eq!(bounded(second).await.is_ok(), allowed);
+      assert_eq!(bounded(decide()).await.is_ok(), allowed);
+      assert!(prompts.is_empty());
+    }
+  }
+
   #[test]
   fn editor_checks_untrusted_redirects_before_contacting_the_target() {
     let source = "https://plugins.dprint.dev/workspace-config.json";
@@ -1701,6 +1771,7 @@ mod test {
   struct TestClient {
     logged_messages: Mutex<Vec<(MessageType, String)>>,
     approvals: Mutex<Vec<String>>,
+    prompts: Mutex<Option<mpsc::UnboundedSender<oneshot::Sender<bool>>>>,
     allow: AtomicBool,
   }
 
@@ -1709,6 +1780,7 @@ mod test {
       Self {
         logged_messages: Default::default(),
         approvals: Default::default(),
+        prompts: Default::default(),
         allow: AtomicBool::new(true),
       }
     }
@@ -1729,12 +1801,18 @@ mod test {
   }
 
   impl TestClient {
+    fn hold_prompts(&self) -> mpsc::UnboundedReceiver<oneshot::Sender<bool>> {
+      let (sender, receiver) = mpsc::unbounded_channel();
+      *self.prompts.lock() = Some(sender);
+      receiver
+    }
+
     pub fn take_messages(&self) -> Vec<(MessageType, String)> {
       self.logged_messages.lock().drain(..).collect()
     }
   }
 
-  #[kprint_async_runtime::async_trait(?Send)]
+  #[kprint_async_runtime::async_trait]
   impl ClientTrait for TestClient {
     fn log(&self, message_type: MessageType, message: String) {
       self.logged_messages.lock().push((message_type, message));
@@ -1742,6 +1820,12 @@ mod test {
 
     async fn approve(&self, message: String) -> bool {
       self.approvals.lock().push(message);
+      let prompts = self.prompts.lock().clone();
+      if let Some(prompts) = prompts {
+        let (sender, receiver) = oneshot::channel();
+        prompts.send(sender).unwrap();
+        return receiver.await.unwrap_or(false);
+      }
       self.allow.load(Ordering::Relaxed)
     }
   }
