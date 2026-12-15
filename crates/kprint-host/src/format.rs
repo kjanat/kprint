@@ -284,21 +284,37 @@ pub(crate) fn has_merge_conflict(bytes: &[u8]) -> bool {
     return false;
   }
   let bytes = bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(bytes);
-  fn marker_width(line: &[u8], marker: u8) -> Option<usize> {
-    let count = line.iter().take_while(|&&b| b == marker).count();
-    (count >= 7 && line.get(count).is_none_or(u8::is_ascii_whitespace)).then_some(count)
-  }
-
-  let mut width = None;
-  let mut separated = false;
+  // A shift operator inside one side mustn't reset a wider conflict.
+  let mut markers = HashMap::new();
   for line in bytes.split(|&b| b == b'\n') {
     let line = line.strip_suffix(b"\r").unwrap_or(line);
-    if let Some(size) = marker_width(line, b'<') {
-      width = Some(size);
-      separated = false;
-    } else if width == Some(line.len()) && line.iter().all(|&b| b == b'=') {
-      separated = true;
-    } else if separated && marker_width(line, b'>') == width {
+    let Some(marker @ (b'<' | b'=' | b'>')) = line.first().copied() else {
+      continue;
+    };
+    let width = line.iter().take_while(|&&b| b == marker).count();
+    let suffix = &line[width..];
+    if marker == b'=' {
+      if suffix.is_empty()
+        && let Some(separated) = markers.get_mut(&width)
+      {
+        *separated = true;
+      }
+      continue;
+    }
+
+    // Bare <, >, << and >> are common operators. Require Git's space
+    // and a label for those sizes, even when the divider matches.
+    if width < 3 {
+      if !suffix.starts_with(b" ") || suffix.trim_ascii().is_empty() {
+        continue;
+      }
+    } else if suffix.first().is_some_and(|b| !b.is_ascii_whitespace()) {
+      continue;
+    }
+
+    if marker == b'<' {
+      markers.insert(width, false);
+    } else if markers.get(&width) == Some(&true) {
       return true;
     }
   }
@@ -1074,9 +1090,27 @@ mod test {
   }
 
   #[test]
+  fn detects_short_git_markers_without_confusing_shift_operators_with_them() {
+    for width in 1..7 {
+      let (start, divider, end) = ("<".repeat(width), "=".repeat(width), ">".repeat(width));
+      let input = format!("{start} HEAD\nours\n{divider}\ntheirs\n{end} topic\n");
+      assert!(has_merge_conflict(input.as_bytes()), "{input}");
+    }
+    assert!(has_merge_conflict(b"<<<\nours\n===\ntheirs\n>>>\n"));
+    assert!(has_merge_conflict(b"<<< HEAD\nours\n||| base\noriginal\n===\ntheirs\n>>> topic\n"));
+    assert!(has_merge_conflict(b"<<<<<<< HEAD\n<< count\n=======\n>> other\n>>>>>>> topic\n"));
+  }
+
+  #[test]
   fn leaves_dividers_operators_and_marker_fragments_alone() {
     for input in [
       "title\n=======\n",
+      "<\na\n=\nb\n>",
+      "<<\nleft\n==\nright\n>>",
+      "<<<input\n===\n>>> output",
+      "<< EOF\n===\n>> file",
+      "<<< HEAD\nours\n===\ntheirs\n>> topic",
+      "<<< HEAD\nours\n===\ntheirs",
       "print('<<<<<<< HEAD')\n=======\nowner\n>>>>>>> branch",
       "<<<<<<<x\n=======\n>>>>>>>y",
       "<<<<<<< HEAD\n======\n>>>>>>> topic",
