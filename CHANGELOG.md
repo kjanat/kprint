@@ -4,11 +4,14 @@
 
 ### Changed
 
+- Standalone files in the language server can use built-in `exec` commands when kprint falls back to your global configuration.
 - The language server downloads files without prompting. Formatting can run process plugins and `exec` without confirmation inside active workspace folders. Only add trusted folders. Hover and completion cannot launch process plugins. [#187](https://github.com/kjanat/kprint/pull/187)
 - Routine notices about disabled remote `exec` commands and plugins now appear only in debug logs. Commands rejected by an explicit allowlist still produce warnings. [#187](https://github.com/kjanat/kprint/pull/187)
 
 ### Fixed
 
+- Workspace folders share setup commands and plugin reloads. A failed refresh preserves installed plugins, and retiring one folder lets other folders keep formatting.
+- Restricted formatting skips disabled commands before checking range support and rechecks embedded plugin names when cached metadata changes.
 - Removing a workspace folder stops its process plugins and persistent `exec` workers without interrupting other folders.
 - Restricted LSP requests preserve Wasm edits and schema suggestions when a process plugin or `exec` step is disabled. They skip downloading platform archives for disabled process plugins.
 

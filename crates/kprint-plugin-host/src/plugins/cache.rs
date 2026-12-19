@@ -101,6 +101,7 @@ enum CachePin<'a> {
   File(Option<&'a str>),
   NpmTarball(Option<&'a str>),
   NodeModules,
+  Refresh,
 }
 
 impl CachePin<'_> {
@@ -110,6 +111,7 @@ impl CachePin<'_> {
       Self::NpmTarball(Some(pin)) => meta.npm_tarball_checksum.as_deref() == Some(pin),
       Self::File(None) | Self::NpmTarball(None) => meta.plugin_kind == PluginKind::Wasm,
       Self::NodeModules => true,
+      Self::Refresh => false,
     }
   }
 }
@@ -123,6 +125,7 @@ pub struct PluginCache<TEnvironment: Environment> {
   environment: TEnvironment,
   fs_locks: CacheFsLockPool<TEnvironment>,
   resolution_locks: Mutex<HashMap<String, Weak<tokio::sync::Mutex<()>>>>,
+  reloaded: Mutex<std::collections::HashSet<String>>,
   cache_dir_ready: Mutex<bool>,
 }
 
@@ -134,6 +137,7 @@ where
     PluginCache {
       fs_locks: CacheFsLockPool::new(environment.clone()),
       resolution_locks: Default::default(),
+      reloaded: Default::default(),
       cache_dir_ready: Mutex::new(false),
       environment,
     }
@@ -160,6 +164,24 @@ where
     lock.lock_owned().await
   }
 
+  /// Called under lock_resolution. A failed reload remains retryable.
+  pub(super) async fn reload_once(&self, source: &PluginSourceReference) -> Result<bool> {
+    let key = self.compute_cache_key(&source.path_source)?;
+    if self.reloaded.lock().contains(&key) {
+      return Ok(false);
+    }
+    self.refresh(source).await?;
+    self.reloaded.lock().insert(key);
+    Ok(true)
+  }
+
+  /// Bypass the current entry without unlinking an installation other folders use.
+  pub(super) async fn refresh(&self, source: &PluginSourceReference) -> Result<PluginCacheItem> {
+    self.get_plugin_cache_item_inner(source, true).await
+  }
+
+  /// Explicitly purge an entry, including previous builds, before setup.
+  /// Ordinary retries and reloads must use refresh instead.
   pub async fn forget_and_recreate(&self, source_reference: &PluginSourceReference) -> Result<PluginCacheItem> {
     // lock on the same key the inner forget+resolve will use so this whole
     // forget-then-recreate sequence appears atomic to other processes. For
@@ -230,12 +252,26 @@ where
     (meta.source == cache_key).then(|| build_id(&meta))
   }
 
+  /// A restricted scope can learn a different key from an installed plugin
+  /// or a change to the local manifest (including a node_modules package).
+  pub(super) fn exclusion_input(&self, source: &PluginSourceReference) -> (Option<u64>, Option<u64>) {
+    let local = self.cache_source(&source.path_source).and_then(|path| {
+      let bytes = self.environment.read_file_bytes(path.maybe_local_path()?).ok()?;
+      Some(crate::utils::get_bytes_hash(&bytes))
+    });
+    (self.cached_build_id(source), local)
+  }
+
   pub async fn get_plugin_cache_item(&self, source_reference: &PluginSourceReference) -> Result<PluginCacheItem> {
+    self.get_plugin_cache_item_inner(source_reference, false).await
+  }
+
+  async fn get_plugin_cache_item_inner(&self, source_reference: &PluginSourceReference, refresh: bool) -> Result<PluginCacheItem> {
     match &source_reference.path_source {
-      PathSource::Remote(_) | PathSource::Local(_) => self.get_plugin(source_reference).await,
+      PathSource::Remote(_) | PathSource::Local(_) => self.get_plugin(source_reference, refresh).await,
       PathSource::Npm(npm_source) => {
         if npm_source.specifier.version.is_some() {
-          self.get_npm_registry_plugin(source_reference, npm_source).await
+          self.get_npm_registry_plugin(source_reference, npm_source, refresh).await
         } else {
           // A restricted request stops at the manifest. Prefer the actual
           // config key from a validated installation before inferring one.
@@ -261,7 +297,7 @@ where
             checksum: None,
           };
           self
-            .get_local_plugin(&local_ref, resolved.pre_resolved_tarball)
+            .get_local_plugin(&local_ref, resolved.pre_resolved_tarball, refresh)
             .await
             .with_context(|| format!("Setting up {}", npm_source.specifier.display()))
         }
@@ -269,9 +305,20 @@ where
     }
   }
 
-  async fn get_npm_registry_plugin(&self, source_reference: &PluginSourceReference, npm_source: &crate::utils::NpmPathSource) -> Result<PluginCacheItem> {
+  async fn get_npm_registry_plugin(
+    &self,
+    source_reference: &PluginSourceReference,
+    npm_source: &crate::utils::NpmPathSource,
+    refresh: bool,
+  ) -> Result<PluginCacheItem> {
     let checksum = source_reference.checksum.as_deref();
-    let (cache_key, hash, _setup_guard) = match self.lookup_or_lock(&source_reference.path_source, CachePin::NpmTarball(checksum)).await? {
+    let (cache_key, hash, _setup_guard) = match self
+      .lookup_or_lock(
+        &source_reference.path_source,
+        if refresh { CachePin::Refresh } else { CachePin::NpmTarball(checksum) },
+      )
+      .await?
+    {
       CacheLookup::Hit(item) => return Ok(*item),
       CacheLookup::Miss { cache_key, hash, guard } => (cache_key, hash, guard),
     };
@@ -434,6 +481,7 @@ where
     &self,
     source_reference: &PluginSourceReference,
     pre_resolved_tarball: Option<npm_resolution::PreResolvedProcessPluginTarball>,
+    refresh: bool,
   ) -> Result<PluginCacheItem> {
     let local_path = source_reference
       .path_source
@@ -441,7 +489,10 @@ where
       .ok_or_else(|| anyhow::anyhow!("Expected local path for npm node_modules plugin"))?
       .clone();
 
-    let (cache_key, hash, _setup_guard) = match self.lookup_or_lock(&source_reference.path_source, CachePin::NodeModules).await? {
+    let (cache_key, hash, _setup_guard) = match self
+      .lookup_or_lock(&source_reference.path_source, if refresh { CachePin::Refresh } else { CachePin::NodeModules })
+      .await?
+    {
       CacheLookup::Hit(item) => return Ok(*item),
       CacheLookup::Miss { cache_key, hash, guard } => (cache_key, hash, guard),
     };
@@ -481,8 +532,12 @@ where
       .await
   }
 
-  async fn get_plugin(&self, source_reference: &PluginSourceReference) -> Result<PluginCacheItem> {
-    let pin = CachePin::File(source_reference.checksum.as_deref());
+  async fn get_plugin(&self, source_reference: &PluginSourceReference, refresh: bool) -> Result<PluginCacheItem> {
+    let pin = if refresh {
+      CachePin::Refresh
+    } else {
+      CachePin::File(source_reference.checksum.as_deref())
+    };
     let (cache_key, hash, _setup_guard) = match self.lookup_or_lock(&source_reference.path_source, pin).await? {
       CacheLookup::Hit(item) => return Ok(*item),
       CacheLookup::Miss { cache_key, hash, guard } => (cache_key, hash, guard),
@@ -536,9 +591,12 @@ where
     // check checksum only if provided (not required for Wasm plugins)
     if let Some(checksum) = &source_reference.checksum {
       if let Err(err) = verify_sha256_checksum(&file_bytes, checksum) {
-        bail!(
-          "Invalid checksum specified in configuration file. Check the plugin's release notes for what the expected checksum is.\n\n{:#}",
-          err
+        return Err(
+          super::implementations::NoRetrySetupError(format!(
+            "Invalid checksum specified in configuration file. Check the plugin's release notes for what the expected checksum is.\n\n{:#}",
+            err
+          ))
+          .into(),
         );
       }
     } else if plugin_kind != PluginKind::Wasm {
@@ -636,11 +694,23 @@ where
     } = options;
     self.ensure_cache_dir()?;
     let source_checksum = get_sha256_checksum(&file_bytes);
-    // the Wasm plugin entry this one replaces, if any
-    let previous_meta = read_meta(hash, &self.environment).filter(|meta| meta.plugin_kind == PluginKind::Wasm);
+    // Install process replacements separately. Even plugin-info collection
+    // can fail after extraction. Only the atomic metadata write publishes it.
+    let previous = read_meta(hash, &self.environment);
+    let process_root = process_dir_path(hash, &self.environment);
+    let mut process_dest = process_root.clone();
+    if plugin_kind == PluginKind::Process
+      && let Some(old) = previous.as_ref().filter(|meta| meta.plugin_kind == PluginKind::Process)
+    {
+      process_dest = process_root.join(format!("build-{source_checksum}"));
+      if old.artifact_file_path(hash, &self.environment).starts_with(&process_dest) {
+        process_dest = process_root.join(format!("retry-{source_checksum}"));
+      }
+    }
+    let previous_meta = previous.filter(|meta| meta.plugin_kind == PluginKind::Wasm);
     let dest = SetupPluginDest {
       wasm_file_path: wasm_module_path(hash, Some(&source_checksum), &self.environment),
-      process_dir_path: process_dir_path(hash, &self.environment),
+      process_dir_path: process_dest,
     };
     let mut setup_result = setup_plugin(
       SetupPluginOptions {
@@ -688,7 +758,11 @@ where
       plugin_kind,
       created_time: self.environment.get_time_secs(),
       info: setup_result.plugin_info.clone(),
-      executable_sub_path: setup_result.executable_sub_path,
+      executable_sub_path: if plugin_kind == PluginKind::Process {
+        Some(setup_result.file_path.strip_prefix(&process_root)?.to_string_lossy().into_owned())
+      } else {
+        setup_result.executable_sub_path
+      },
       local_stamps,
       source_checksum: Some(source_checksum),
       npm_tarball_checksum,
@@ -961,7 +1035,7 @@ mod test {
     let mut changed = WASM_PLUGIN_BYTES.to_vec();
     changed.extend_from_slice(&[0, 3, 1, b'x', 1]);
     environment.add_remote_file_bytes(url, changed);
-    let replaced = cache.forget_and_recreate(&source).await?;
+    let replaced = cache.refresh(&source).await?;
     assert_eq!(first.info.name, replaced.info.name);
     assert_eq!(first.info.version, replaced.info.version);
     assert_ne!(first.formatting_identity, replaced.formatting_identity);
@@ -1160,7 +1234,7 @@ mod test {
     let item = cache.get_plugin_cache_item(&source).await?;
     assert!(!item.was_set_up);
     assert_eq!(item.info.version, "0.2.0");
-    assert!(cache.forget_and_recreate(&source).await.is_err());
+    assert!(cache.refresh(&source).await.is_err());
     Ok(())
   }
 
@@ -1485,12 +1559,12 @@ mod test {
     let cache = PluginCache::new(environment.clone());
     let source = PluginSourceReference::new_local(plugin_path.clone());
     // node_modules local process sources don't need a top-level manifest pin.
-    let first = cache.get_local_plugin(&source, None).await?;
+    let first = cache.get_local_plugin(&source, None, false).await?;
     let original_stamp = cache.stamp_for(&archive_path).unwrap();
-    assert!(!cache.get_local_plugin(&source, None).await?.was_set_up);
+    assert!(!cache.get_local_plugin(&source, None, false).await?.was_set_up);
     environment.write_file_bytes(&archive_path, &changed)?;
     assert_eq!(cache.stamp_for(&archive_path).unwrap(), original_stamp);
-    let error = match cache.get_local_plugin(&source, None).await {
+    let error = match cache.get_local_plugin(&source, None, false).await {
       Ok(_) => panic!("changed archive must be checked against the manifest again"),
       Err(error) => error,
     };
@@ -1502,11 +1576,11 @@ mod test {
     let manifest_stamp = cache.stamp_for(&plugin_path).unwrap();
     environment.write_file(&plugin_path, &manifest(&changed))?;
     assert_eq!(cache.stamp_for(&plugin_path).unwrap(), manifest_stamp);
-    let replaced = cache.get_local_plugin(&source, None).await?;
+    let replaced = cache.get_local_plugin(&source, None, false).await?;
     assert!(replaced.was_set_up);
     assert_ne!(first.formatting_identity, replaced.formatting_identity);
     assert_eq!(first.info, replaced.info);
-    assert!(!cache.get_local_plugin(&source, None).await?.was_set_up);
+    assert!(!cache.get_local_plugin(&source, None, false).await?.was_set_up);
     environment.clear_logs();
     Ok(())
   }

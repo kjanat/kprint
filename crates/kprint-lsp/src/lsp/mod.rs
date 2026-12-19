@@ -139,6 +139,8 @@ enum ChannelMessage {
   /// This message is used for testing.
   #[cfg(test)]
   HasPending(oneshot::Sender<bool>),
+  #[cfg(test)]
+  HoldFolder(PathBuf, oneshot::Sender<()>, oneshot::Receiver<()>),
 }
 
 async fn handle_format_request<TEnvironment: Environment>(
@@ -300,10 +302,12 @@ fn start_message_handler<TEnvironment: Environment>(
   let formatting = crate::editor_trust::lsp_editor_policy(true);
   kprint_async_runtime::spawn(async move {
     let mut tasks = FuturesUnordered::new();
+    let mut retirements = FuturesUnordered::new();
     let shutdown = loop {
       let message = tokio::select! {
         biased;
         _ = tasks.next(), if !tasks.is_empty() => continue,
+        _ = retirements.next(), if !retirements.is_empty() => continue,
         message = rx.recv() => message,
       };
       let Some(message) = message else { break None };
@@ -360,17 +364,29 @@ fn start_message_handler<TEnvironment: Environment>(
           })
         }
         ChannelMessage::RemoveFolders(paths, sender) => {
-          for path in paths {
-            if let Some(session) = sessions.remove(&path) {
-              // Cancellation releases each request's read guard. Queued work
-              // holds only a weak reference and cannot resurrect the session.
+          // Detach ownership now so a re-added folder gets a fresh session.
+          // Keep dispatching requests while old workers wind down.
+          let retired = paths.into_iter().filter_map(|path| sessions.remove(&path)).collect::<Vec<_>>();
+          retirements.push(async move {
+            futures::future::join_all(retired.into_iter().map(|session| async move {
               session.write().await.shutdown().await;
-            }
-          }
-          let _ = sender.send(());
+            }))
+            .await;
+            let _ = sender.send(());
+          });
           continue;
         }
         ChannelMessage::Shutdown(sender) => break Some(sender),
+        #[cfg(test)]
+        ChannelMessage::HoldFolder(path, ready, release) => {
+          let session = sessions[&path].clone();
+          tasks.push(kprint_async_runtime::spawn(async move {
+            let _guard = session.read().await;
+            ready.send(()).unwrap();
+            let _ = release.await;
+          }));
+          continue;
+        }
         #[cfg(test)]
         ChannelMessage::HasPending(sender) => {
           let _ = sender.send(!tasks.is_empty());
@@ -386,6 +402,7 @@ fn start_message_handler<TEnvironment: Environment>(
       task.abort();
     }
     while tasks.next().await.is_some() {}
+    while retirements.next().await.is_some() {}
     for session in sessions.into_values() {
       session.write().await.shutdown().await;
     }
@@ -1681,6 +1698,7 @@ mod test {
     let dir = tempfile::tempdir().unwrap();
     let script = dir.path().join("worker.sh");
     let log = dir.path().join("requests");
+    let setups = dir.path().join("setups");
     std::fs::write(
       &script,
       r#"while IFS= read -r line; do
@@ -1694,11 +1712,12 @@ done
     )
     .unwrap();
     let command = serde_json::json!({"executable":"/bin/sh", "args":[script, log]});
+    let setup = serde_json::json!({"executable":"/bin/sh","args":["-c", r#"echo setup >> "$1""#, "setup", setups]});
     let environment = TestEnvironmentBuilder::new()
       .with_default_config(|config| {
         config.add_config_section(
           "exec",
-          &serde_json::json!({"commands":[{"command":command,"exts":["txt"],"serve":true}]}).to_string(),
+          &serde_json::json!({"commands":[{"command":command,"setupCommand":setup,"exts":["txt"],"serve":true}]}).to_string(),
         );
       })
       .build();
@@ -1747,20 +1766,28 @@ done
       }
       let workers = pids();
       assert_ne!(workers[0], workers[1]);
-      backend
-        .did_change_workspace_folders(
-          serde_json::from_value(serde_json::json!({
-            "event": {"removed":[first], "added":[]}
-          }))
-          .unwrap(),
-        )
-        .await;
+      assert_eq!(std::fs::read_to_string(&setups).unwrap(), "setup\n");
+      let (ready, held) = oneshot::channel();
+      let (release, wait) = oneshot::channel();
+      backend.sender.send(ChannelMessage::HoldFolder(PathBuf::from("/one"), ready, wait)).unwrap();
+      held.await.unwrap();
+      let mut removal = backend.did_change_workspace_folders(
+        serde_json::from_value(serde_json::json!({
+          "event": {"removed":[first], "added":[]}
+        }))
+        .unwrap(),
+      );
+      assert!(futures::poll!(&mut removal).is_pending());
       assert!(request.await.unwrap().is_none());
+      assert_format!(backend, other, edit());
+      assert!(futures::poll!(&mut removal).is_pending());
+      release.send(()).unwrap();
+      removal.await;
       while running(&workers[1]) {
         tokio::time::sleep(Duration::from_millis(10)).await;
       }
       assert_format!(backend, other, edit());
-      assert_eq!(pids()[2], workers[0]);
+      assert_eq!(&pids()[2..], &[workers[0].clone(), workers[0].clone()]);
       backend.shutdown().await.unwrap();
       handler.await.unwrap();
       while running(&workers[0]) {
@@ -1788,6 +1815,57 @@ done
         uri,
         Some(vec![TextEdit::new(Range::new(Position::new(0, 5), Position::new(0, 5)), "_formatted".into())])
       );
+      let range = backend
+        .range_formatting(
+          DocumentRangeFormattingParams {
+            text_document: TextDocumentIdentifier { uri: uri.clone() },
+            range: Range::new(Position::new(0, 1), Position::new(0, 3)),
+            options: Default::default(),
+            work_done_progress_params: Default::default(),
+          },
+          CancellationToken::new(),
+        )
+        .await
+        .unwrap();
+      assert!(range.as_ref().is_some_and(|edits| !edits.is_empty()), "{range:?}");
+      // An invalid command argument remains a configuration diagnostic, but
+      // cannot veto the eligible formatter in a restricted request.
+      let config = environment.read_file("/dprint.json").unwrap();
+      environment
+        .write_file("/dprint.json", &config.replace("must-not-run", "must-not-run {{invalid}}"))
+        .unwrap();
+      assert_format!(
+        backend,
+        uri,
+        Some(vec![TextEdit::new(Range::new(Position::new(0, 5), Position::new(0, 5)), "_formatted".into())])
+      );
+      assert!(environment.take_stderr_messages().is_empty());
+      backend.shutdown().await.unwrap();
+      handler.await.unwrap();
+    });
+  }
+
+  #[cfg(unix)]
+  #[test]
+  fn standalone_files_can_run_global_exec_but_not_project_commands() {
+    let environment = TestEnvironmentBuilder::new()
+      .with_global_config(|config| {
+        config.add_config_section("exec", r#"{"commands":[{"command":"tr a-z A-Z","exts":["rs"]}]}"#);
+      })
+      .write_file("/project/kprint.json", r#"{"exec":{"commands":[{"command":"tr a-z A-Z","exts":["rs"]}]}}"#)
+      .build();
+    environment.run_in_runtime(async {
+      let (backend, handler, _) = setup_backend(environment.clone());
+      let standalone: Uri = "file:///file.rs".parse().unwrap();
+      did_open!(backend, standalone, "input");
+      assert_format!(
+        backend,
+        standalone,
+        Some(vec![TextEdit::new(Range::new(Position::new(0, 0), Position::new(0, 5)), "INPUT".into())])
+      );
+      let local: Uri = "file:///project/file.rs".parse().unwrap();
+      did_open!(backend, local, "input");
+      assert_format!(backend, local, None);
       assert!(environment.take_stderr_messages().is_empty());
       backend.shutdown().await.unwrap();
       handler.await.unwrap();
@@ -1915,6 +1993,52 @@ done
       backend.shutdown().await.unwrap();
       handler.await.unwrap();
     });
+  }
+
+  #[test]
+  fn restricted_scope_rechecks_guessed_key_after_workspace_install() {
+    let manifest = crate::test_helpers::TestProcessPluginFile::default()
+      .text()
+      .replacen('{', r#"{ "configKey": "guessed","#, 1);
+    let environment = TestEnvironmentBuilder::with_remote_wasm_plugin()
+      .add_remote_process_plugin()
+      .add_remote_file("https://plugins.dprint.dev/test-process.json", &manifest)
+      .with_default_config(|config| {
+        config
+          .add_remote_process_plugin()
+          .add_remote_wasm_plugin()
+          .add_config_section("test-plugin", r#"{"embedded":{"txt_ps":["guessed"]}}"#);
+      })
+      .with_local_config("/trusted/dprint.json", |config| {
+        config.add_remote_process_plugin();
+      })
+      .build();
+    environment.run_in_runtime(bounded(async {
+      let (backend, handler, _) = setup_backend(environment.clone());
+      backend.state.lock().workspace_folders.push(WorkspaceFolder::new(PathBuf::from("/trusted")));
+      let uri: Uri = "file:///file.txt".parse().unwrap();
+      did_open!(backend, uri, "input");
+      assert_format!(
+        backend,
+        uri,
+        Some(vec![TextEdit::new(Range::new(Position::new(0, 5), Position::new(0, 5)), "_formatted".into())])
+      );
+      let trusted: Uri = "file:///trusted/file.txt_ps".parse().unwrap();
+      did_open!(backend, trusted, "input");
+      assert_format!(
+        backend,
+        trusted,
+        Some(vec![TextEdit::new(
+          Range::new(Position::new(0, 5), Position::new(0, 5)),
+          "_formatted_process".into()
+        )])
+      );
+      assert_format!(backend, uri, None);
+      let messages = environment.take_stderr_messages();
+      assert!(messages.iter().any(|message| message.contains("Unknown plugin 'guessed'")), "{messages:?}");
+      backend.shutdown().await.unwrap();
+      handler.await.unwrap();
+    }));
   }
 
   #[test]

@@ -70,9 +70,22 @@ pub struct ExecHandler {
   served: ServedCommands,
 }
 
+impl ExecHandler {
+  pub(super) fn with_setup(setup_state: SetupState) -> Self {
+    Self {
+      setup_state,
+      served: Default::default(),
+    }
+  }
+}
+
 #[async_trait(?Send)]
 impl InProcessHandler for ExecHandler {
   type Configuration = Configuration;
+
+  async fn shutdown(&self) {
+    self.served.shutdown().await;
+  }
 
   fn plugin_info(&self) -> PluginInfo {
     PluginInfo {

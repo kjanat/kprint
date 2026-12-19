@@ -163,6 +163,11 @@ impl EditorAuthorizer for LspAuthorizer {
   async fn authorize(&self, operation: EditorOperation<'_>) -> Result<()> {
     match operation {
       EditorOperation::Download(_) => Ok(()),
+      EditorOperation::ProcessPlugin {
+        config,
+        plugin: "exec",
+        artifact: "builtin",
+      } if config.is_global => Ok(()),
       EditorOperation::ProcessPlugin { .. } if self.allow_processes => Ok(()),
       EditorOperation::ProcessPlugin { .. } => {
         Err(EditorApprovalRequired("Process plugins and exec require a formatting request inside an active workspace folder.".to_string()).into())

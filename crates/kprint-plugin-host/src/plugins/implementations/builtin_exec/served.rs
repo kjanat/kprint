@@ -37,6 +37,7 @@ const ANSWER_EXCERPT_LEN: usize = 200;
 
 #[derive(Clone)]
 pub struct ServedCommands {
+  launches: Arc<tokio::sync::RwLock<()>>,
   commands: Rc<RefCell<HashMap<ServedKey, Rc<ServedCommand>>>>,
   idle_timeout: Duration,
 }
@@ -45,6 +46,7 @@ impl Default for ServedCommands {
   fn default() -> Self {
     Self {
       commands: Default::default(),
+      launches: Default::default(),
       idle_timeout: IDLE_TIMEOUT,
     }
   }
@@ -153,6 +155,11 @@ impl Stop {
 }
 
 impl ServedCommands {
+  pub(super) async fn shutdown(&self) {
+    self.commands.borrow_mut().clear();
+    let _drained = self.launches.write().await;
+  }
+
   #[cfg(all(test, unix))]
   fn with_idle_timeout(idle_timeout: Duration) -> Self {
     Self {
@@ -192,7 +199,7 @@ impl ServedCommands {
     let idle = command.idle.borrow_mut().pop();
     let worker = match idle {
       Some(worker) => worker,
-      None => command.start().await.map_err(FormatError::new)?,
+      None => command.start(&self.launches).await.map_err(FormatError::new)?,
     };
 
     // Keep the worker and permit in the request. Dropping the exchange kills
@@ -270,12 +277,41 @@ impl ServedCommands {
   }
 }
 
+// A cancelled await detaches blocking work. Keep the read guard with the
+// result so retirement also waits for an unclaimed child to be dropped.
+async fn tracked_launch<T: Send + 'static>(launches: &Arc<tokio::sync::RwLock<()>>, launch: impl FnOnce() -> T + Send + 'static) -> Result<T, String> {
+  let guard = launches.clone().read_owned().await;
+  let (result, _guard) = kprint_async_runtime::spawn_blocking(move || (launch(), guard))
+    .await
+    .map_err(|err| err.to_string())?;
+  Ok(result)
+}
+
+#[cfg(test)]
+#[tokio::test]
+async fn retirement_waits_for_detached_launch() {
+  let served = ServedCommands::default();
+  let (started, ready) = oneshot::channel();
+  let (release, wait) = std::sync::mpsc::channel();
+  let mut launch = Box::pin(tracked_launch(&served.launches, move || {
+    started.send(()).unwrap();
+    wait.recv().unwrap();
+  }));
+  assert!(futures::poll!(&mut launch).is_pending());
+  ready.await.unwrap();
+  drop(launch);
+  let mut shutdown = Box::pin(served.shutdown());
+  assert!(futures::poll!(&mut shutdown).is_pending());
+  release.send(()).unwrap();
+  shutdown.await;
+}
+
 impl ServedCommand {
   fn name(&self) -> String {
     self.key.executable.display().to_string()
   }
 
-  async fn start(&self) -> Result<Worker, String> {
+  async fn start(&self, launches: &Arc<tokio::sync::RwLock<()>>) -> Result<Worker, String> {
     let mut command = Command::new(&self.key.executable);
     command
       .current_dir(&self.key.cwd)
@@ -287,9 +323,8 @@ impl ServedCommand {
     // spawned on a blocking thread, as spawning blocks every file being
     // formatted otherwise, from the owner thread, as the blocking thread may
     // end before the served command does
-    let spawned = kprint_async_runtime::spawn_blocking(move || OwnedChild::spawn_from_owner_thread(command))
+    let spawned = tracked_launch(launches, move || OwnedChild::spawn_from_owner_thread(command))
       .await
-      .map_err(|err| err.to_string())
       .and_then(|spawned| spawned.map_err(|err| err.to_string()));
     let mut child = spawned.map_err(|err| format!("Cannot start the served command '{}': {}", self.name(), err))?;
     let (Some(stdin), Some(stdout), Some(stderr)) = (child.take_stdin(), child.take_stdout(), child.take_stderr()) else {

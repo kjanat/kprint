@@ -1,6 +1,5 @@
 use anyhow::Context;
 use anyhow::Result;
-use anyhow::bail;
 use kprint_async_runtime::future;
 use kprint_communication::IdGenerator;
 use kprint_platform::editor_policy::EditorApprovalRequired;
@@ -45,9 +44,15 @@ impl ExcludedProcessPlugin {
   }
 }
 
+pub struct ExclusionInput {
+  source: PluginSourceReference,
+  identity: (Option<u64>, Option<u64>),
+}
+
 #[derive(Default)]
 pub struct ResolvedPlugins {
   pub plugins: Vec<Rc<PluginWrapper>>,
+  pub exclusion_inputs: Vec<ExclusionInput>,
   pub excluded_keys: std::collections::HashSet<String>,
 }
 
@@ -198,8 +203,8 @@ enum PluginCacheKey {
 }
 
 pub struct PluginResolver<TEnvironment: Environment> {
+  exec_setup: super::implementations::SetupState,
   reload_plugins: std::cell::Cell<bool>,
-  reloaded: RefCell<std::collections::HashSet<PluginSourceReference>>,
   warned_untrusted: RefCell<std::collections::HashSet<String>>,
   environment: TEnvironment,
   plugin_cache: Rc<PluginCache<TEnvironment>>,
@@ -211,20 +216,20 @@ pub struct PluginResolver<TEnvironment: Environment> {
 
 impl<TEnvironment: Environment> PluginResolver<TEnvironment> {
   pub fn new(environment: TEnvironment, plugin_cache: PluginCache<TEnvironment>) -> Self {
-    Self::with_cache(environment, Rc::new(plugin_cache))
+    Self::with_cache(environment, Rc::new(plugin_cache), Default::default())
   }
 
-  /// Share downloads and cache locks, but isolate live plugins and their workers.
+  /// Share downloads, reloads and command setup. Each folder owns its live workers.
   pub fn for_workspace(&self) -> Self {
-    let resolver = Self::with_cache(self.environment.clone(), self.plugin_cache.clone());
+    let resolver = Self::with_cache(self.environment.clone(), self.plugin_cache.clone(), self.exec_setup.clone());
     resolver.set_reload_plugins(self.reload_plugins.get());
     resolver
   }
 
-  fn with_cache(environment: TEnvironment, plugin_cache: Rc<PluginCache<TEnvironment>>) -> Self {
+  fn with_cache(environment: TEnvironment, plugin_cache: Rc<PluginCache<TEnvironment>>, exec_setup: super::implementations::SetupState) -> Self {
     PluginResolver {
+      exec_setup,
       reload_plugins: Default::default(),
-      reloaded: Default::default(),
       warned_untrusted: Default::default(),
       environment,
       plugin_cache,
@@ -309,7 +314,7 @@ impl<TEnvironment: Environment> PluginResolver<TEnvironment> {
       .or_insert_with(|| Rc::new(tokio::sync::OnceCell::new()))
       .clone();
     cell
-      .get_or_init(|| async { Rc::new(PluginWrapper::new(Box::new(ExecFormatter::default()))) })
+      .get_or_init(|| async { Rc::new(PluginWrapper::new(Box::new(ExecFormatter::with_setup(self.exec_setup.clone())))) })
       .await
       .clone()
   }
@@ -318,17 +323,30 @@ impl<TEnvironment: Environment> PluginResolver<TEnvironment> {
     Ok(self.resolve_plugins_with_exclusions(plugin_references).await?.plugins)
   }
 
+  pub fn exclusions_changed(&self, inputs: &[ExclusionInput]) -> bool {
+    inputs.iter().any(|input| self.plugin_cache.exclusion_input(&input.source) != input.identity)
+  }
+
   /// Keep exclusions local to this resolution, including across concurrent requests.
   pub async fn resolve_plugins_with_exclusions(self: &Rc<Self>, plugin_references: Vec<PluginSourceReference>) -> Result<ResolvedPlugins> {
     let mut resolved = ResolvedPlugins::default();
     // Keep editor work under the caller's policy and cancel it with the request.
     if let Some(policy) = EditorPolicy::current() {
-      let plugins = plugin_references.into_iter().map(|reference| self.resolve_plugin(reference));
-      for result in future::join_all(plugins).await {
+      let plugins = plugin_references.into_iter().map(|reference| async {
+        // Snapshot before resolution so a concurrent installation cannot
+        // make an earlier guess look current.
+        let input = (policy.skip_denied_process_plugins() && reference.plugin_kind() == Some(crate::utils::PluginKind::Process)).then(|| ExclusionInput {
+          identity: self.plugin_cache.exclusion_input(&reference),
+          source: reference.clone(),
+        });
+        (input, self.resolve_plugin(reference).await)
+      });
+      for (input, result) in future::join_all(plugins).await {
         match result {
           Err(err) if err.is::<EditorApprovalRequired>() && policy.skip_denied_process_plugins() => {
             if let Some(excluded) = err.downcast_ref::<ExcludedProcessPlugin>() {
               resolved.excluded_keys.insert(excluded.0.clone());
+              resolved.exclusion_inputs.extend(input);
             }
           }
           other => resolved.plugins.push(other?),
@@ -376,45 +394,29 @@ impl<TEnvironment: Environment> PluginResolver<TEnvironment> {
     };
     let plugin = cell
       .get_or_try_init(|| async {
-        if let Some(plugin) = create_builtin_exec_plugin(&self.environment, &plugin_reference) {
+        if let Some(plugin) = create_builtin_exec_plugin(&self.environment, &plugin_reference, &self.exec_setup) {
           return Ok(Rc::new(PluginWrapper::new(plugin)));
         }
         if let Some(plugin) = create_builtin_markdown_plugin(&self.environment, &plugin_reference) {
           return Ok(Rc::new(PluginWrapper::new(plugin)));
         }
         let _guard = self.plugin_cache.lock_resolution(&plugin_reference.path_source).await;
-        if self.reload_plugins.get()
+        let reloaded = self.reload_plugins.get()
           && (plugin_reference.path_source.is_remote()
             || matches!(&plugin_reference.path_source, crate::utils::PathSource::Npm(npm) if npm.specifier.version.is_some()))
-          && self.reloaded.borrow_mut().insert(plugin_reference.clone())
-        {
-          self
+          && self
             .plugin_cache
-            .forget(&plugin_reference)
+            .reload_once(&plugin_reference)
             .await
             .with_context(|| format!("Error reloading plugin {}", plugin_reference.display()))?;
-        }
         match create_plugin(&self.plugin_cache, self.environment.clone(), &plugin_reference, &self.wasm_module_creator).await {
           Ok(created) => Ok(Rc::new(PluginWrapper {
-            was_set_up: created.was_set_up,
+            was_set_up: reloaded || created.was_set_up,
             formatting_identity: created.formatting_identity,
             ..PluginWrapper::new(created.plugin)
           })),
           Err(err) if err.is::<EditorApprovalRequired>() => Err(err),
-          Err(err) => {
-            match self.plugin_cache.forget(&plugin_reference).await {
-              Ok(()) => {}
-              Err(inner_err) => {
-                bail!(
-                  "Error resolving plugin {} and forgetting from cache: {:#}\n{:#}",
-                  plugin_reference.display(),
-                  err,
-                  inner_err
-                )
-              }
-            }
-            Err(err).with_context(|| format!("Error resolving plugin {}", plugin_reference.display()))
-          }
+          Err(err) => Err(err).with_context(|| format!("Error resolving plugin {}", plugin_reference.display())),
         }
       })
       .await
@@ -447,6 +449,55 @@ mod lifecycle_tests {
     let (a, b) = tokio::join!(first.resolve_plugin(source.clone()), second.resolve_plugin(source));
     assert!(!Rc::ptr_eq(&a?, &b?));
     assert_eq!(environment.remote_file_download_count(url), 1);
+    environment.clear_logs();
+    Ok(())
+  }
+
+  #[tokio::test]
+  async fn workspace_reload_runs_once_and_preserves_a_failed_refresh() -> Result<()> {
+    let environment = TestEnvironment::new();
+    let url = "https://plugins.example.com/test.wasm";
+    environment.add_remote_file(url, crate::test_helpers::WASM_PLUGIN_BYTES);
+    let source = PluginSourceReference::new_remote_from_str(url);
+    let resolver = PluginResolver::new(environment.clone(), PluginCache::new(environment.clone()));
+    resolver.resolve_plugin(source.clone()).await?;
+    resolver.set_reload_plugins(true);
+    environment.remove_remote_file(url);
+    assert!(resolver.for_workspace().resolve_plugin(source.clone()).await.is_err());
+    assert!(!resolver.plugin_cache.get_plugin_cache_item(&source).await?.was_set_up);
+    environment.add_remote_file(url, crate::test_helpers::WASM_PLUGIN_BYTES);
+    assert!(resolver.for_workspace().resolve_plugin(source.clone()).await?.was_set_up());
+    environment.remove_remote_file(url);
+    assert!(!resolver.for_workspace().resolve_plugin(source).await?.was_set_up());
+    environment.clear_logs();
+    Ok(())
+  }
+
+  #[tokio::test]
+  async fn failed_folder_pin_keeps_another_folders_process_restartable() -> Result<()> {
+    use kprint_platform::environment::FileSystemEnvironment;
+    let environment = TestEnvironment::new();
+    let url = "https://plugins.example.com/test.json";
+    let manifest = crate::test_helpers::TestProcessPluginFile::default();
+    environment.add_remote_file_bytes(url, manifest.text().as_bytes().to_vec());
+    environment.add_remote_file_bytes(
+      "https://github.com/dprint/test-process-plugin/releases/0.1.0/test-process-plugin.zip",
+      crate::test_helpers::PROCESS_PLUGIN_ZIP_BYTES.to_vec(),
+    );
+    let mut source = PluginSourceReference::new_remote_from_str(url);
+    source.checksum = Some(manifest.checksum());
+    let resolver = PluginResolver::new(environment.clone(), PluginCache::new(environment.clone()));
+    let plugin = resolver.resolve_plugin(source.clone()).await?;
+    plugin.initialize().await?.license_text().await?;
+    plugin.shutdown().await;
+    let mut bad = source.clone();
+    bad.checksum = Some("0".repeat(64));
+    assert!(resolver.for_workspace().resolve_plugin(bad).await.is_err());
+    environment.remove_remote_file(url);
+    let cached = resolver.plugin_cache.get_plugin_cache_item(&source).await?;
+    assert!(!cached.was_set_up && environment.path_exists(&cached.file_path));
+    plugin.initialize().await?.license_text().await?;
+    plugin.shutdown().await;
     environment.clear_logs();
     Ok(())
   }
