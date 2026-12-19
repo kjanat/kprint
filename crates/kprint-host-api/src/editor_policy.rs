@@ -16,6 +16,7 @@ pub enum EditorOperation<'a> {
 }
 
 pub struct ProcessPluginConfiguration {
+  pub is_global: bool,
   pub source: String,
   pub fingerprint: String,
 }
@@ -25,6 +26,10 @@ pub trait EditorAuthorizer: Send + Sync {
   /// Whether to keep resolving other plugins when process execution is denied.
   fn skip_denied_process_plugins(&self) -> bool {
     false
+  }
+
+  fn skip_builtin_exec(&self, _is_global: bool) -> bool {
+    self.skip_denied_process_plugins()
   }
 
   async fn authorize(&self, operation: EditorOperation<'_>) -> Result<()>;
@@ -64,6 +69,10 @@ impl EditorPolicy {
 
   pub fn skip_denied_process_plugins(&self) -> bool {
     self.authorizer.skip_denied_process_plugins()
+  }
+
+  pub fn skip_builtin_exec(&self) -> bool {
+    self.authorizer.skip_builtin_exec(self.config.as_ref().is_some_and(|config| config.is_global))
   }
 
   pub async fn scope<T>(self, future: impl Future<Output = T>) -> T {
