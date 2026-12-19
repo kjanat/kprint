@@ -8,65 +8,112 @@ use kprint_host_api::editor_policy::EditorAuthorizer;
 use kprint_host_api::editor_policy::EditorOperation;
 use kprint_host_api::editor_policy::EditorPolicy;
 use kprint_platform::environment::HostEnvironment;
-use serde_json::Value;
+use serde::Deserialize;
 use url::Url;
 
 const DEFAULT_TRUSTED_DOMAINS: [&str; 4] = ["registry.npmjs.org", "plugins.dprint.dev", "github.com", "githubusercontent.com"];
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum EditorAccess {
+  Legacy,
+  Assistance,
+  Standalone,
+  Formatting,
+}
+
+#[derive(Deserialize)]
+struct SettingsFile {
+  #[serde(default)]
+  editor: EditorSettings,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub(crate) struct EditorSettings {
+  // Omitted keys preserve the defaults of the requesting editor protocol.
+  trusted_domains: Option<Vec<String>>,
+  allow_process_plugins: Option<bool>,
+  pub require_workspace: bool,
+}
+
+impl EditorSettings {
+  pub(crate) fn load(environment: &impl HostEnvironment) -> Arc<Self> {
+    let Some(dir) = resolve_global_config_dir_path(environment) else {
+      return Arc::default();
+    };
+    let path = dir.join("settings.json");
+    let result = environment.maybe_read_file(&path).map_err(anyhow::Error::from).and_then(|text| {
+      let Some(text) = text else { return Ok(Self::default()) };
+      let mut settings = jsonc_parser::parse_to_serde_value::<SettingsFile>(&text, &Default::default())?.editor;
+      if let Some(domains) = &mut settings.trusted_domains {
+        *domains = domains
+          .iter()
+          .filter_map(|domain| normalize_domain(domain))
+          .chain(DEFAULT_TRUSTED_DOMAINS.map(String::from))
+          .collect();
+      }
+      Ok(settings)
+    });
+    Arc::new(result.unwrap_or_else(|err| {
+      log_warn!(
+        environment,
+        "Could not read {}. Disabling editor processes and downloads. {:#}",
+        path.display(),
+        err
+      );
+      Self {
+        trusted_domains: Some(Vec::new()),
+        allow_process_plugins: Some(false),
+        require_workspace: true,
+      }
+    }))
+  }
+
+  pub(crate) fn policy(self: &Arc<Self>, access: EditorAccess) -> EditorPolicy {
+    EditorPolicy::new(Arc::new(EditorTrust {
+      settings: self.clone(),
+      access,
+    }))
+  }
+}
+
 struct EditorTrust {
-  trusted_domains: Vec<String>,
-  allow_process_plugins: bool,
+  settings: Arc<EditorSettings>,
+  access: EditorAccess,
 }
 
 impl EditorTrust {
-  fn new(environment: &impl HostEnvironment) -> Self {
-    let mut trusted_domains = DEFAULT_TRUSTED_DOMAINS.iter().map(ToString::to_string).collect::<Vec<_>>();
-    let mut allow_process_plugins = false;
-    if let Some(dir) = resolve_global_config_dir_path(environment) {
-      let settings = dir.join("settings.json");
-      let read_result = environment.maybe_read_file(&settings).map_err(anyhow::Error::from).and_then(|text| {
-        text
-          .map(|text| jsonc_parser::parse_to_serde_value::<Value>(&text, &Default::default()))
-          .transpose()
-          .map_err(anyhow::Error::from)
-      });
-      match read_result {
-        Ok(Some(value)) => {
-          allow_process_plugins = value.pointer("/editor/allowProcessPlugins").and_then(Value::as_bool) == Some(true);
-          if let Some(domains) = value.pointer("/editor/trustedDomains").and_then(Value::as_array) {
-            trusted_domains.extend(domains.iter().filter_map(Value::as_str).filter_map(normalize_domain));
-          }
-        }
-        Ok(None) => {}
-        Err(err) => {
-          trusted_domains.clear();
-          log_warn!(
-            environment,
-            "Could not read {}. Editor operations require approval. {:#}",
-            settings.display(),
-            err
-          );
-        }
-      }
+  fn allows_processes(&self) -> bool {
+    match self.access {
+      EditorAccess::Legacy => self.settings.allow_process_plugins.unwrap_or(false),
+      EditorAccess::Formatting => self.settings.allow_process_plugins.unwrap_or(true),
+      EditorAccess::Standalone | EditorAccess::Assistance => false,
     }
-    Self {
-      trusted_domains,
-      allow_process_plugins,
-    }
+  }
+
+  fn allow_global_exec(&self, is_global: bool) -> bool {
+    self.access == EditorAccess::Standalone && is_global && self.settings.allow_process_plugins.unwrap_or(true)
   }
 
   fn approval(&self, operation: EditorOperation<'_>) -> Option<Approval> {
     match operation {
       EditorOperation::Download(url) => {
+        if self.settings.trusted_domains.is_none() && self.access != EditorAccess::Legacy {
+          return None;
+        }
         if url.scheme() == "https"
           && url.host_str().is_some_and(|host| {
             let host = host.trim_end_matches('.');
-            self.trusted_domains.iter().any(|domain| {
+            let matches = |domain: &str| {
               host == domain
                 || host
                   .strip_suffix(domain)
                   .is_some_and(|prefix| prefix.ends_with('.') && domain.parse::<std::net::IpAddr>().is_err())
-            })
+            };
+            match &self.settings.trusted_domains {
+              Some(domains) => domains.iter().any(|domain| matches(domain)),
+              None => DEFAULT_TRUSTED_DOMAINS.into_iter().any(matches),
+            }
           })
         {
           return None;
@@ -77,11 +124,11 @@ impl EditorTrust {
         visible_url.set_query(None);
         visible_url.set_fragment(None);
         Some(Approval {
-          message: format!("kprint needs permission to download {}.", prompt_text(visible_url.as_str())),
+          message: format!("Download of {} is blocked by editor.trustedDomains.", prompt_text(visible_url.as_str())),
         })
       }
-      EditorOperation::ProcessPlugin { config, plugin, .. } => {
-        if self.allow_process_plugins {
+      EditorOperation::ProcessPlugin { config, plugin, artifact } => {
+        if self.allows_processes() || (plugin == "exec" && artifact == "builtin" && self.allow_global_exec(config.is_global)) {
           return None;
         }
         Some(Approval {
@@ -125,15 +172,17 @@ struct Approval {
 
 #[async_trait(?Send)]
 impl EditorAuthorizer for EditorTrust {
+  fn skip_denied_process_plugins(&self) -> bool {
+    self.access != EditorAccess::Legacy && !self.allows_processes()
+  }
+
+  fn skip_builtin_exec(&self, is_global: bool) -> bool {
+    self.skip_denied_process_plugins() && !self.allow_global_exec(is_global)
+  }
+
   async fn authorize(&self, operation: EditorOperation<'_>) -> Result<()> {
     match self.approval(operation) {
-      Some(approval) => Err(
-        EditorApprovalRequired(format!(
-          "{} Set editor.trustedDomains or editor.allowProcessPlugins in the user's settings.json for editors without approval prompts.",
-          approval.message
-        ))
-        .into(),
-      ),
+      Some(approval) => Err(EditorApprovalRequired(format!("{} Check the editor settings in the user's settings.json.", approval.message)).into()),
       None => Ok(()),
     }
   }
@@ -142,31 +191,99 @@ impl EditorAuthorizer for EditorTrust {
 /// Policy for the schema 5 editor service and editor-info, which cannot request
 /// approval over their existing transport.
 pub fn legacy_editor_policy(environment: &impl HostEnvironment) -> EditorPolicy {
-  EditorPolicy::new(Arc::new(EditorTrust::new(environment)))
+  EditorSettings::load(environment).policy(EditorAccess::Legacy)
 }
 
-// Keep plugin resolution tied to the request so cancellation drops pending downloads.
-pub(crate) fn lsp_editor_policy(allow_processes: bool) -> EditorPolicy {
-  EditorPolicy::new(Arc::new(LspAuthorizer { allow_processes }))
-}
+#[cfg(test)]
+mod tests {
+  use super::*;
+  use crate::environment::TestEnvironment;
+  use kprint_platform::environment::FileSystemEnvironment;
 
-struct LspAuthorizer {
-  allow_processes: bool,
-}
-
-#[async_trait(?Send)]
-impl EditorAuthorizer for LspAuthorizer {
-  fn skip_denied_process_plugins(&self) -> bool {
-    !self.allow_processes
+  #[tokio::test]
+  async fn explicit_settings_apply_to_both_protocols_and_check_redirects() {
+    use kprint_platform::environment::UrlDownloader;
+    let environment = TestEnvironment::new();
+    environment.set_env_var("DPRINT_CONFIG_DIR", Some("/user"));
+    environment.mk_dir_all("/user").unwrap();
+    environment
+      .write_file(
+        "/user/settings.json",
+        r#"{
+      // This list also applies to redirect targets.
+      "editor": {"trustedDomains":["example.com"], "allowProcessPlugins":false}
+    }"#,
+      )
+      .unwrap();
+    let source = "https://cdn.example.com/plugin.wasm";
+    let target = "https://elsewhere.test/plugin.wasm";
+    environment.add_remote_file_redirect(source, target);
+    environment.add_remote_file(target, b"plugin");
+    let settings = EditorSettings::load(&environment);
+    for access in [EditorAccess::Formatting, EditorAccess::Assistance, EditorAccess::Legacy] {
+      let policy = settings.policy(access);
+      let url = Url::parse(source).unwrap();
+      let result = policy.clone().scope(environment.download_file(&url)).await;
+      assert!(result.err().unwrap().is::<EditorApprovalRequired>());
+      policy
+        .scope(kprint_host_api::editor_policy::authorize_download(
+          &Url::parse("https://plugins.dprint.dev/example").unwrap(),
+        ))
+        .await
+        .unwrap();
+    }
+    assert_eq!(environment.remote_file_download_count(target), 0);
+    assert!(settings.policy(EditorAccess::Formatting).skip_denied_process_plugins());
+    assert!(settings.policy(EditorAccess::Standalone).skip_builtin_exec());
   }
 
-  async fn authorize(&self, operation: EditorOperation<'_>) -> Result<()> {
-    match operation {
-      EditorOperation::Download(_) => Ok(()),
-      EditorOperation::ProcessPlugin { .. } if self.allow_processes => Ok(()),
-      EditorOperation::ProcessPlugin { .. } => {
-        Err(EditorApprovalRequired("Configuration assistance cannot run process plugins or exec commands.".to_string()).into())
-      }
+  #[tokio::test]
+  async fn explicit_process_denial_also_blocks_global_exec() {
+    use kprint_host_api::editor_policy::ProcessPluginConfiguration;
+    use kprint_host_api::editor_policy::authorize_process_plugin;
+    let settings = Arc::new(EditorSettings {
+      allow_process_plugins: Some(false),
+      ..Default::default()
+    });
+    for access in [
+      EditorAccess::Formatting,
+      EditorAccess::Standalone,
+      EditorAccess::Assistance,
+      EditorAccess::Legacy,
+    ] {
+      let config = ProcessPluginConfiguration {
+        is_global: true,
+        source: "global".into(),
+        fingerprint: String::new(),
+      };
+      settings
+        .policy(access)
+        .with_config(config, async {
+          assert!(authorize_process_plugin("exec", "builtin").await.is_err());
+        })
+        .await;
+    }
+  }
+
+  #[test]
+  fn workspace_setting_is_opt_in_and_invalid_values_warn() {
+    let environment = TestEnvironment::new();
+    environment.set_env_var("DPRINT_CONFIG_DIR", Some("/user"));
+    environment.mk_dir_all("/user").unwrap();
+    assert!(!EditorSettings::load(&environment).require_workspace);
+    for text in [
+      r#"{}"#,
+      r#"{"editor":{"allowProcessPlugins":false}}"#,
+      r#"{"editor":{"requireWorkspace":false}}"#,
+    ] {
+      environment.write_file("/user/settings.json", text).unwrap();
+      assert!(!EditorSettings::load(&environment).require_workspace);
+    }
+    assert!(environment.take_stderr_messages().is_empty());
+    for text in ["{", r#"{"editor":{"requireWorkspace":"false"}}"#] {
+      environment.write_file("/user/settings.json", text).unwrap();
+      assert!(EditorSettings::load(&environment).require_workspace);
+      assert!(environment.take_stderr_messages().iter().any(|message| message.contains("settings.json")));
     }
   }
 }

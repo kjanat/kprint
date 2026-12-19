@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::path::Path;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -58,6 +59,8 @@ use url::Url;
 use crate::configuration::config_needs_file_message;
 use crate::configuration::is_stream_path;
 use crate::configuration::resolve_uncanonicalized_local_path;
+use crate::editor_trust::EditorAccess;
+use crate::editor_trust::EditorSettings;
 use crate::environment::HostEnvironment as Environment;
 use crate::plugins::PluginResolver;
 use kprint_config::options::ConfigOptions;
@@ -94,6 +97,16 @@ impl WorkspaceFolder {
       path,
       removed: CancellationToken::new(),
     }
+  }
+
+  fn contains(&self, path: &Path, environment: &impl Environment) -> bool {
+    if !path.starts_with(&self.path) || path.components().any(|part| part == std::path::Component::ParentDir) {
+      return false;
+    }
+    let Ok(root) = environment.canonicalize(&self.path) else {
+      return false;
+    };
+    environment.canonicalize_maybe_not_exists(path).is_ok_and(|file| file.starts_with(&root))
   }
 }
 
@@ -285,8 +298,7 @@ fn start_message_handler<TEnvironment: Environment>(
   // so retiring one folder never shuts down another folder's plugins.
   let plugin_resolver = plugin_resolver.clone();
   let mut sessions = HashMap::new();
-  // Standalone documents use the same formatting policy but do not belong
-  // to a folder that can retire. Keep their live plugins out of schema requests.
+  // Keep standalone formatting separate from both workspace workers and assistance.
   let standalone = Rc::new(HostSession::new(
     environment.clone(),
     Rc::new(plugin_resolver.for_workspace()),
@@ -294,8 +306,10 @@ fn start_message_handler<TEnvironment: Environment>(
   ));
   let scope_container = Rc::new(HostSession::new(environment.clone(), plugin_resolver.clone(), config_override.clone()));
   let config_completions = Rc::new(ConfigCompletions::new(environment.clone(), scope_container.clone()));
-  let restricted = crate::editor_trust::lsp_editor_policy(false);
-  let formatting = crate::editor_trust::lsp_editor_policy(true);
+  let settings = EditorSettings::load(&environment);
+  let restricted = settings.policy(EditorAccess::Assistance);
+  let formatting = settings.policy(EditorAccess::Formatting);
+  let standalone_policy = settings.require_workspace.then(|| settings.policy(EditorAccess::Standalone));
   kprint_async_runtime::spawn(async move {
     let mut tasks = FuturesUnordered::new();
     let mut retirements = FuturesUnordered::new();
@@ -312,6 +326,7 @@ fn start_message_handler<TEnvironment: Environment>(
           let request = *request;
           let environment = environment.clone();
           let standalone = standalone.clone();
+          let standalone_policy = standalone_policy.clone();
           let workspace_session = folder.as_ref().filter(|folder| !folder.removed.is_cancelled()).map(|folder| {
             let session = sessions.entry(folder.path.clone()).or_insert_with(|| {
               Rc::new(RwLock::new(HostSession::new(
@@ -323,6 +338,15 @@ fn start_message_handler<TEnvironment: Environment>(
             Rc::downgrade(session)
           });
           spawn_request(formatting.clone(), limiter.clone(), (*request.token).clone(), sender, async move {
+            // Check the canonical document after acquiring the request permit.
+            // Never reuse a workspace scope for a symlink pointing outside it.
+            if let Some(policy) = standalone_policy {
+              let path = request.notebook_path.as_deref().unwrap_or(&request.file_path);
+              if !folder.as_ref().is_some_and(|folder| folder.contains(path, &environment)) {
+                log_debug!(environment, "Applying editor.requireWorkspace outside active folders for {}", path.display());
+                return policy.scope(handle_format_request(request, &standalone, &environment)).await;
+              }
+            }
             let Some(folder) = folder else {
               return handle_format_request(request, &standalone, &environment).await;
             };
@@ -1789,8 +1813,7 @@ done
     }));
   }
 
-  // Exercise the restricted host directly. Real formatting requests always
-  // have permission to use their configured formatters.
+  // Exercise the restricted host independently of workspace membership.
   fn restricted_session(environment: &TestEnvironment) -> HostSession<TestEnvironment> {
     HostSession::new(
       environment.clone(),
@@ -1815,7 +1838,8 @@ done
       maybe_line_index: None,
       token: Arc::new(CancellationToken::new()),
     };
-    crate::editor_trust::lsp_editor_policy(false)
+    EditorSettings::load(environment)
+      .policy(EditorAccess::Assistance)
       .scope(handle_format_request(request, session, environment))
       .await
   }
@@ -1875,6 +1899,94 @@ done
       backend.shutdown().await.unwrap();
       handler.await.unwrap();
     });
+  }
+
+  #[cfg(unix)]
+  #[test]
+  fn workspace_setting_preserves_global_exec_and_ignores_project_settings() {
+    let environment = TestEnvironmentBuilder::new()
+      .with_global_config(|config| {
+        config.add_config_section("exec", r#"{"commands":[{"command":"tr a-z A-Z","exts":["rs"]}]}"#);
+      })
+      .write_file(
+        "/global-config/settings.json",
+        r#"{"editor":{"requireWorkspace":true,"allowProcessPlugins":true}}"#,
+      )
+      .write_file("/project/settings.json", r#"{"editor":{"requireWorkspace":false}}"#)
+      .write_file("/project/kprint.json", r#"{"exec":{"commands":[{"command":"tr a-z A-Z","exts":["rs"]}]}}"#)
+      .build();
+    environment.run_in_runtime(async {
+      let (backend, handler, _) = setup_backend(environment.clone());
+      let standalone: Uri = "file:///file.rs".parse().unwrap();
+      did_open!(backend, standalone, "input");
+      let edit = Some(vec![TextEdit::new(Range::new(Position::new(0, 0), Position::new(0, 5)), "INPUT".into())]);
+      assert_format!(backend, standalone, edit);
+      let local: Uri = "file:///project/file.rs".parse().unwrap();
+      did_open!(backend, local, "input");
+      assert_format!(backend, local, None);
+      let folder = serde_json::json!({"uri":"file:///project","name":"project"});
+      backend
+        .did_change_workspace_folders(
+          serde_json::from_value(serde_json::json!({
+            "event":{"added":[folder],"removed":[]}
+          }))
+          .unwrap(),
+        )
+        .await;
+      assert_format!(backend, local, edit);
+      backend
+        .did_change_workspace_folders(
+          serde_json::from_value(serde_json::json!({
+            "event":{"added":[],"removed":[folder]}
+          }))
+          .unwrap(),
+        )
+        .await;
+      assert_format!(backend, local, None);
+      assert!(environment.take_stderr_messages().is_empty());
+      backend.shutdown().await.unwrap();
+      handler.await.unwrap();
+    });
+  }
+
+  #[test]
+  fn workspace_setting_checks_canonical_paths_and_keeps_wasm_available() {
+    let environment = TestEnvironmentBuilder::with_initialized_remote_wasm_and_process_plugin()
+      .write_file("/settings/settings.json", r#"{"editor":{"requireWorkspace":true}}"#)
+      .build();
+    environment.set_env_var("DPRINT_CONFIG_DIR", Some("/settings"));
+    environment.run_in_runtime(bounded(async {
+      let (backend, handler, _) = setup_backend(environment.clone());
+      backend
+        .initialize(serde_json::from_value(serde_json::json!({"capabilities": {}, "rootUri":"file:///project"})).unwrap())
+        .await
+        .unwrap();
+      let process: Uri = "file:///project/file.txt_ps".parse().unwrap();
+      did_open!(backend, process, "input");
+      assert_format!(
+        backend,
+        process,
+        Some(vec![TextEdit::new(
+          Range::new(Position::new(0, 5), Position::new(0, 5)),
+          "_formatted_process".into()
+        )])
+      );
+      let outside: Uri = "file:///project-other/file.txt_ps".parse().unwrap();
+      did_open!(backend, outside, "input");
+      assert_format!(backend, outside, None);
+      environment.add_uncanonicalizable_path("/project");
+      assert_format!(backend, process, None);
+      let text: Uri = "file:///project/file.txt".parse().unwrap();
+      did_open!(backend, text, "input");
+      assert_format!(
+        backend,
+        text,
+        Some(vec![TextEdit::new(Range::new(Position::new(0, 5), Position::new(0, 5)), "_formatted".into())])
+      );
+      environment.take_stderr_messages();
+      backend.shutdown().await.unwrap();
+      handler.await.unwrap();
+    }));
   }
 
   #[test]

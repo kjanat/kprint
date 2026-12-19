@@ -111,10 +111,10 @@ These are dprint's, and call `dprint`, which every method above installs besides
 
 One language server can format files across workspace folders. It finds the nearest configuration for each file. In clients with notebook support, it formats a cell using the formatter for the cell's language when the notebook is included and has a formatter. New unsaved documents use the first workspace folder or your home directory.
 
-The language server downloads files and follows redirects without prompting. **Only format files whose configuration you trust.** Formatting, including format-on-save, can run process plugins and `exec` commands without confirmation. This also applies to files outside the workspace and editors that supply no workspace root. Hover and completion never launch process plugins.
+The language server downloads files and follows redirects without prompting. **Only format files whose configuration you trust.** Formatting, including format-on-save, can run process plugins and `exec` commands without confirmation. By default this includes files outside the workspace and editors that supply no workspace root. Hover and completion never launch process plugins.
 
 Commands from untrusted remote configurations require local permission through `playWithFire`. Pinning a remote configuration by checksum in a trusted configuration also grants trust to those exact bytes. Its commands can run without `playWithFire`.
 
-The legacy schema 5 editor service and `editor-info` use `settings.json` next to your [global configuration](/global-config). For these tools, `editor.trustedDomains` adds HTTPS domains and their subdomains to the defaults of `registry.npmjs.org`, `plugins.dprint.dev`, `github.com`, and `githubusercontent.com`. Setting `editor.allowProcessPlugins` to `true` allows process plugins and `exec`. Restart the editor service after editing the settings.
+To restrict project commands to workspace files, set `editor.requireWorkspace` to `true` in your global `settings.json`. See [Editor settings](/global-config#editor-settings) for file locations, download restrictions and process permissions for LSP and legacy editors.
 
 Next step: [Setup](/setup)

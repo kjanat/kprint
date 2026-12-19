@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- Set `editor.requireWorkspace` to `true` in the user's `settings.json` to limit project commands and external process plugins to workspace files in the language server. The default is `false`. The language server now also honors explicit `editor.allowProcessPlugins` and `editor.trustedDomains` settings.
+
 ## [0.69.0] - 2026-12-19
 
 ### Changed
