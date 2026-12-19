@@ -156,6 +156,10 @@ struct LspAuthorizer {
 
 #[async_trait(?Send)]
 impl EditorAuthorizer for LspAuthorizer {
+  fn skip_denied_process_plugins(&self) -> bool {
+    !self.allow_processes
+  }
+
   async fn authorize(&self, operation: EditorOperation<'_>) -> Result<()> {
     match operation {
       EditorOperation::Download(_) => Ok(()),

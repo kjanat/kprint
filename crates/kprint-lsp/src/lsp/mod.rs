@@ -306,24 +306,21 @@ fn start_message_handler<TEnvironment: Environment>(
       let task = match message {
         ChannelMessage::Format(folder, request, sender) => {
           let request = *request;
-          let (policy, scope_container) = if folder.is_some() {
-            (formatting.clone(), workspace_session.clone())
-          } else {
-            (restricted.clone(), scope_container.clone())
-          };
           let environment = environment.clone();
-          spawn_request(policy, limiter.clone(), (*request.token).clone(), sender, async move {
-            let Some(folder) = folder else {
+          let scope_container = scope_container.clone();
+          let workspace_session = workspace_session.clone();
+          let formatting = formatting.clone();
+          spawn_request(restricted.clone(), limiter.clone(), (*request.token).clone(), sender, async move {
+            // Grant execution only after checking the canonical path, once the
+            // request has a permit. A symlink outside can still use Wasm.
+            let path = request.notebook_path.as_deref().unwrap_or(&request.file_path);
+            let Some(folder) = folder.filter(|folder| folder.contains(path, &environment)) else {
               return handle_format_request(request, scope_container, &environment).await;
             };
-            // Check the canonical path after waiting for the permit, before config discovery.
-            if !folder.contains(request.notebook_path.as_deref().unwrap_or(&request.file_path), &environment) {
-              return Ok(None);
-            }
             tokio::select! {
               biased;
               _ = folder.removed.cancelled() => Ok(None),
-              result = handle_format_request(request, scope_container, &environment) => result,
+              result = formatting.scope(handle_format_request(request, workspace_session, &environment)) => result,
             }
           })
         }
@@ -1700,24 +1697,51 @@ mod test {
   }
 
   #[test]
+  fn unverified_workspace_paths_can_still_use_wasm() {
+    let environment = TestEnvironmentBuilder::with_initialized_remote_wasm_and_process_plugin().build();
+    environment.add_uncanonicalizable_path("/project");
+    environment.run_in_runtime(bounded(async {
+      let (backend, handler, _) = setup_backend(environment.clone());
+      backend.state.lock().workspace_folders.push(WorkspaceFolder::new(PathBuf::from("/project")));
+      let text: Uri = "file:///project/file.txt".parse().unwrap();
+      did_open!(backend, text, "input");
+      assert_format!(
+        backend,
+        text,
+        Some(vec![TextEdit::new(Range::new(Position::new(0, 5), Position::new(0, 5)), "_formatted".into())])
+      );
+      let process: Uri = "file:///project/file.txt_ps".parse().unwrap();
+      did_open!(backend, process, "input");
+      assert_format!(backend, process, None);
+      environment.take_stderr_messages();
+      backend.shutdown().await.unwrap();
+      handler.await.unwrap();
+    }));
+  }
+
+  #[test]
   fn config_assistance_never_starts_a_process_plugin() {
     let environment = TestEnvironmentBuilder::with_remote_process_plugin()
+      .add_remote_wasm_plugin()
       .with_default_config(|config| {
-        config.add_remote_process_plugin();
+        config.add_remote_process_plugin().add_remote_wasm_plugin();
       })
       .build();
     environment.run_in_runtime(bounded(async {
       let (backend, handler, _) = setup_backend(environment.clone());
       backend.state.lock().workspace_folders.push(WorkspaceFolder::new(PathBuf::from("/")));
       let uri: Uri = "file:///dprint.json".parse().unwrap();
-      let config = environment.read_file("/dprint.json").unwrap();
-      did_open!(backend, uri, config);
+      // Resolve plugins from disk while the open document is being edited.
+      did_open!(backend, uri, "{}");
       let params = serde_json::json!({"textDocument": {"uri": uri}, "position": {"line": 0, "character": 1}});
       let completions = backend
         .completion(serde_json::from_value(params.clone()).unwrap(), CancellationToken::new())
         .await
         .unwrap();
-      assert!(completions.is_some());
+      let Some(CompletionResponse::Array(items)) = completions else {
+        panic!("missing schema completions");
+      };
+      assert!(items.iter().any(|item| item.label == "test-plugin"), "{items:?}");
       backend.hover(serde_json::from_value(params).unwrap(), CancellationToken::new()).await.unwrap();
       assert!(environment.remote_file_download_count("https://plugins.dprint.dev/test-process.json") > 0);
       assert!(!environment.take_stderr_messages().iter().any(|message| message.contains("Extracting zip")));

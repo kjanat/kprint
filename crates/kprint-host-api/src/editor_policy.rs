@@ -22,6 +22,11 @@ pub struct ProcessPluginConfiguration {
 
 #[async_trait(?Send)]
 pub trait EditorAuthorizer: Send + Sync {
+  /// Whether to keep resolving other plugins when process execution is denied.
+  fn skip_denied_process_plugins(&self) -> bool {
+    false
+  }
+
   async fn authorize(&self, operation: EditorOperation<'_>) -> Result<()>;
 }
 
@@ -55,6 +60,10 @@ impl EditorPolicy {
 
   pub fn current() -> Option<Self> {
     EDITOR_POLICY.try_with(Clone::clone).ok()
+  }
+
+  pub fn skip_denied_process_plugins(&self) -> bool {
+    self.authorizer.skip_denied_process_plugins()
   }
 
   pub async fn scope<T>(self, future: impl Future<Output = T>) -> T {

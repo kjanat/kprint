@@ -283,9 +283,17 @@ impl<TEnvironment: Environment> PluginResolver<TEnvironment> {
   pub async fn resolve_plugins(self: &Rc<Self>, plugin_references: Vec<PluginSourceReference>) -> Result<Vec<Rc<PluginWrapper>>> {
     // Keep approval waits under the caller's editor policy and drop them
     // with the request. Spawning here would detach them on cancellation.
-    if EditorPolicy::current().is_some() {
+    if let Some(policy) = EditorPolicy::current() {
       let plugins = plugin_references.into_iter().map(|reference| self.resolve_plugin(reference));
-      return future::join_all(plugins).await.into_iter().collect();
+      return future::join_all(plugins)
+        .await
+        .into_iter()
+        .filter(|result| {
+          // A restricted LSP request can still use schemas and formatters from
+          // other plugins. Preserve setup errors and legacy editor denials.
+          !matches!(result, Err(err) if err.is::<EditorApprovalRequired>() && policy.skip_denied_process_plugins())
+        })
+        .collect();
     }
     let handles = plugin_references.into_iter().map(|reference| {
       let resolver = self.clone();
