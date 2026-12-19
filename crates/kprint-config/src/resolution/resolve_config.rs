@@ -3806,17 +3806,7 @@ lineWidth = 80
       .unwrap();
       assert_eq!(result.plugins, vec![EXEC_PLUGIN.to_string()]);
       assert_eq!(result.exec, Exec::default());
-      assert_eq!(
-        result.messages,
-        vec![
-          concat!(
-            "Note: The exec commands in remote configuration (https://dprint.dev/exec.json) are ignored for security reasons. ",
-            "To run them, specify \"playWithFire\" in the exec configuration of a local configuration file ",
-            "(`true` or the programs they may run)."
-          )
-          .to_string()
-        ]
-      );
+      assert!(result.messages.is_empty());
     }
 
     #[test]
@@ -3824,12 +3814,26 @@ lineWidth = 80
       let result = resolve(&format!(r#"{{ "extends": "{}" }}"#, REMOTE_URL), &remote_config("")).unwrap();
       assert_eq!(result.plugins, Vec::<String>::new());
       assert_eq!(result.exec, Exec::default());
-      assert_eq!(result.messages.len(), 2);
-      assert!(
-        result.messages[1].starts_with("Note: The exec plugin in remote configuration is ignored"),
-        "{:?}",
-        result.messages
-      );
+      assert!(result.messages.is_empty());
+    }
+
+    #[test]
+    fn reports_disabled_remote_exec_only_at_debug_level() {
+      use crate::utils::LogLevel;
+
+      let local = format!(r#"{{ "extends": "{}" }}"#, REMOTE_URL);
+      for level in [LogLevel::Silent, LogLevel::Error, LogLevel::Warn, LogLevel::Info, LogLevel::Debug] {
+        let result = resolve_with_base_in(&local, &remote_config(""), LOCAL_BASE, |environment| environment.set_log_level(level)).unwrap();
+        assert!(result.plugins.is_empty());
+        assert_eq!(result.exec, Exec::default());
+        if level.is_debug() {
+          let messages = result.messages.join("\n");
+          assert!(messages.contains("[DEBUG] Note: The exec commands in remote configuration"));
+          assert!(messages.contains("[DEBUG] Note: The exec plugin in remote configuration"));
+        } else {
+          assert!(result.messages.is_empty());
+        }
+      }
     }
 
     #[test]
@@ -3974,12 +3978,6 @@ lineWidth = 80
         result.messages,
         vec![
           "Note: \"playWithFire\" is ignored in remote configuration (https://dprint.dev/exec.json). Specify it in a local configuration file.".to_string(),
-          concat!(
-            "Note: The exec commands in remote configuration (https://dprint.dev/exec.json) are ignored for security reasons. ",
-            "To run them, specify \"playWithFire\" in the exec configuration of a local configuration file ",
-            "(`true` or the programs they may run)."
-          )
-          .to_string(),
           concat!(
             "Note: The exec \"cwd\" in remote configuration (https://dprint.dev/exec.json) is ignored for security reasons, as it decides what commands run. ",
             "To use it, specify \"playWithFire\": true in the exec configuration of a local configuration file."
@@ -4474,10 +4472,7 @@ lineWidth = 80
           ..exec_with(&[], &["lineWidth", "cacheKey"], &[])
         }
       );
-      assert_eq!(
-        result.messages[1..],
-        [ignored_property("shell"), time_limit("timeout"), ignored_property("env")]
-      );
+      assert_eq!(result.messages, [ignored_property("shell"), time_limit("timeout"), ignored_property("env")]);
 
       // all of them when any program may run
       let result = resolve_allowing("true");
@@ -4603,14 +4598,6 @@ lineWidth = 80
         messages,
         vec![
           get_warn_non_wasm_plugins_message(),
-          format!(
-            concat!(
-              "Note: The exec commands in remote configuration ({}) are ignored for security reasons. ",
-              "To run them, specify \"playWithFire\" in the exec configuration of a local configuration file ",
-              "(`true` or the programs they may run)."
-            ),
-            laundered_path
-          ),
           format!(
             concat!(
               "Note: The exec \"cwd\" in remote configuration ({}) is ignored for security reasons, as it decides what commands run. ",

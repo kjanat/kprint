@@ -111,7 +111,17 @@ fn filtered_remote_commands_leave_other_formatters_usable() {
     run_test_cli(vec!["output-resolved-config"], &environment).unwrap();
     let resolved: serde_json::Value = serde_json::from_str(&environment.take_stdout_messages()[0]).unwrap();
     assert_eq!(resolved["exec"]["commands"], serde_json::json!([]));
-    assert!(environment.take_stderr_messages().iter().any(|message| message.contains("exec command")));
+    let messages = environment.take_stderr_messages();
+    if policy.is_empty() {
+      assert!(messages.is_empty(), "{messages:?}");
+    } else {
+      assert!(
+        messages
+          .iter()
+          .any(|message| message.contains(r#"programs not listed in "playWithFire": rustfmt"#)),
+        "{messages:?}"
+      );
+    }
 
     run_test_cli(vec!["fmt", "/file.txt"], &environment).unwrap();
     assert_eq!(environment.read_file("/file.txt").unwrap(), "text_formatted");

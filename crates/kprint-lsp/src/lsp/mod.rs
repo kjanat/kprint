@@ -1,3 +1,4 @@
+use std::path::Path;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -80,6 +81,31 @@ mod notebook;
 mod text;
 mod untitled;
 
+#[derive(Clone)]
+struct WorkspaceFolder {
+  path: PathBuf,
+  removed: CancellationToken,
+}
+
+impl WorkspaceFolder {
+  fn new(path: PathBuf) -> Self {
+    Self {
+      path,
+      removed: CancellationToken::new(),
+    }
+  }
+
+  fn contains(&self, path: &Path, environment: &impl Environment) -> bool {
+    if !path.starts_with(&self.path) || path.components().any(|part| part == std::path::Component::ParentDir) {
+      return false;
+    }
+    let Ok(root) = environment.canonicalize(&self.path) else {
+      return false;
+    };
+    environment.canonicalize_maybe_not_exists(path).is_ok_and(|file| file.starts_with(&root))
+  }
+}
+
 struct EditorFormatRequest {
   pub file_path: PathBuf,
   pub notebook_path: Option<PathBuf>,
@@ -99,7 +125,11 @@ struct ConfigEditorRequest {
 }
 
 enum ChannelMessage {
-  Format(EditorFormatRequest, oneshot::Sender<Result<Option<Vec<TextEdit>>>>),
+  Format(
+    Option<WorkspaceFolder>,
+    Box<EditorFormatRequest>,
+    oneshot::Sender<Result<Option<Vec<TextEdit>>>>,
+  ),
   Completion(ConfigEditorRequest, oneshot::Sender<Option<Vec<CompletionItem>>>),
   Hover(ConfigEditorRequest, oneshot::Sender<Option<Hover>>),
   Shutdown(oneshot::Sender<()>),
@@ -207,13 +237,11 @@ pub async fn run_language_server<TEnvironment: Environment>(
   let (tx, rx) = mpsc::unbounded_channel();
 
   let config_path = resolve_config_override(args, environment)?;
-  let mut policy = None;
   let (service, socket, pending) = LspService::new(|client| {
     let client = ClientWrapper::new(Arc::new(client));
-    policy = Some(crate::editor_trust::lsp_editor_policy(environment, client.clone()));
     Backend::new(client, environment.clone(), tx)
   });
-  let recv_task = start_message_handler(environment, plugin_resolver, config_path, policy.unwrap(), rx);
+  let recv_task = start_message_handler(environment, plugin_resolver, config_path, rx);
   let lsp_task = kprint_async_runtime::spawn(Server::new(stdin, stdout, socket, pending).serve(service));
 
   try_join!(recv_task, lsp_task)?;
@@ -223,7 +251,7 @@ pub async fn run_language_server<TEnvironment: Environment>(
 
 // Dropping the response receiver also cancels a request (tower-lsp can
 // discard a future without signalling its token). Cover the queue as well
-// as resolution, which may be waiting indefinitely for an editor prompt.
+// as resolution, which may be waiting on a download.
 fn spawn_request<T: 'static>(
   policy: EditorPolicy,
   limiter: Rc<Semaphore>,
@@ -252,7 +280,6 @@ fn start_message_handler<TEnvironment: Environment>(
   environment: &TEnvironment,
   plugin_resolver: &Rc<PluginResolver<TEnvironment>>,
   config_override: Option<PathBuf>,
-  policy: EditorPolicy,
   mut rx: mpsc::UnboundedReceiver<ChannelMessage>,
 ) -> JoinHandle<()> {
   // tower_lsp requires Backend to implement Send and Sync, but
@@ -260,8 +287,13 @@ fn start_message_handler<TEnvironment: Environment>(
   // communicate over a channel.
   let limiter = Rc::new(Semaphore::new(environment.max_threads().saturating_sub(1).max(1)));
   let environment = environment.clone();
+  // Resolved scopes retain their editor policy. Never reuse an executable
+  // scope for schema assistance or files outside the workspace.
+  let workspace_session = Rc::new(HostSession::new(environment.clone(), plugin_resolver.clone(), config_override.clone()));
   let scope_container = Rc::new(HostSession::new(environment.clone(), plugin_resolver.clone(), config_override));
   let config_completions = Rc::new(ConfigCompletions::new(environment.clone(), scope_container.clone()));
+  let restricted = crate::editor_trust::lsp_editor_policy(false);
+  let formatting = crate::editor_trust::lsp_editor_policy(true);
   kprint_async_runtime::spawn(async move {
     let mut tasks = FuturesUnordered::new();
     let shutdown = loop {
@@ -272,22 +304,35 @@ fn start_message_handler<TEnvironment: Environment>(
       };
       let Some(message) = message else { break None };
       let task = match message {
-        ChannelMessage::Format(request, sender) => {
-          let scope_container = scope_container.clone();
+        ChannelMessage::Format(folder, request, sender) => {
+          let request = *request;
           let environment = environment.clone();
-          spawn_request(policy.clone(), limiter.clone(), (*request.token).clone(), sender, async move {
-            handle_format_request(request, scope_container, &environment).await
+          let scope_container = scope_container.clone();
+          let workspace_session = workspace_session.clone();
+          let formatting = formatting.clone();
+          spawn_request(restricted.clone(), limiter.clone(), (*request.token).clone(), sender, async move {
+            // Grant execution only after checking the canonical path, once the
+            // request has a permit. A symlink outside can still use Wasm.
+            let path = request.notebook_path.as_deref().unwrap_or(&request.file_path);
+            let Some(folder) = folder.filter(|folder| folder.contains(path, &environment)) else {
+              return handle_format_request(request, scope_container, &environment).await;
+            };
+            tokio::select! {
+              biased;
+              _ = folder.removed.cancelled() => Ok(None),
+              result = formatting.scope(handle_format_request(request, workspace_session, &environment)) => result,
+            }
           })
         }
         ChannelMessage::Completion(request, sender) => {
           let config_completions = config_completions.clone();
-          spawn_request(policy.clone(), limiter.clone(), request.token, sender, async move {
+          spawn_request(restricted.clone(), limiter.clone(), request.token, sender, async move {
             config_completions.completions(&request.file_path, &request.file_text, request.position).await
           })
         }
         ChannelMessage::Hover(request, sender) => {
           let config_completions = config_completions.clone();
-          spawn_request(policy.clone(), limiter.clone(), request.token, sender, async move {
+          spawn_request(restricted.clone(), limiter.clone(), request.token, sender, async move {
             config_completions.hover(&request.file_path, &request.file_text, request.position).await
           })
         }
@@ -300,13 +345,14 @@ fn start_message_handler<TEnvironment: Environment>(
       };
       tasks.push(task);
     };
-    // Finish dropping all scopes, approval waiters and plugin requests
+    // Finish dropping all scopes and plugin requests
     // before tearing down the host, including on transport disconnect.
     drop(rx);
     for task in &tasks {
       task.abort();
     }
     while tasks.next().await.is_some() {}
+    drop(workspace_session);
     scope_container.shutdown().await;
     if let Some(sender) = shutdown {
       let _ = sender.send(());
@@ -316,7 +362,7 @@ fn start_message_handler<TEnvironment: Environment>(
 
 struct State<TEnvironment: Environment> {
   documents: Documents<TEnvironment>,
-  workspace_folders: Vec<PathBuf>,
+  workspace_folders: Vec<WorkspaceFolder>,
   registrations: Vec<Registration>,
 }
 
@@ -345,7 +391,11 @@ impl<TEnvironment: Environment> Backend<TEnvironment> {
     let state = self.state.lock();
     if untitled::is_untitled_uri(uri) {
       let home = self.environment.get_home_dir();
-      let folder = state.workspace_folders.first().map(PathBuf::as_path).or(home.as_ref().map(AsRef::as_ref))?;
+      let folder = state
+        .workspace_folders
+        .first()
+        .map(|folder| folder.path.as_path())
+        .or(home.as_ref().map(AsRef::as_ref))?;
       let language_id = state.documents.language_id(uri)?;
       let path = folder.join("Untitled");
       return Some((path, None, Some(language_id.to_owned())));
@@ -380,7 +430,25 @@ impl<TEnvironment: Environment> Backend<TEnvironment> {
 
   async fn send_format_request_inner(&self, request: EditorFormatRequest) -> Result<Option<Vec<TextEdit>>> {
     let (sender, receiver) = oneshot::channel();
-    self.sender.send(ChannelMessage::Format(request, sender))?;
+    let path = request.notebook_path.as_deref().unwrap_or(&request.file_path);
+    let folder = self
+      .state
+      .lock()
+      .workspace_folders
+      .iter()
+      .filter(|folder| path.starts_with(&folder.path))
+      .max_by_key(|folder| folder.path.components().count())
+      .cloned();
+    // Dropping the receiver also releases a request waiting on the limiter.
+    let removed = folder.as_ref().map(|folder| folder.removed.clone());
+    self.sender.send(ChannelMessage::Format(folder, Box::new(request), sender))?;
+    if let Some(removed) = removed {
+      return tokio::select! {
+        biased;
+        _ = removed.cancelled() => Ok(None),
+        result = receiver => result.unwrap_or(Ok(None)),
+      };
+    }
     receiver.await.unwrap_or(Ok(None))
   }
 
@@ -408,9 +476,19 @@ impl<TEnvironment: Environment> LanguageServer for Backend<TEnvironment> {
       state.registrations = notebook::get_notebook_cell_format_registrations(&params.capabilities);
       state.registrations.extend(untitled::get_untitled_registrations(&params.capabilities));
       state.workspace_folders = match &params.workspace_folders {
-        Some(folders) => folders.iter().filter_map(|folder| uri_to_file_path(&folder.uri)).collect(),
+        Some(folders) => folders
+          .iter()
+          .filter_map(|folder| uri_to_file_path(&folder.uri))
+          .map(WorkspaceFolder::new)
+          .collect(),
         #[allow(deprecated)]
-        None => params.root_uri.as_ref().and_then(uri_to_file_path).into_iter().collect(),
+        None => params
+          .root_uri
+          .as_ref()
+          .and_then(uri_to_file_path)
+          .map(WorkspaceFolder::new)
+          .into_iter()
+          .collect(),
       };
     }
     Ok(InitializeResult {
@@ -473,10 +551,17 @@ impl<TEnvironment: Environment> LanguageServer for Backend<TEnvironment> {
       .filter_map(|folder| uri_to_file_path(&folder.uri))
       .collect::<Vec<_>>();
     let mut state = self.state.lock();
-    state.workspace_folders.retain(|folder| !removed.contains(folder));
+    state.workspace_folders.retain(|folder| {
+      if removed.contains(&folder.path) {
+        folder.removed.cancel();
+        false
+      } else {
+        true
+      }
+    });
     for path in params.event.added.iter().filter_map(|folder| uri_to_file_path(&folder.uri)) {
-      if !state.workspace_folders.contains(&path) {
-        state.workspace_folders.push(path);
+      if !state.workspace_folders.iter().any(|folder| folder.path == path) {
+        state.workspace_folders.push(WorkspaceFolder::new(path));
       }
     }
   }
@@ -673,8 +758,6 @@ fn uri_to_file_path(uri: &Uri) -> Option<PathBuf> {
 #[cfg(test)]
 mod test {
   use kprint_platform::environment::*;
-  use std::sync::atomic::AtomicBool;
-  use std::sync::atomic::Ordering;
   use std::time::Duration;
 
   use kprint_async_runtime::future;
@@ -799,6 +882,7 @@ mod test {
         async move {
           backend
             .initialize(InitializeParams {
+              workspace_folders: Some(vec![serde_json::from_value(serde_json::json!({"uri":"file:///", "name":"root"})).unwrap()]),
               process_id: Some(std::process::id()),
               ..Default::default()
             })
@@ -1427,13 +1511,18 @@ mod test {
     let (tx, rx) = mpsc::unbounded_channel();
     let test_client = Arc::new(TestClient::default());
     let client = ClientWrapper::new(test_client.clone());
-    let policy = crate::editor_trust::lsp_editor_policy(&environment, client.clone());
-    let recv_task = start_message_handler(&environment, &plugin_resolver, config_override, policy, rx);
+    let recv_task = start_message_handler(&environment, &plugin_resolver, config_override, rx);
     (Backend::new(client, environment, tx), recv_task, test_client)
   }
 
   async fn bounded<T>(work: impl Future<Output = T>) -> T {
     tokio::time::timeout(Duration::from_secs(10), work).await.expect("editor request stalled")
+  }
+
+  async fn wait_for_download(environment: &TestEnvironment, source: &str, count: usize) {
+    while environment.remote_file_download_count(source) < count {
+      tokio::task::yield_now().await;
+    }
   }
 
   #[test]
@@ -1448,8 +1537,8 @@ mod test {
       .build();
     environment.set_max_threads(1);
     environment.run_in_runtime(bounded(async {
-      let (backend, handler, client) = setup_backend(environment.clone());
-      let mut prompts = client.hold_prompts();
+      let (backend, handler, _client) = setup_backend(environment.clone());
+      environment.delay_remote_file(source, None);
       let blocked: Uri = "file:///blocked/file.txt".parse().unwrap();
       did_open!(backend, blocked, "input");
       let params = DocumentFormattingParams {
@@ -1460,11 +1549,9 @@ mod test {
       let token = CancellationToken::new();
       let mut request = backend.formatting(params, token.clone());
       assert!(futures::poll!(&mut request).is_pending());
-      let mut prompt = prompts.recv().await.unwrap();
+      wait_for_download(&environment, source, 1).await;
       token.cancel();
       assert!(request.await.unwrap().is_none());
-      prompt.closed().await;
-      assert_eq!(environment.remote_file_download_count(source), 0);
 
       let other: Uri = "file:///other/file.txt".parse().unwrap();
       did_open!(backend, other, "input");
@@ -1482,13 +1569,14 @@ mod test {
   }
 
   #[test]
-  fn config_requests_release_unanswered_prompts_on_cancel_drop_and_shutdown() {
+  fn config_requests_release_downloads_on_cancel_drop_and_shutdown() {
+    let source = "https://example.com/base.json";
     let config = r#"{"extends":"https://example.com/base.json"}"#;
     let environment = TestEnvironmentBuilder::new().write_file("/workspace/kprint.json", config).build();
     environment.set_max_threads(1);
     environment.run_in_runtime(bounded(async {
-      let (backend, handler, client) = setup_backend(environment.clone());
-      let mut prompts = client.hold_prompts();
+      let (backend, handler, _client) = setup_backend(environment.clone());
+      environment.delay_remote_file(source, None);
       let uri: Uri = "file:///workspace/kprint.json".parse().unwrap();
       did_open!(backend, uri, config);
       let params = serde_json::json!({"textDocument": {"uri": uri}, "position": {"line": 0, "character": 1}});
@@ -1496,53 +1584,27 @@ mod test {
       let token = CancellationToken::new();
       let mut completion = backend.completion(serde_json::from_value(params.clone()).unwrap(), token.clone());
       assert!(futures::poll!(&mut completion).is_pending());
-      let mut prompt = prompts.recv().await.unwrap();
+      wait_for_download(&environment, source, 1).await;
       token.cancel();
       assert!(completion.await.unwrap().is_none());
-      prompt.closed().await;
 
       let mut hover = backend.hover(serde_json::from_value(params.clone()).unwrap(), CancellationToken::new());
       assert!(futures::poll!(&mut hover).is_pending());
-      let mut prompt = prompts.recv().await.unwrap();
+      wait_for_download(&environment, source, 2).await;
       drop(hover);
-      prompt.closed().await;
 
       let mut hover = backend.hover(serde_json::from_value(params).unwrap(), CancellationToken::new());
       assert!(futures::poll!(&mut hover).is_pending());
-      let prompt = prompts.recv().await.unwrap();
+      wait_for_download(&environment, source, 3).await;
       backend.shutdown().await.unwrap();
-      assert!(prompt.is_closed());
       assert!(hover.await.unwrap().is_none());
       handler.await.unwrap();
     }));
   }
 
-  #[tokio::test]
-  async fn cancelling_the_first_waiter_preserves_the_shared_prompt_and_its_answer() {
-    use kprint_host_api::editor_policy::authorize_download;
-
-    let client = Arc::new(TestClient::default());
-    let mut prompts = client.hold_prompts();
-    let policy = crate::editor_trust::lsp_editor_policy(&TestEnvironment::new(), ClientWrapper::new(client.clone()));
-    for allowed in [true, false] {
-      let url = Url::parse(&format!("https://example.com/{allowed}")).unwrap();
-      let decide = || Box::pin(policy.clone().scope(authorize_download(&url)));
-      let mut first = decide();
-      let mut second = decide();
-      assert!(futures::poll!(&mut first).is_pending());
-      assert!(futures::poll!(&mut second).is_pending());
-      let prompt = prompts.try_recv().unwrap();
-      drop(first);
-      prompt.send(allowed).unwrap();
-      assert_eq!(bounded(second).await.is_ok(), allowed);
-      assert_eq!(bounded(decide()).await.is_ok(), allowed);
-      assert!(prompts.is_empty());
-    }
-  }
-
   #[test]
-  fn editor_checks_untrusted_redirects_before_contacting_the_target() {
-    let source = "https://plugins.dprint.dev/workspace-config.json";
+  fn lsp_fetches_remote_configs_and_redirects_without_prompting() {
+    let source = "https://example.com/workspace-config.json";
     let target = "https://downloads.example.com/workspace-config.json";
     let environment = TestEnvironmentBuilder::with_remote_wasm_plugin()
       .write_file("/workspace/dprint.json", format!(r#"{{"extends":"{source}"}}"#))
@@ -1550,15 +1612,19 @@ mod test {
     environment.add_remote_file_redirect(source, target);
     environment.add_remote_file(target, br#"{"plugins":["https://plugins.dprint.dev/test-plugin.wasm"]}"#);
     environment.run_in_runtime(async {
-      let (backend, recv_task, client) = setup_backend(environment.clone());
-      client.allow.store(false, Ordering::Relaxed);
+      let (backend, recv_task, _client) = setup_backend(environment.clone());
       let uri: Uri = "file:///workspace/file.txt".parse().unwrap();
       did_open!(backend, uri, "input");
-      assert_format!(backend, uri, None);
+      assert_format!(
+        backend,
+        uri,
+        Some(vec![TextEdit {
+          range: Range::new(Position::new(0, 5), Position::new(0, 5)),
+          new_text: "_formatted".to_string(),
+        }])
+      );
       assert_eq!(environment.remote_file_download_count(source), 1);
-      assert_eq!(environment.remote_file_download_count(target), 0);
-      assert_eq!(client.approvals.lock().len(), 1);
-      assert!(client.approvals.lock()[0].contains(target));
+      assert_eq!(environment.remote_file_download_count(target), 1);
       environment.take_stderr_messages();
       backend.shutdown().await.unwrap();
       recv_task.await.unwrap();
@@ -1566,22 +1632,141 @@ mod test {
   }
 
   #[test]
-  fn editor_only_requests_exec_approval_for_files_that_run_a_command() {
+  fn folder_removal_revokes_queued_and_cached_process_formatting() {
+    let source = "https://example.com/base.json";
+    let environment = TestEnvironmentBuilder::with_initialized_remote_process_plugin()
+      .write_file("/blocked/kprint.json", format!(r#"{{"extends":"{source}"}}"#))
+      .build();
+    environment.set_max_threads(1);
+    environment.delay_remote_file(source, None);
+    environment.run_in_runtime(bounded(async {
+      let (backend, handler, _) = setup_backend(environment.clone());
+      let folder = serde_json::json!({"uri":"file:///project","name":"project"});
+      backend
+        .initialize(
+          serde_json::from_value(serde_json::json!({
+            "capabilities": {}, "workspaceFolders": [folder]
+          }))
+          .unwrap(),
+        )
+        .await
+        .unwrap();
+      let uri: Uri = "file:///project/file.txt_ps".parse().unwrap();
+      did_open!(backend, uri, "input");
+      let edit = Some(vec![TextEdit::new(
+        Range::new(Position::new(0, 5), Position::new(0, 5)),
+        "_formatted_process".into(),
+      )]);
+      assert_format!(backend, uri, edit);
+      let outside: Uri = "file:///project-other/file.txt_ps".parse().unwrap();
+      did_open!(backend, outside, "input");
+      assert_format!(backend, outside, None);
+
+      let blocked: Uri = "file:///blocked/file.txt".parse().unwrap();
+      did_open!(backend, blocked, "input");
+      let format = |uri| {
+        backend.formatting(
+          DocumentFormattingParams {
+            text_document: TextDocumentIdentifier { uri },
+            options: Default::default(),
+            work_done_progress_params: Default::default(),
+          },
+          CancellationToken::new(),
+        )
+      };
+      let mut first = format(blocked);
+      assert!(futures::poll!(&mut first).is_pending());
+      wait_for_download(&environment, source, 1).await;
+      let mut queued = format(uri.clone());
+      assert!(futures::poll!(&mut queued).is_pending());
+      backend
+        .did_change_workspace_folders(
+          serde_json::from_value(serde_json::json!({
+            "event": {"removed":[folder], "added":[]}
+          }))
+          .unwrap(),
+        )
+        .await;
+      assert!(queued.await.unwrap().is_none());
+      drop(first);
+      assert_format!(backend, uri, None);
+      environment.take_stderr_messages();
+      backend.shutdown().await.unwrap();
+      handler.await.unwrap();
+    }));
+  }
+
+  #[test]
+  fn unverified_workspace_paths_can_still_use_wasm() {
+    let environment = TestEnvironmentBuilder::with_initialized_remote_wasm_and_process_plugin().build();
+    environment.add_uncanonicalizable_path("/project");
+    environment.run_in_runtime(bounded(async {
+      let (backend, handler, _) = setup_backend(environment.clone());
+      backend.state.lock().workspace_folders.push(WorkspaceFolder::new(PathBuf::from("/project")));
+      let text: Uri = "file:///project/file.txt".parse().unwrap();
+      did_open!(backend, text, "input");
+      assert_format!(
+        backend,
+        text,
+        Some(vec![TextEdit::new(Range::new(Position::new(0, 5), Position::new(0, 5)), "_formatted".into())])
+      );
+      let process: Uri = "file:///project/file.txt_ps".parse().unwrap();
+      did_open!(backend, process, "input");
+      assert_format!(backend, process, None);
+      environment.take_stderr_messages();
+      backend.shutdown().await.unwrap();
+      handler.await.unwrap();
+    }));
+  }
+
+  #[test]
+  fn config_assistance_never_starts_a_process_plugin() {
+    let environment = TestEnvironmentBuilder::with_remote_process_plugin()
+      .add_remote_wasm_plugin()
+      .with_default_config(|config| {
+        config.add_remote_process_plugin().add_remote_wasm_plugin();
+      })
+      .build();
+    environment.run_in_runtime(bounded(async {
+      let (backend, handler, _) = setup_backend(environment.clone());
+      backend.state.lock().workspace_folders.push(WorkspaceFolder::new(PathBuf::from("/")));
+      let uri: Uri = "file:///dprint.json".parse().unwrap();
+      // Resolve plugins from disk while the open document is being edited.
+      did_open!(backend, uri, "{}");
+      let params = serde_json::json!({"textDocument": {"uri": uri}, "position": {"line": 0, "character": 1}});
+      let completions = backend
+        .completion(serde_json::from_value(params.clone()).unwrap(), CancellationToken::new())
+        .await
+        .unwrap();
+      let Some(CompletionResponse::Array(items)) = completions else {
+        panic!("missing schema completions");
+      };
+      assert!(items.iter().any(|item| item.label == "test-plugin"), "{items:?}");
+      backend.hover(serde_json::from_value(params).unwrap(), CancellationToken::new()).await.unwrap();
+      assert!(environment.remote_file_download_count("https://plugins.dprint.dev/test-process.json") > 0);
+      assert!(!environment.take_stderr_messages().iter().any(|message| message.contains("Extracting zip")));
+      backend.shutdown().await.unwrap();
+      handler.await.unwrap();
+    }));
+  }
+
+  #[cfg(unix)]
+  #[test]
+  fn lsp_runs_configured_exec_without_prompting() {
     for explicit_exec in [false, true] {
       let environment = TestEnvironmentBuilder::with_remote_wasm_plugin()
-        .with_local_config("/workspace/kprint.json", |config| {
+        .with_local_config("/kprint.json", |config| {
           config
             .add_remote_wasm_plugin()
-            .add_config_section("exec", r#"{"commands":[{"command":"unused-exec","exts":["rs"]}]}"#);
+            .add_config_section("exec", r#"{"commands":[{"command":"tr a-z A-Z","exts":["rs"]}]}"#);
           if explicit_exec {
             config.add_plugin("exec");
           }
         })
         .build();
       environment.run_in_runtime(async {
-        let (backend, recv_task, client) = setup_backend(environment.clone());
-        client.allow.store(false, Ordering::Relaxed);
-        let text: Uri = "file:///workspace/file.txt".parse().unwrap();
+        let (backend, recv_task, _client) = setup_backend(environment.clone());
+        let text: Uri = "file:///file.txt".parse().unwrap();
         did_open!(backend, text, "input");
         assert_format!(
           backend,
@@ -1591,13 +1776,26 @@ mod test {
             new_text: "_formatted".to_string(),
           }])
         );
-        assert!(client.approvals.lock().is_empty());
 
-        let rust: Uri = "file:///workspace/file.rs".parse().unwrap();
-        did_open!(backend, rust, "fn main() {}\n");
+        let rust: Uri = "file:///file.rs".parse().unwrap();
+        did_open!(backend, rust, "abc");
         assert_format!(backend, rust, None);
-        assert_eq!(client.approvals.lock().len(), 1);
-        assert!(client.approvals.lock()[0].contains("\"exec\""));
+        backend
+          .did_change_workspace_folders(
+            serde_json::from_value(serde_json::json!({
+              "event": {"added":[{"uri":"file:///","name":"root"}], "removed":[]}
+            }))
+            .unwrap(),
+          )
+          .await;
+        assert_format!(
+          backend,
+          rust,
+          Some(vec![TextEdit {
+            range: Range::new(Position::new(0, 0), Position::new(0, 3)),
+            new_text: "ABC".to_string(),
+          }])
+        );
         environment.take_stderr_messages();
         backend.shutdown().await.unwrap();
         recv_task.await.unwrap();
@@ -1606,10 +1804,11 @@ mod test {
   }
 
   #[test]
-  fn changing_process_plugin_configuration_requires_a_new_approval() {
+  fn lsp_runs_updated_process_plugin_configuration_without_prompting() {
     let environment = TestEnvironmentBuilder::with_initialized_remote_process_plugin().build();
     environment.run_in_runtime(async {
-      let (backend, recv_task, client) = setup_backend(environment.clone());
+      let (backend, recv_task, _client) = setup_backend(environment.clone());
+      backend.state.lock().workspace_folders.push(WorkspaceFolder::new(PathBuf::from("/")));
       let uri: Uri = "file:///file.txt_ps".parse().unwrap();
       did_open!(backend, uri, "input");
       assert!(
@@ -1626,15 +1825,19 @@ mod test {
           .unwrap()
           .is_some()
       );
-      assert_eq!(client.approvals.lock().len(), 1);
       let config_path = environment.cwd().join("dprint.json");
       let config = environment.read_file(&config_path).unwrap();
       let mut value: serde_json::Value = serde_json::from_str(&config).unwrap();
       value["testProcessPlugin"] = serde_json::json!({"ending":"changed"});
       environment.write_file(&config_path, &value.to_string()).unwrap();
-      client.allow.store(false, Ordering::Relaxed);
-      assert_format!(backend, uri, None);
-      assert_eq!(client.approvals.lock().len(), 2);
+      assert_format!(
+        backend,
+        uri,
+        Some(vec![TextEdit {
+          range: Range::new(Position::new(0, 5), Position::new(0, 5)),
+          new_text: "_changed".to_string(),
+        }])
+      );
       environment.take_stderr_messages();
       backend.shutdown().await.unwrap();
       recv_task.await.unwrap();
@@ -1767,23 +1970,9 @@ mod test {
     });
   }
 
-  #[derive(Debug)]
+  #[derive(Debug, Default)]
   struct TestClient {
     logged_messages: Mutex<Vec<(MessageType, String)>>,
-    approvals: Mutex<Vec<String>>,
-    prompts: Mutex<Option<mpsc::UnboundedSender<oneshot::Sender<bool>>>>,
-    allow: AtomicBool,
-  }
-
-  impl Default for TestClient {
-    fn default() -> Self {
-      Self {
-        logged_messages: Default::default(),
-        approvals: Default::default(),
-        prompts: Default::default(),
-        allow: AtomicBool::new(true),
-      }
-    }
   }
 
   impl Drop for TestClient {
@@ -1801,32 +1990,14 @@ mod test {
   }
 
   impl TestClient {
-    fn hold_prompts(&self) -> mpsc::UnboundedReceiver<oneshot::Sender<bool>> {
-      let (sender, receiver) = mpsc::unbounded_channel();
-      *self.prompts.lock() = Some(sender);
-      receiver
-    }
-
     pub fn take_messages(&self) -> Vec<(MessageType, String)> {
       self.logged_messages.lock().drain(..).collect()
     }
   }
 
-  #[kprint_async_runtime::async_trait]
   impl ClientTrait for TestClient {
     fn log(&self, message_type: MessageType, message: String) {
       self.logged_messages.lock().push((message_type, message));
-    }
-
-    async fn approve(&self, message: String) -> bool {
-      self.approvals.lock().push(message);
-      let prompts = self.prompts.lock().clone();
-      if let Some(prompts) = prompts {
-        let (sender, receiver) = oneshot::channel();
-        prompts.send(sender).unwrap();
-        return receiver.await.unwrap_or(false);
-      }
-      self.allow.load(Ordering::Relaxed)
     }
   }
 }

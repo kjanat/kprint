@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Changed
+
+- The language server downloads files without prompting. Formatting can run process plugins and `exec` without confirmation inside active workspace folders. Only add trusted folders. Hover and completion cannot launch process plugins. [#187](https://github.com/kjanat/kprint/pull/187)
+- Routine notices about disabled remote `exec` commands and plugins now appear only in debug logs. Commands rejected by an explicit allowlist still produce warnings. [#187](https://github.com/kjanat/kprint/pull/187)
+
 ## [0.68.0] - 2026-12-15
 
 ### Fixed
