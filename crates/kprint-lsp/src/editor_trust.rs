@@ -146,15 +146,23 @@ pub fn legacy_editor_policy(environment: &impl HostEnvironment) -> EditorPolicy 
 }
 
 // Keep plugin resolution tied to the request so cancellation drops pending downloads.
-pub(crate) fn lsp_editor_policy() -> EditorPolicy {
-  EditorPolicy::new(Arc::new(LspAuthorizer))
+pub(crate) fn lsp_editor_policy(allow_processes: bool) -> EditorPolicy {
+  EditorPolicy::new(Arc::new(LspAuthorizer { allow_processes }))
 }
 
-struct LspAuthorizer;
+struct LspAuthorizer {
+  allow_processes: bool,
+}
 
 #[async_trait(?Send)]
 impl EditorAuthorizer for LspAuthorizer {
-  async fn authorize(&self, _operation: EditorOperation<'_>) -> Result<()> {
-    Ok(())
+  async fn authorize(&self, operation: EditorOperation<'_>) -> Result<()> {
+    match operation {
+      EditorOperation::Download(_) => Ok(()),
+      EditorOperation::ProcessPlugin { .. } if self.allow_processes => Ok(()),
+      EditorOperation::ProcessPlugin { .. } => {
+        Err(EditorApprovalRequired("Process plugins and exec require a formatting request inside an active workspace folder.".to_string()).into())
+      }
+    }
   }
 }

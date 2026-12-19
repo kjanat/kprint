@@ -111,7 +111,9 @@ These are dprint's, and call `dprint`, which every method above installs besides
 
 One language server can format files across workspace folders. It finds the nearest configuration for each file. In clients with notebook support, it formats a cell using the formatter for the cell's language when the notebook is included and has a formatter. New unsaved documents use the first workspace folder or your home directory.
 
-The language server downloads files, follows redirects, and runs configured process plugins and `exec` commands without prompting. Use it only in workspaces you trust. Commands from remote configurations still require local permission through `playWithFire`.
+The language server downloads files and follows redirects without prompting. **Only open trusted folders as workspaces.** Formatting a document inside an active workspace folder can run process plugins and `exec` commands without confirmation. Outside those folders, or when the editor supplies no workspace root, the server disables process execution. Hover and completion never launch process plugins.
+
+Commands from untrusted remote configurations require local permission through `playWithFire`. Pinning a remote configuration by checksum in a trusted configuration also grants trust to those exact bytes. Its commands can run without `playWithFire`.
 
 The legacy schema 5 editor service and `editor-info` use `settings.json` next to your [global configuration](/global-config). For these tools, `editor.trustedDomains` adds HTTPS domains and their subdomains to the defaults of `registry.npmjs.org`, `plugins.dprint.dev`, `github.com`, and `githubusercontent.com`. Setting `editor.allowProcessPlugins` to `true` allows process plugins and `exec`. Restart the editor service after editing the settings.
 

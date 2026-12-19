@@ -1,3 +1,4 @@
+use std::path::Path;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -80,6 +81,31 @@ mod notebook;
 mod text;
 mod untitled;
 
+#[derive(Clone)]
+struct WorkspaceFolder {
+  path: PathBuf,
+  removed: CancellationToken,
+}
+
+impl WorkspaceFolder {
+  fn new(path: PathBuf) -> Self {
+    Self {
+      path,
+      removed: CancellationToken::new(),
+    }
+  }
+
+  fn contains(&self, path: &Path, environment: &impl Environment) -> bool {
+    if !path.starts_with(&self.path) || path.components().any(|part| part == std::path::Component::ParentDir) {
+      return false;
+    }
+    let Ok(root) = environment.canonicalize(&self.path) else {
+      return false;
+    };
+    environment.canonicalize_maybe_not_exists(path).is_ok_and(|file| file.starts_with(&root))
+  }
+}
+
 struct EditorFormatRequest {
   pub file_path: PathBuf,
   pub notebook_path: Option<PathBuf>,
@@ -99,7 +125,11 @@ struct ConfigEditorRequest {
 }
 
 enum ChannelMessage {
-  Format(EditorFormatRequest, oneshot::Sender<Result<Option<Vec<TextEdit>>>>),
+  Format(
+    Option<WorkspaceFolder>,
+    Box<EditorFormatRequest>,
+    oneshot::Sender<Result<Option<Vec<TextEdit>>>>,
+  ),
   Completion(ConfigEditorRequest, oneshot::Sender<Option<Vec<CompletionItem>>>),
   Hover(ConfigEditorRequest, oneshot::Sender<Option<Hover>>),
   Shutdown(oneshot::Sender<()>),
@@ -257,9 +287,13 @@ fn start_message_handler<TEnvironment: Environment>(
   // communicate over a channel.
   let limiter = Rc::new(Semaphore::new(environment.max_threads().saturating_sub(1).max(1)));
   let environment = environment.clone();
+  // Resolved scopes retain their editor policy. Never reuse an executable
+  // scope for schema assistance or files outside the workspace.
+  let workspace_session = Rc::new(HostSession::new(environment.clone(), plugin_resolver.clone(), config_override.clone()));
   let scope_container = Rc::new(HostSession::new(environment.clone(), plugin_resolver.clone(), config_override));
   let config_completions = Rc::new(ConfigCompletions::new(environment.clone(), scope_container.clone()));
-  let policy = crate::editor_trust::lsp_editor_policy();
+  let restricted = crate::editor_trust::lsp_editor_policy(false);
+  let formatting = crate::editor_trust::lsp_editor_policy(true);
   kprint_async_runtime::spawn(async move {
     let mut tasks = FuturesUnordered::new();
     let shutdown = loop {
@@ -270,22 +304,38 @@ fn start_message_handler<TEnvironment: Environment>(
       };
       let Some(message) = message else { break None };
       let task = match message {
-        ChannelMessage::Format(request, sender) => {
-          let scope_container = scope_container.clone();
+        ChannelMessage::Format(folder, request, sender) => {
+          let request = *request;
+          let (policy, scope_container) = if folder.is_some() {
+            (formatting.clone(), workspace_session.clone())
+          } else {
+            (restricted.clone(), scope_container.clone())
+          };
           let environment = environment.clone();
-          spawn_request(policy.clone(), limiter.clone(), (*request.token).clone(), sender, async move {
-            handle_format_request(request, scope_container, &environment).await
+          spawn_request(policy, limiter.clone(), (*request.token).clone(), sender, async move {
+            let Some(folder) = folder else {
+              return handle_format_request(request, scope_container, &environment).await;
+            };
+            // Check the canonical path after waiting for the permit, before config discovery.
+            if !folder.contains(request.notebook_path.as_deref().unwrap_or(&request.file_path), &environment) {
+              return Ok(None);
+            }
+            tokio::select! {
+              biased;
+              _ = folder.removed.cancelled() => Ok(None),
+              result = handle_format_request(request, scope_container, &environment) => result,
+            }
           })
         }
         ChannelMessage::Completion(request, sender) => {
           let config_completions = config_completions.clone();
-          spawn_request(policy.clone(), limiter.clone(), request.token, sender, async move {
+          spawn_request(restricted.clone(), limiter.clone(), request.token, sender, async move {
             config_completions.completions(&request.file_path, &request.file_text, request.position).await
           })
         }
         ChannelMessage::Hover(request, sender) => {
           let config_completions = config_completions.clone();
-          spawn_request(policy.clone(), limiter.clone(), request.token, sender, async move {
+          spawn_request(restricted.clone(), limiter.clone(), request.token, sender, async move {
             config_completions.hover(&request.file_path, &request.file_text, request.position).await
           })
         }
@@ -305,6 +355,7 @@ fn start_message_handler<TEnvironment: Environment>(
       task.abort();
     }
     while tasks.next().await.is_some() {}
+    drop(workspace_session);
     scope_container.shutdown().await;
     if let Some(sender) = shutdown {
       let _ = sender.send(());
@@ -314,7 +365,7 @@ fn start_message_handler<TEnvironment: Environment>(
 
 struct State<TEnvironment: Environment> {
   documents: Documents<TEnvironment>,
-  workspace_folders: Vec<PathBuf>,
+  workspace_folders: Vec<WorkspaceFolder>,
   registrations: Vec<Registration>,
 }
 
@@ -343,7 +394,11 @@ impl<TEnvironment: Environment> Backend<TEnvironment> {
     let state = self.state.lock();
     if untitled::is_untitled_uri(uri) {
       let home = self.environment.get_home_dir();
-      let folder = state.workspace_folders.first().map(PathBuf::as_path).or(home.as_ref().map(AsRef::as_ref))?;
+      let folder = state
+        .workspace_folders
+        .first()
+        .map(|folder| folder.path.as_path())
+        .or(home.as_ref().map(AsRef::as_ref))?;
       let language_id = state.documents.language_id(uri)?;
       let path = folder.join("Untitled");
       return Some((path, None, Some(language_id.to_owned())));
@@ -378,7 +433,25 @@ impl<TEnvironment: Environment> Backend<TEnvironment> {
 
   async fn send_format_request_inner(&self, request: EditorFormatRequest) -> Result<Option<Vec<TextEdit>>> {
     let (sender, receiver) = oneshot::channel();
-    self.sender.send(ChannelMessage::Format(request, sender))?;
+    let path = request.notebook_path.as_deref().unwrap_or(&request.file_path);
+    let folder = self
+      .state
+      .lock()
+      .workspace_folders
+      .iter()
+      .filter(|folder| path.starts_with(&folder.path))
+      .max_by_key(|folder| folder.path.components().count())
+      .cloned();
+    // Dropping the receiver also releases a request waiting on the limiter.
+    let removed = folder.as_ref().map(|folder| folder.removed.clone());
+    self.sender.send(ChannelMessage::Format(folder, Box::new(request), sender))?;
+    if let Some(removed) = removed {
+      return tokio::select! {
+        biased;
+        _ = removed.cancelled() => Ok(None),
+        result = receiver => result.unwrap_or(Ok(None)),
+      };
+    }
     receiver.await.unwrap_or(Ok(None))
   }
 
@@ -406,9 +479,19 @@ impl<TEnvironment: Environment> LanguageServer for Backend<TEnvironment> {
       state.registrations = notebook::get_notebook_cell_format_registrations(&params.capabilities);
       state.registrations.extend(untitled::get_untitled_registrations(&params.capabilities));
       state.workspace_folders = match &params.workspace_folders {
-        Some(folders) => folders.iter().filter_map(|folder| uri_to_file_path(&folder.uri)).collect(),
+        Some(folders) => folders
+          .iter()
+          .filter_map(|folder| uri_to_file_path(&folder.uri))
+          .map(WorkspaceFolder::new)
+          .collect(),
         #[allow(deprecated)]
-        None => params.root_uri.as_ref().and_then(uri_to_file_path).into_iter().collect(),
+        None => params
+          .root_uri
+          .as_ref()
+          .and_then(uri_to_file_path)
+          .map(WorkspaceFolder::new)
+          .into_iter()
+          .collect(),
       };
     }
     Ok(InitializeResult {
@@ -471,10 +554,17 @@ impl<TEnvironment: Environment> LanguageServer for Backend<TEnvironment> {
       .filter_map(|folder| uri_to_file_path(&folder.uri))
       .collect::<Vec<_>>();
     let mut state = self.state.lock();
-    state.workspace_folders.retain(|folder| !removed.contains(folder));
+    state.workspace_folders.retain(|folder| {
+      if removed.contains(&folder.path) {
+        folder.removed.cancel();
+        false
+      } else {
+        true
+      }
+    });
     for path in params.event.added.iter().filter_map(|folder| uri_to_file_path(&folder.uri)) {
-      if !state.workspace_folders.contains(&path) {
-        state.workspace_folders.push(path);
+      if !state.workspace_folders.iter().any(|folder| folder.path == path) {
+        state.workspace_folders.push(WorkspaceFolder::new(path));
       }
     }
   }
@@ -795,6 +885,7 @@ mod test {
         async move {
           backend
             .initialize(InitializeParams {
+              workspace_folders: Some(vec![serde_json::from_value(serde_json::json!({"uri":"file:///", "name":"root"})).unwrap()]),
               process_id: Some(std::process::id()),
               ..Default::default()
             })
@@ -1543,6 +1634,98 @@ mod test {
     });
   }
 
+  #[test]
+  fn folder_removal_revokes_queued_and_cached_process_formatting() {
+    let source = "https://example.com/base.json";
+    let environment = TestEnvironmentBuilder::with_initialized_remote_process_plugin()
+      .write_file("/blocked/kprint.json", format!(r#"{{"extends":"{source}"}}"#))
+      .build();
+    environment.set_max_threads(1);
+    environment.delay_remote_file(source, None);
+    environment.run_in_runtime(bounded(async {
+      let (backend, handler, _) = setup_backend(environment.clone());
+      let folder = serde_json::json!({"uri":"file:///project","name":"project"});
+      backend
+        .initialize(
+          serde_json::from_value(serde_json::json!({
+            "capabilities": {}, "workspaceFolders": [folder]
+          }))
+          .unwrap(),
+        )
+        .await
+        .unwrap();
+      let uri: Uri = "file:///project/file.txt_ps".parse().unwrap();
+      did_open!(backend, uri, "input");
+      let edit = Some(vec![TextEdit::new(
+        Range::new(Position::new(0, 5), Position::new(0, 5)),
+        "_formatted_process".into(),
+      )]);
+      assert_format!(backend, uri, edit);
+      let outside: Uri = "file:///project-other/file.txt_ps".parse().unwrap();
+      did_open!(backend, outside, "input");
+      assert_format!(backend, outside, None);
+
+      let blocked: Uri = "file:///blocked/file.txt".parse().unwrap();
+      did_open!(backend, blocked, "input");
+      let format = |uri| {
+        backend.formatting(
+          DocumentFormattingParams {
+            text_document: TextDocumentIdentifier { uri },
+            options: Default::default(),
+            work_done_progress_params: Default::default(),
+          },
+          CancellationToken::new(),
+        )
+      };
+      let mut first = format(blocked);
+      assert!(futures::poll!(&mut first).is_pending());
+      wait_for_download(&environment, source, 1).await;
+      let mut queued = format(uri.clone());
+      assert!(futures::poll!(&mut queued).is_pending());
+      backend
+        .did_change_workspace_folders(
+          serde_json::from_value(serde_json::json!({
+            "event": {"removed":[folder], "added":[]}
+          }))
+          .unwrap(),
+        )
+        .await;
+      assert!(queued.await.unwrap().is_none());
+      drop(first);
+      assert_format!(backend, uri, None);
+      environment.take_stderr_messages();
+      backend.shutdown().await.unwrap();
+      handler.await.unwrap();
+    }));
+  }
+
+  #[test]
+  fn config_assistance_never_starts_a_process_plugin() {
+    let environment = TestEnvironmentBuilder::with_remote_process_plugin()
+      .with_default_config(|config| {
+        config.add_remote_process_plugin();
+      })
+      .build();
+    environment.run_in_runtime(bounded(async {
+      let (backend, handler, _) = setup_backend(environment.clone());
+      backend.state.lock().workspace_folders.push(WorkspaceFolder::new(PathBuf::from("/")));
+      let uri: Uri = "file:///dprint.json".parse().unwrap();
+      let config = environment.read_file("/dprint.json").unwrap();
+      did_open!(backend, uri, config);
+      let params = serde_json::json!({"textDocument": {"uri": uri}, "position": {"line": 0, "character": 1}});
+      let completions = backend
+        .completion(serde_json::from_value(params.clone()).unwrap(), CancellationToken::new())
+        .await
+        .unwrap();
+      assert!(completions.is_some());
+      backend.hover(serde_json::from_value(params).unwrap(), CancellationToken::new()).await.unwrap();
+      assert!(environment.remote_file_download_count("https://plugins.dprint.dev/test-process.json") > 0);
+      assert!(!environment.take_stderr_messages().iter().any(|message| message.contains("Extracting zip")));
+      backend.shutdown().await.unwrap();
+      handler.await.unwrap();
+    }));
+  }
+
   #[cfg(unix)]
   #[test]
   fn lsp_runs_configured_exec_without_prompting() {
@@ -1572,6 +1755,15 @@ mod test {
 
         let rust: Uri = "file:///file.rs".parse().unwrap();
         did_open!(backend, rust, "abc");
+        assert_format!(backend, rust, None);
+        backend
+          .did_change_workspace_folders(
+            serde_json::from_value(serde_json::json!({
+              "event": {"added":[{"uri":"file:///","name":"root"}], "removed":[]}
+            }))
+            .unwrap(),
+          )
+          .await;
         assert_format!(
           backend,
           rust,
@@ -1592,6 +1784,7 @@ mod test {
     let environment = TestEnvironmentBuilder::with_initialized_remote_process_plugin().build();
     environment.run_in_runtime(async {
       let (backend, recv_task, _client) = setup_backend(environment.clone());
+      backend.state.lock().workspace_folders.push(WorkspaceFolder::new(PathBuf::from("/")));
       let uri: Uri = "file:///file.txt_ps".parse().unwrap();
       did_open!(backend, uri, "input");
       assert!(

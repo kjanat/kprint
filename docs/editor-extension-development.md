@@ -2,7 +2,7 @@
 
 Use `kprint lsp` for standard LSP formatting. One server finds each document's configuration, including in a multi-root workspace. It supports notebook cells and untitled documents when the client supports the relevant LSP capabilities. The upstream `dprint/*` extensions to LSP still use the schema 5 fallback with kprint.
 
-The schema 5 commands and `kprint lsp` use the user's editor trust settings. See the [editor settings](/install#editor-extensions) for the approval behavior.
+Pass only trusted folders to `kprint lsp` through `workspaceFolders` or the fallback `rootUri`. Send folder changes through `workspace/didChangeWorkspaceFolders`. Formatting inside these folders can run processes without prompting. Hover and completion can download schemas but cannot start process plugins. The [editor settings](/install#editor-extensions) apply to the schema 5 commands.
 
 Note: Schema version 5 was introduced in dprint 0.25
 
