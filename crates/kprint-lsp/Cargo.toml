@@ -31,3 +31,4 @@ url              = { workspace = true }
 
 [dev-dependencies]
 kprint-test-support = { workspace = true, features = ["plugins"] }
+tempfile.workspace  = true

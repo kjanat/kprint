@@ -90,6 +90,7 @@ pub(crate) async fn read_cached_plugin_info<TEnvironment: Environment>(
     }
     PluginKind::Process => {
       // Refreshing metadata for a process plugin starts its executable.
+      crate::plugins::ExcludedProcessPlugin::check(|| meta.info.config_key.clone())?;
       authorize_process_plugin(&meta.source, &meta.formatting_checksum).await?;
       Ok(
         process::start_communicator_and_collect_info(
@@ -135,6 +136,7 @@ pub async fn create_plugin<TEnvironment: Environment>(
 
   if cache_item.plugin_kind == PluginKind::Process {
     process::reject_external_exec(&cache_item.info.name)?;
+    crate::plugins::ExcludedProcessPlugin::check(|| cache_item.info.config_key.clone())?;
   }
   match cache_item.plugin_kind {
     PluginKind::Wasm => {

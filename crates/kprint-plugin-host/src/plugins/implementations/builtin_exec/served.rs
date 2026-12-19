@@ -195,18 +195,13 @@ impl ServedCommands {
       None => command.start().await.map_err(FormatError::new)?,
     };
 
-    let (sender, receiver) = oneshot::channel();
-    let commands = self.clone();
-    let timeout = request.timeout;
-    kprint_async_runtime::spawn(async move {
-      let result = commands.exchange(&command, worker, line, max_len, timeout).await;
-      drop(permit);
-      let _ignore = sender.send(result);
-    });
+    // Keep the worker and permit in the request. Dropping the exchange kills
+    // the owned child, unblocking the pipe reader even if it never answers.
+    let _permit = permit;
     tokio::select! {
       biased;
       _ = request.token.wait_cancellation() => Ok(Served::Cancelled),
-      result = receiver => result.map_err(|_| FormatError::new(format!("The answer of the served command '{}' was lost.", name)))?,
+      result = self.exchange(&command, worker, line, max_len, request.timeout) => result,
     }
   }
 

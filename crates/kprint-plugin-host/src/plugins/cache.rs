@@ -2,8 +2,11 @@ use anyhow::Context;
 use anyhow::Result;
 use anyhow::bail;
 use parking_lot::Mutex;
+use std::collections::HashMap;
 use std::path::Path;
 use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::Weak;
 use std::time::SystemTime;
 
 use kprint_plugin_types::PluginInfo;
@@ -119,6 +122,7 @@ impl CachePin<'_> {
 pub struct PluginCache<TEnvironment: Environment> {
   environment: TEnvironment,
   fs_locks: CacheFsLockPool<TEnvironment>,
+  resolution_locks: Mutex<HashMap<String, Weak<tokio::sync::Mutex<()>>>>,
   cache_dir_ready: Mutex<bool>,
 }
 
@@ -129,18 +133,40 @@ where
   pub fn new(environment: TEnvironment) -> Self {
     PluginCache {
       fs_locks: CacheFsLockPool::new(environment.clone()),
+      resolution_locks: Default::default(),
       cache_dir_ready: Mutex::new(false),
       environment,
     }
+  }
+
+  /// The filesystem locks are process-reentrant. Serialize setup and error
+  /// cleanup across folder resolvers sharing the same on-disk entry.
+  pub(super) async fn lock_resolution(&self, source: &PathSource) -> tokio::sync::OwnedMutexGuard<()> {
+    let key = self
+      .cache_source(source)
+      .and_then(|path| self.compute_cache_key(&path).ok())
+      .unwrap_or_else(|| source.display());
+    let lock = {
+      let mut locks = self.resolution_locks.lock();
+      locks.retain(|_, lock| lock.strong_count() > 0);
+      if let Some(lock) = locks.get(&key).and_then(Weak::upgrade) {
+        lock
+      } else {
+        let lock = Arc::new(tokio::sync::Mutex::new(()));
+        locks.insert(key, Arc::downgrade(&lock));
+        lock
+      }
+    };
+    lock.lock_owned().await
   }
 
   pub async fn forget_and_recreate(&self, source_reference: &PluginSourceReference) -> Result<PluginCacheItem> {
     // lock on the same key the inner forget+resolve will use so this whole
     // forget-then-recreate sequence appears atomic to other processes. For
     // unversioned npm that's the resolved node_modules path (see
-    // `cache_source_for_forget`); fall back to the source itself otherwise.
+    // `cache_source`); fall back to the source itself otherwise.
     let lock_source = self
-      .cache_source_for_forget(&source_reference.path_source)
+      .cache_source(&source_reference.path_source)
       .unwrap_or_else(|| source_reference.path_source.clone());
     let _setup_guard = self.fs_locks.lock(&lock_source).await;
     self.forget(source_reference).await?;
@@ -152,7 +178,7 @@ where
     // path, not under the npm path. Translate so we target the same key the
     // resolve flow stored under. If the package is no longer in node_modules we
     // have no path to key on, so there's nothing to forget.
-    let Some(cache_source) = self.cache_source_for_forget(&source_reference.path_source) else {
+    let Some(cache_source) = self.cache_source(&source_reference.path_source) else {
       return Ok(());
     };
     // Lock on the same key the resolve flow uses (`get_local_plugin` for
@@ -181,7 +207,7 @@ where
   /// `None` for an unversioned npm whose package is no longer in node_modules
   /// — without a local path we have no key to look up, so there's nothing to
   /// forget.
-  fn cache_source_for_forget(&self, path_source: &PathSource) -> Option<PathSource> {
+  fn cache_source(&self, path_source: &PathSource) -> Option<PathSource> {
     if let PathSource::Npm(npm_source) = path_source
       && npm_source.specifier.version.is_none()
     {
@@ -198,7 +224,7 @@ where
   /// can set a plugin up again at any time (ex. after a local plugin was
   /// rebuilt), so this tells whether that happened.
   pub fn cached_build_id(&self, source_reference: &PluginSourceReference) -> Option<u64> {
-    let cache_source = self.cache_source_for_forget(&source_reference.path_source)?;
+    let cache_source = self.cache_source(&source_reference.path_source)?;
     let cache_key = self.compute_cache_key(&cache_source).ok()?;
     let meta = read_meta(&entry_hash(&cache_key, &self.environment), &self.environment)?;
     (meta.source == cache_key).then(|| build_id(&meta))
@@ -211,6 +237,17 @@ where
         if npm_source.specifier.version.is_some() {
           self.get_npm_registry_plugin(source_reference, npm_source).await
         } else {
+          // A restricted request stops at the manifest. Prefer the actual
+          // config key from a validated installation before inferring one.
+          if npm_source.specifier.plugin_kind() == PluginKind::Process
+            && kprint_platform::editor_policy::EditorPolicy::current().is_some_and(|policy| policy.skip_denied_process_plugins())
+            && let Some(local) = self.cache_source(&source_reference.path_source)
+          {
+            let key = self.compute_cache_key(&local)?;
+            if let Some(item) = self.cached_item(&local, CachePin::NodeModules, &entry_hash(&key, &self.environment), &key) {
+              return Ok(item);
+            }
+          }
           // resolve to a local path, then delegate to the local plugin caching
           // so file-change detection works the same as any local plugin
           let base_dir = npm_source.base_dir.as_ref().map(|d| d.as_ref());
@@ -837,7 +874,7 @@ where
       PathSource::Npm(npm_source) => {
         // only versioned npm specifiers use the npm cache key — unversioned ones
         // are mapped to local paths before reaching here (see
-        // `get_plugin_cache_item` / `cache_source_for_forget`). include the
+        // `get_plugin_cache_item` / `cache_source`). include the
         // specifier path (a single package can ship plugin.wasm and
         // plugin.json) so distinct specifiers don't share an entry.
         let Some(version) = npm_source.specifier.version.as_deref() else {
@@ -1534,6 +1571,62 @@ mod test {
     assert!(!environment.path_exists(&extract_dir));
     assert!(!environment.path_exists(&artifact));
     assert!(read_meta(&hash, &environment).is_none());
+    Ok(())
+  }
+
+  #[tokio::test]
+  async fn restricted_unversioned_npm_prefers_valid_cached_key() -> Result<()> {
+    use kprint_platform::editor_policy::EditorAuthorizer;
+    use kprint_platform::editor_policy::EditorOperation;
+    use kprint_platform::editor_policy::EditorPolicy;
+    use std::rc::Rc;
+
+    struct Restricted;
+    #[kprint_async_runtime::async_trait(?Send)]
+    impl EditorAuthorizer for Restricted {
+      fn skip_denied_process_plugins(&self) -> bool {
+        true
+      }
+
+      async fn authorize(&self, _: EditorOperation<'_>) -> Result<()> {
+        panic!("no download or execution expected")
+      }
+    }
+
+    let environment = TestEnvironment::new();
+    let cache = PluginCache::new(environment.clone());
+    let path = environment.cwd().join("node_modules/foo/plugin.json");
+    environment.mk_dir_all(path.parent().unwrap())?;
+    let manifest = crate::test_helpers::TestProcessPluginFileBuilder::default().build().text().to_owned();
+    environment.write_file(&path, &manifest)?;
+    let source = PluginSourceReference {
+      path_source: PathSource::new_npm(
+        NpmSpecifier {
+          name: "foo".into(),
+          version: None,
+          path: "plugin.json".into(),
+        },
+        None,
+      ),
+      checksum: None,
+    };
+    let key = cache.compute_cache_key(&cache.cache_source(&source.path_source).unwrap())?;
+    let mut meta = make_wasm_meta(&key, "test-process-plugin", "0.1.0", &environment);
+    meta.plugin_kind = PluginKind::Process;
+    meta.info.config_key = "fooCustom".into();
+    let mut stamp = cache.stamp_for(&path).unwrap();
+    stamp.checksum = get_sha256_checksum(manifest.as_bytes());
+    meta.local_stamps = Some(vec![stamp]);
+    environment.mk_dir_all(plugins_dir(&environment))?;
+    write_meta(&entry_hash(&key, &environment), &meta, &environment)?;
+
+    let resolver = Rc::new(crate::plugins::PluginResolver::new(environment.clone(), cache));
+    let policy = EditorPolicy::new(Arc::new(Restricted));
+    let warm = policy.clone().scope(resolver.resolve_plugins_with_exclusions(vec![source.clone()])).await?;
+    assert!(warm.excluded_keys.contains("fooCustom"));
+    environment.write_file(&path, &format!("{manifest} "))?;
+    let stale = policy.scope(resolver.resolve_plugins_with_exclusions(vec![source])).await?;
+    assert!(stale.excluded_keys.contains("testProcessPlugin"));
     Ok(())
   }
 

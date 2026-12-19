@@ -267,6 +267,8 @@ async fn collect_plugin_info<TEnvironment: Environment>(executable_path: &Path, 
 #[serde(rename_all = "camelCase")]
 pub struct ProcessPluginFile {
   pub schema_version: u32,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub config_key: Option<String>,
   pub name: String,
   pub version: String,
   #[serde(rename = "linux-x86_64")]
@@ -312,6 +314,28 @@ pub struct ProcessPluginPath {
   pub checksum: String,
 }
 
+impl ProcessPluginFile {
+  /// Only the manifest is available before installation. Prefer an explicit
+  /// key, otherwise follow the usual dprint-plugin-foo-bar -> fooBar spelling.
+  pub(crate) fn check_editor_policy(&self) -> Result<()> {
+    crate::plugins::ExcludedProcessPlugin::check(|| {
+      self.config_key.clone().unwrap_or_else(|| {
+        let name = self.name.strip_prefix("dprint-plugin-").unwrap_or(&self.name);
+        let mut words = name.split(['-', '_']);
+        let mut key = words.next().unwrap_or_default().to_string();
+        for word in words {
+          let mut chars = word.chars();
+          if let Some(first) = chars.next() {
+            key.extend(first.to_uppercase());
+            key.push_str(chars.as_str());
+          }
+        }
+        key
+      })
+    })
+  }
+}
+
 struct ProcessPluginZipBytes {
   name: String,
   version: String,
@@ -325,6 +349,7 @@ async fn get_plugin_zip_bytes<TEnvironment: Environment>(
 ) -> Result<ProcessPluginZipBytes> {
   let plugin_file = parse_process_plugin_file(plugin_file_bytes)?;
   reject_external_exec(&plugin_file.name)?;
+  plugin_file.check_editor_policy()?;
   let plugin_path = get_os_path(&plugin_file, environment)?;
   let plugin_zip_path = resolve_url_or_file_path_to_path_source(&plugin_path.reference, &url_or_file_path.parent(), environment)?;
   let plugin_zip_bytes = fetch_file_or_url_bytes(&plugin_zip_path, environment).await?;

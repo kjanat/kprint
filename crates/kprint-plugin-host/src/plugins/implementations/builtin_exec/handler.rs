@@ -180,9 +180,14 @@ pub async fn format_bytes(
   if commands.is_empty() || token.is_cancelled() {
     return Ok(None);
   }
-  kprint_platform::editor_policy::authorize_process_plugin("exec", "builtin")
-    .await
-    .map_err(FormatError::new)?;
+  if let Err(err) = kprint_platform::editor_policy::authorize_process_plugin("exec", "builtin").await {
+    if err.is::<kprint_platform::editor_policy::EditorApprovalRequired>()
+      && kprint_platform::editor_policy::EditorPolicy::current().is_some_and(|policy| policy.skip_denied_process_plugins())
+    {
+      return Ok(None);
+    }
+    return Err(FormatError::new(err));
+  }
 
   let mut file_bytes: Cow<[u8]> = Cow::Borrowed(&original_file_bytes);
   for command in commands {
