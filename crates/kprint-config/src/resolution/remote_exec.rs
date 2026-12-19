@@ -466,7 +466,7 @@ fn make_exec_config(
   }
   if !any_allowed {
     if notes {
-      log_warn!(
+      log_debug!(
         environment,
         concat!(
           "Note: The exec plugin in remote configuration is ignored for security reasons. ",
@@ -554,7 +554,7 @@ fn note_ignored(policy: &Policy, ignored_commands: IgnoredCommands, ignored_prop
           reasons.join(", or that "),
         );
       }
-      _ => log_warn!(
+      _ => log_debug!(
         environment,
         concat!(
           "Note: The exec commands in remote configuration ({}) are ignored for security reasons. ",
