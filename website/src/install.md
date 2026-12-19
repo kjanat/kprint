@@ -111,8 +111,8 @@ These are dprint's, and call `dprint`, which every method above installs besides
 
 One language server can format files across workspace folders. It finds the nearest configuration for each file. In clients with notebook support, it formats a cell using the formatter for the cell's language when the notebook is included and has a formatter. New unsaved documents use the first workspace folder or your home directory.
 
-The language server asks before contacting an untrusted download host, including redirects. It also asks before running process plugins or the built-in `exec` formatter. An allowed download applies to the exact URL in that session. A process-plugin approval applies to the configuration and the plugin build. Changes to either require another approval.
+The language server downloads files, follows redirects, and runs configured process plugins and `exec` commands without prompting. Use it only in workspaces you trust. Commands from remote configurations still require local permission through `playWithFire`.
 
-To configure an editor that uses schema 5 or can't show LSP approval prompts, edit `settings.json` next to your [global configuration](/global-config). `editor.trustedDomains` adds HTTPS domains and their subdomains to the defaults of `registry.npmjs.org`, `plugins.dprint.dev`, `github.com`, and `githubusercontent.com`. Setting `editor.allowProcessPlugins` to `true` allows editor configurations to run process plugins and `exec` without a prompt. Restart the editor service after editing the settings.
+The legacy schema 5 editor service and `editor-info` use `settings.json` next to your [global configuration](/global-config). For these tools, `editor.trustedDomains` adds HTTPS domains and their subdomains to the defaults of `registry.npmjs.org`, `plugins.dprint.dev`, `github.com`, and `githubusercontent.com`. Setting `editor.allowProcessPlugins` to `true` allows process plugins and `exec`. Restart the editor service after editing the settings.
 
 Next step: [Setup](/setup)

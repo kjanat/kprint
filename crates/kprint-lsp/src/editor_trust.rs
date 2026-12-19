@@ -1,10 +1,6 @@
-use std::collections::HashMap;
 use std::sync::Arc;
 
 use anyhow::Result;
-use futures::FutureExt;
-use futures::future::BoxFuture;
-use futures::future::WeakShared;
 use kprint_async_runtime::async_trait;
 use kprint_config::resolution::resolve_global_config_dir_path;
 use kprint_host_api::editor_policy::EditorApprovalRequired;
@@ -12,26 +8,18 @@ use kprint_host_api::editor_policy::EditorAuthorizer;
 use kprint_host_api::editor_policy::EditorOperation;
 use kprint_host_api::editor_policy::EditorPolicy;
 use kprint_platform::environment::HostEnvironment;
-use kprint_platform::utils::get_sha256_checksum;
-use parking_lot::Mutex;
 use serde_json::Value;
 use url::Url;
 
 const DEFAULT_TRUSTED_DOMAINS: [&str; 4] = ["registry.npmjs.org", "plugins.dprint.dev", "github.com", "githubusercontent.com"];
 
-enum Decision {
-  Pending(WeakShared<BoxFuture<'static, bool>>),
-  Answered(bool),
-}
-
-pub(crate) struct EditorTrust {
+struct EditorTrust {
   trusted_domains: Vec<String>,
   allow_process_plugins: bool,
-  decisions: Mutex<HashMap<String, Decision>>,
 }
 
 impl EditorTrust {
-  pub(crate) fn new(environment: &impl HostEnvironment) -> Self {
+  fn new(environment: &impl HostEnvironment) -> Self {
     let mut trusted_domains = DEFAULT_TRUSTED_DOMAINS.iter().map(ToString::to_string).collect::<Vec<_>>();
     let mut allow_process_plugins = false;
     if let Some(dir) = resolve_global_config_dir_path(environment) {
@@ -64,11 +52,10 @@ impl EditorTrust {
     Self {
       trusted_domains,
       allow_process_plugins,
-      decisions: Default::default(),
     }
   }
 
-  pub(crate) fn approval(&self, operation: EditorOperation<'_>) -> Option<Approval> {
+  fn approval(&self, operation: EditorOperation<'_>) -> Option<Approval> {
     match operation {
       EditorOperation::Download(url) => {
         if url.scheme() == "https"
@@ -90,16 +77,14 @@ impl EditorTrust {
         visible_url.set_query(None);
         visible_url.set_fragment(None);
         Some(Approval {
-          id: get_sha256_checksum(format!("download-v1:{}", url.as_str()).as_bytes()),
           message: format!("kprint needs permission to download {}.", prompt_text(visible_url.as_str())),
         })
       }
-      EditorOperation::ProcessPlugin { config, plugin, artifact } => {
+      EditorOperation::ProcessPlugin { config, plugin, .. } => {
         if self.allow_process_plugins {
           return None;
         }
         Some(Approval {
-          id: get_sha256_checksum(format!("process-v1:{}:{artifact}", config.fingerprint).as_bytes()),
           message: format!(
             "Formatting with {} requires running the unsandboxed process plugin {}.",
             prompt_text(&config.source),
@@ -108,29 +93,6 @@ impl EditorTrust {
         })
       }
     }
-  }
-
-  pub(crate) async fn decide(&self, approval: Approval, client: &crate::lsp::client::ClientWrapper) -> Result<()> {
-    // Only the waiters own the pending prompt. The last cancellation drops
-    // it, but cancelling the first waiter doesn't prompt the others again.
-    let prompt = {
-      let mut decisions = self.decisions.lock();
-      let pending = match decisions.get(&approval.id) {
-        Some(Decision::Answered(allowed)) => return approval.check(*allowed),
-        Some(Decision::Pending(prompt)) => prompt.upgrade(),
-        None => None,
-      };
-      pending.unwrap_or_else(|| {
-        let client = client.clone();
-        let message = approval.message.clone();
-        let prompt = async move { client.approve(message).await }.boxed().shared();
-        decisions.insert(approval.id.clone(), Decision::Pending(prompt.downgrade().expect("unpolled prompt")));
-        prompt
-      })
-    };
-    let allowed = prompt.await;
-    self.decisions.lock().insert(approval.id.clone(), Decision::Answered(allowed));
-    approval.check(allowed)
   }
 }
 
@@ -157,15 +119,8 @@ fn prompt_text(value: &str) -> String {
   escaped
 }
 
-pub(crate) struct Approval {
-  id: String,
-  pub(crate) message: String,
-}
-
-impl Approval {
-  fn check(self, allowed: bool) -> Result<()> {
-    if allowed { Ok(()) } else { Err(EditorApprovalRequired(self.message).into()) }
-  }
+struct Approval {
+  message: String,
 }
 
 #[async_trait(?Send)]
@@ -190,24 +145,16 @@ pub fn legacy_editor_policy(environment: &impl HostEnvironment) -> EditorPolicy 
   EditorPolicy::new(Arc::new(EditorTrust::new(environment)))
 }
 
-pub(crate) fn lsp_editor_policy(environment: &impl HostEnvironment, client: crate::lsp::client::ClientWrapper) -> EditorPolicy {
-  EditorPolicy::new(Arc::new(LspAuthorizer {
-    trust: EditorTrust::new(environment),
-    client,
-  }))
+// Keep plugin resolution tied to the request so cancellation drops pending downloads.
+pub(crate) fn lsp_editor_policy() -> EditorPolicy {
+  EditorPolicy::new(Arc::new(LspAuthorizer))
 }
 
-struct LspAuthorizer {
-  trust: EditorTrust,
-  client: crate::lsp::client::ClientWrapper,
-}
+struct LspAuthorizer;
 
 #[async_trait(?Send)]
 impl EditorAuthorizer for LspAuthorizer {
-  async fn authorize(&self, operation: EditorOperation<'_>) -> Result<()> {
-    match self.trust.approval(operation) {
-      Some(approval) => self.trust.decide(approval, &self.client).await,
-      None => Ok(()),
-    }
+  async fn authorize(&self, _operation: EditorOperation<'_>) -> Result<()> {
+    Ok(())
   }
 }

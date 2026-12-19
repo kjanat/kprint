@@ -207,13 +207,11 @@ pub async fn run_language_server<TEnvironment: Environment>(
   let (tx, rx) = mpsc::unbounded_channel();
 
   let config_path = resolve_config_override(args, environment)?;
-  let mut policy = None;
   let (service, socket, pending) = LspService::new(|client| {
     let client = ClientWrapper::new(Arc::new(client));
-    policy = Some(crate::editor_trust::lsp_editor_policy(environment, client.clone()));
     Backend::new(client, environment.clone(), tx)
   });
-  let recv_task = start_message_handler(environment, plugin_resolver, config_path, policy.unwrap(), rx);
+  let recv_task = start_message_handler(environment, plugin_resolver, config_path, rx);
   let lsp_task = kprint_async_runtime::spawn(Server::new(stdin, stdout, socket, pending).serve(service));
 
   try_join!(recv_task, lsp_task)?;
@@ -223,7 +221,7 @@ pub async fn run_language_server<TEnvironment: Environment>(
 
 // Dropping the response receiver also cancels a request (tower-lsp can
 // discard a future without signalling its token). Cover the queue as well
-// as resolution, which may be waiting indefinitely for an editor prompt.
+// as resolution, which may be waiting on a download.
 fn spawn_request<T: 'static>(
   policy: EditorPolicy,
   limiter: Rc<Semaphore>,
@@ -252,7 +250,6 @@ fn start_message_handler<TEnvironment: Environment>(
   environment: &TEnvironment,
   plugin_resolver: &Rc<PluginResolver<TEnvironment>>,
   config_override: Option<PathBuf>,
-  policy: EditorPolicy,
   mut rx: mpsc::UnboundedReceiver<ChannelMessage>,
 ) -> JoinHandle<()> {
   // tower_lsp requires Backend to implement Send and Sync, but
@@ -262,6 +259,7 @@ fn start_message_handler<TEnvironment: Environment>(
   let environment = environment.clone();
   let scope_container = Rc::new(HostSession::new(environment.clone(), plugin_resolver.clone(), config_override));
   let config_completions = Rc::new(ConfigCompletions::new(environment.clone(), scope_container.clone()));
+  let policy = crate::editor_trust::lsp_editor_policy();
   kprint_async_runtime::spawn(async move {
     let mut tasks = FuturesUnordered::new();
     let shutdown = loop {
@@ -300,7 +298,7 @@ fn start_message_handler<TEnvironment: Environment>(
       };
       tasks.push(task);
     };
-    // Finish dropping all scopes, approval waiters and plugin requests
+    // Finish dropping all scopes and plugin requests
     // before tearing down the host, including on transport disconnect.
     drop(rx);
     for task in &tasks {
@@ -673,8 +671,6 @@ fn uri_to_file_path(uri: &Uri) -> Option<PathBuf> {
 #[cfg(test)]
 mod test {
   use kprint_platform::environment::*;
-  use std::sync::atomic::AtomicBool;
-  use std::sync::atomic::Ordering;
   use std::time::Duration;
 
   use kprint_async_runtime::future;
@@ -1427,13 +1423,18 @@ mod test {
     let (tx, rx) = mpsc::unbounded_channel();
     let test_client = Arc::new(TestClient::default());
     let client = ClientWrapper::new(test_client.clone());
-    let policy = crate::editor_trust::lsp_editor_policy(&environment, client.clone());
-    let recv_task = start_message_handler(&environment, &plugin_resolver, config_override, policy, rx);
+    let recv_task = start_message_handler(&environment, &plugin_resolver, config_override, rx);
     (Backend::new(client, environment, tx), recv_task, test_client)
   }
 
   async fn bounded<T>(work: impl Future<Output = T>) -> T {
     tokio::time::timeout(Duration::from_secs(10), work).await.expect("editor request stalled")
+  }
+
+  async fn wait_for_download(environment: &TestEnvironment, source: &str, count: usize) {
+    while environment.remote_file_download_count(source) < count {
+      tokio::task::yield_now().await;
+    }
   }
 
   #[test]
@@ -1448,8 +1449,8 @@ mod test {
       .build();
     environment.set_max_threads(1);
     environment.run_in_runtime(bounded(async {
-      let (backend, handler, client) = setup_backend(environment.clone());
-      let mut prompts = client.hold_prompts();
+      let (backend, handler, _client) = setup_backend(environment.clone());
+      environment.delay_remote_file(source, None);
       let blocked: Uri = "file:///blocked/file.txt".parse().unwrap();
       did_open!(backend, blocked, "input");
       let params = DocumentFormattingParams {
@@ -1460,11 +1461,9 @@ mod test {
       let token = CancellationToken::new();
       let mut request = backend.formatting(params, token.clone());
       assert!(futures::poll!(&mut request).is_pending());
-      let mut prompt = prompts.recv().await.unwrap();
+      wait_for_download(&environment, source, 1).await;
       token.cancel();
       assert!(request.await.unwrap().is_none());
-      prompt.closed().await;
-      assert_eq!(environment.remote_file_download_count(source), 0);
 
       let other: Uri = "file:///other/file.txt".parse().unwrap();
       did_open!(backend, other, "input");
@@ -1482,13 +1481,14 @@ mod test {
   }
 
   #[test]
-  fn config_requests_release_unanswered_prompts_on_cancel_drop_and_shutdown() {
+  fn config_requests_release_downloads_on_cancel_drop_and_shutdown() {
+    let source = "https://example.com/base.json";
     let config = r#"{"extends":"https://example.com/base.json"}"#;
     let environment = TestEnvironmentBuilder::new().write_file("/workspace/kprint.json", config).build();
     environment.set_max_threads(1);
     environment.run_in_runtime(bounded(async {
-      let (backend, handler, client) = setup_backend(environment.clone());
-      let mut prompts = client.hold_prompts();
+      let (backend, handler, _client) = setup_backend(environment.clone());
+      environment.delay_remote_file(source, None);
       let uri: Uri = "file:///workspace/kprint.json".parse().unwrap();
       did_open!(backend, uri, config);
       let params = serde_json::json!({"textDocument": {"uri": uri}, "position": {"line": 0, "character": 1}});
@@ -1496,53 +1496,27 @@ mod test {
       let token = CancellationToken::new();
       let mut completion = backend.completion(serde_json::from_value(params.clone()).unwrap(), token.clone());
       assert!(futures::poll!(&mut completion).is_pending());
-      let mut prompt = prompts.recv().await.unwrap();
+      wait_for_download(&environment, source, 1).await;
       token.cancel();
       assert!(completion.await.unwrap().is_none());
-      prompt.closed().await;
 
       let mut hover = backend.hover(serde_json::from_value(params.clone()).unwrap(), CancellationToken::new());
       assert!(futures::poll!(&mut hover).is_pending());
-      let mut prompt = prompts.recv().await.unwrap();
+      wait_for_download(&environment, source, 2).await;
       drop(hover);
-      prompt.closed().await;
 
       let mut hover = backend.hover(serde_json::from_value(params).unwrap(), CancellationToken::new());
       assert!(futures::poll!(&mut hover).is_pending());
-      let prompt = prompts.recv().await.unwrap();
+      wait_for_download(&environment, source, 3).await;
       backend.shutdown().await.unwrap();
-      assert!(prompt.is_closed());
       assert!(hover.await.unwrap().is_none());
       handler.await.unwrap();
     }));
   }
 
-  #[tokio::test]
-  async fn cancelling_the_first_waiter_preserves_the_shared_prompt_and_its_answer() {
-    use kprint_host_api::editor_policy::authorize_download;
-
-    let client = Arc::new(TestClient::default());
-    let mut prompts = client.hold_prompts();
-    let policy = crate::editor_trust::lsp_editor_policy(&TestEnvironment::new(), ClientWrapper::new(client.clone()));
-    for allowed in [true, false] {
-      let url = Url::parse(&format!("https://example.com/{allowed}")).unwrap();
-      let decide = || Box::pin(policy.clone().scope(authorize_download(&url)));
-      let mut first = decide();
-      let mut second = decide();
-      assert!(futures::poll!(&mut first).is_pending());
-      assert!(futures::poll!(&mut second).is_pending());
-      let prompt = prompts.try_recv().unwrap();
-      drop(first);
-      prompt.send(allowed).unwrap();
-      assert_eq!(bounded(second).await.is_ok(), allowed);
-      assert_eq!(bounded(decide()).await.is_ok(), allowed);
-      assert!(prompts.is_empty());
-    }
-  }
-
   #[test]
-  fn editor_checks_untrusted_redirects_before_contacting_the_target() {
-    let source = "https://plugins.dprint.dev/workspace-config.json";
+  fn lsp_fetches_remote_configs_and_redirects_without_prompting() {
+    let source = "https://example.com/workspace-config.json";
     let target = "https://downloads.example.com/workspace-config.json";
     let environment = TestEnvironmentBuilder::with_remote_wasm_plugin()
       .write_file("/workspace/dprint.json", format!(r#"{{"extends":"{source}"}}"#))
@@ -1550,38 +1524,42 @@ mod test {
     environment.add_remote_file_redirect(source, target);
     environment.add_remote_file(target, br#"{"plugins":["https://plugins.dprint.dev/test-plugin.wasm"]}"#);
     environment.run_in_runtime(async {
-      let (backend, recv_task, client) = setup_backend(environment.clone());
-      client.allow.store(false, Ordering::Relaxed);
+      let (backend, recv_task, _client) = setup_backend(environment.clone());
       let uri: Uri = "file:///workspace/file.txt".parse().unwrap();
       did_open!(backend, uri, "input");
-      assert_format!(backend, uri, None);
+      assert_format!(
+        backend,
+        uri,
+        Some(vec![TextEdit {
+          range: Range::new(Position::new(0, 5), Position::new(0, 5)),
+          new_text: "_formatted".to_string(),
+        }])
+      );
       assert_eq!(environment.remote_file_download_count(source), 1);
-      assert_eq!(environment.remote_file_download_count(target), 0);
-      assert_eq!(client.approvals.lock().len(), 1);
-      assert!(client.approvals.lock()[0].contains(target));
+      assert_eq!(environment.remote_file_download_count(target), 1);
       environment.take_stderr_messages();
       backend.shutdown().await.unwrap();
       recv_task.await.unwrap();
     });
   }
 
+  #[cfg(unix)]
   #[test]
-  fn editor_only_requests_exec_approval_for_files_that_run_a_command() {
+  fn lsp_runs_configured_exec_without_prompting() {
     for explicit_exec in [false, true] {
       let environment = TestEnvironmentBuilder::with_remote_wasm_plugin()
-        .with_local_config("/workspace/kprint.json", |config| {
+        .with_local_config("/kprint.json", |config| {
           config
             .add_remote_wasm_plugin()
-            .add_config_section("exec", r#"{"commands":[{"command":"unused-exec","exts":["rs"]}]}"#);
+            .add_config_section("exec", r#"{"commands":[{"command":"tr a-z A-Z","exts":["rs"]}]}"#);
           if explicit_exec {
             config.add_plugin("exec");
           }
         })
         .build();
       environment.run_in_runtime(async {
-        let (backend, recv_task, client) = setup_backend(environment.clone());
-        client.allow.store(false, Ordering::Relaxed);
-        let text: Uri = "file:///workspace/file.txt".parse().unwrap();
+        let (backend, recv_task, _client) = setup_backend(environment.clone());
+        let text: Uri = "file:///file.txt".parse().unwrap();
         did_open!(backend, text, "input");
         assert_format!(
           backend,
@@ -1591,13 +1569,17 @@ mod test {
             new_text: "_formatted".to_string(),
           }])
         );
-        assert!(client.approvals.lock().is_empty());
 
-        let rust: Uri = "file:///workspace/file.rs".parse().unwrap();
-        did_open!(backend, rust, "fn main() {}\n");
-        assert_format!(backend, rust, None);
-        assert_eq!(client.approvals.lock().len(), 1);
-        assert!(client.approvals.lock()[0].contains("\"exec\""));
+        let rust: Uri = "file:///file.rs".parse().unwrap();
+        did_open!(backend, rust, "abc");
+        assert_format!(
+          backend,
+          rust,
+          Some(vec![TextEdit {
+            range: Range::new(Position::new(0, 0), Position::new(0, 3)),
+            new_text: "ABC".to_string(),
+          }])
+        );
         environment.take_stderr_messages();
         backend.shutdown().await.unwrap();
         recv_task.await.unwrap();
@@ -1606,10 +1588,10 @@ mod test {
   }
 
   #[test]
-  fn changing_process_plugin_configuration_requires_a_new_approval() {
+  fn lsp_runs_updated_process_plugin_configuration_without_prompting() {
     let environment = TestEnvironmentBuilder::with_initialized_remote_process_plugin().build();
     environment.run_in_runtime(async {
-      let (backend, recv_task, client) = setup_backend(environment.clone());
+      let (backend, recv_task, _client) = setup_backend(environment.clone());
       let uri: Uri = "file:///file.txt_ps".parse().unwrap();
       did_open!(backend, uri, "input");
       assert!(
@@ -1626,15 +1608,19 @@ mod test {
           .unwrap()
           .is_some()
       );
-      assert_eq!(client.approvals.lock().len(), 1);
       let config_path = environment.cwd().join("dprint.json");
       let config = environment.read_file(&config_path).unwrap();
       let mut value: serde_json::Value = serde_json::from_str(&config).unwrap();
       value["testProcessPlugin"] = serde_json::json!({"ending":"changed"});
       environment.write_file(&config_path, &value.to_string()).unwrap();
-      client.allow.store(false, Ordering::Relaxed);
-      assert_format!(backend, uri, None);
-      assert_eq!(client.approvals.lock().len(), 2);
+      assert_format!(
+        backend,
+        uri,
+        Some(vec![TextEdit {
+          range: Range::new(Position::new(0, 5), Position::new(0, 5)),
+          new_text: "_changed".to_string(),
+        }])
+      );
       environment.take_stderr_messages();
       backend.shutdown().await.unwrap();
       recv_task.await.unwrap();
@@ -1767,23 +1753,9 @@ mod test {
     });
   }
 
-  #[derive(Debug)]
+  #[derive(Debug, Default)]
   struct TestClient {
     logged_messages: Mutex<Vec<(MessageType, String)>>,
-    approvals: Mutex<Vec<String>>,
-    prompts: Mutex<Option<mpsc::UnboundedSender<oneshot::Sender<bool>>>>,
-    allow: AtomicBool,
-  }
-
-  impl Default for TestClient {
-    fn default() -> Self {
-      Self {
-        logged_messages: Default::default(),
-        approvals: Default::default(),
-        prompts: Default::default(),
-        allow: AtomicBool::new(true),
-      }
-    }
   }
 
   impl Drop for TestClient {
@@ -1801,32 +1773,14 @@ mod test {
   }
 
   impl TestClient {
-    fn hold_prompts(&self) -> mpsc::UnboundedReceiver<oneshot::Sender<bool>> {
-      let (sender, receiver) = mpsc::unbounded_channel();
-      *self.prompts.lock() = Some(sender);
-      receiver
-    }
-
     pub fn take_messages(&self) -> Vec<(MessageType, String)> {
       self.logged_messages.lock().drain(..).collect()
     }
   }
 
-  #[kprint_async_runtime::async_trait]
   impl ClientTrait for TestClient {
     fn log(&self, message_type: MessageType, message: String) {
       self.logged_messages.lock().push((message_type, message));
-    }
-
-    async fn approve(&self, message: String) -> bool {
-      self.approvals.lock().push(message);
-      let prompts = self.prompts.lock().clone();
-      if let Some(prompts) = prompts {
-        let (sender, receiver) = oneshot::channel();
-        prompts.send(sender).unwrap();
-        return receiver.await.unwrap_or(false);
-      }
-      self.allow.load(Ordering::Relaxed)
     }
   }
 }
