@@ -712,7 +712,7 @@ impl<TEnvironment: Environment> PluginsScope<TEnvironment> {
   }
 
   fn retain_eligible_formatters(&self, names: &mut Vec<String>) {
-    if self.editor_policy.as_ref().is_some_and(EditorPolicy::skip_builtin_exec) {
+    if self.editor_policy.as_ref().is_some_and(EditorPolicy::skip_denied_process_plugins) {
       names.retain(|name| !self.get_plugin(name).plugin.built_in().is_some_and(|formatter| formatter.name == "exec"));
     }
   }
@@ -1913,7 +1913,6 @@ async fn resolve_plugins_scope_for_files<TEnvironment: Environment>(
   let resolve = resolve_plugins_scope_inner(&config, environment, plugin_resolver, inputs);
   if let Some(policy) = EditorPolicy::current() {
     let approval = ProcessPluginConfiguration {
-      is_global: config.origin.is_global,
       source: config.origin.source.display(),
       fingerprint: get_sha256_checksum(format!("{config:?}").as_bytes()),
     };

@@ -1,5 +1,4 @@
 use std::collections::HashMap;
-use std::path::Path;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -95,16 +94,6 @@ impl WorkspaceFolder {
       path,
       removed: CancellationToken::new(),
     }
-  }
-
-  fn contains(&self, path: &Path, environment: &impl Environment) -> bool {
-    if !path.starts_with(&self.path) || path.components().any(|part| part == std::path::Component::ParentDir) {
-      return false;
-    }
-    let Ok(root) = environment.canonicalize(&self.path) else {
-      return false;
-    };
-    environment.canonicalize_maybe_not_exists(path).is_ok_and(|file| file.starts_with(&root))
   }
 }
 
@@ -296,6 +285,13 @@ fn start_message_handler<TEnvironment: Environment>(
   // so retiring one folder never shuts down another folder's plugins.
   let plugin_resolver = plugin_resolver.clone();
   let mut sessions = HashMap::new();
+  // Standalone documents use the same formatting policy but do not belong
+  // to a folder that can retire. Keep their live plugins out of schema requests.
+  let standalone = Rc::new(HostSession::new(
+    environment.clone(),
+    Rc::new(plugin_resolver.for_workspace()),
+    config_override.clone(),
+  ));
   let scope_container = Rc::new(HostSession::new(environment.clone(), plugin_resolver.clone(), config_override.clone()));
   let config_completions = Rc::new(ConfigCompletions::new(environment.clone(), scope_container.clone()));
   let restricted = crate::editor_trust::lsp_editor_policy(false);
@@ -315,7 +311,7 @@ fn start_message_handler<TEnvironment: Environment>(
         ChannelMessage::Format(folder, request, sender) => {
           let request = *request;
           let environment = environment.clone();
-          let scope_container = scope_container.clone();
+          let standalone = standalone.clone();
           let workspace_session = folder.as_ref().filter(|folder| !folder.removed.is_cancelled()).map(|folder| {
             let session = sessions.entry(folder.path.clone()).or_insert_with(|| {
               Rc::new(RwLock::new(HostSession::new(
@@ -326,13 +322,9 @@ fn start_message_handler<TEnvironment: Environment>(
             });
             Rc::downgrade(session)
           });
-          let formatting = formatting.clone();
-          spawn_request(restricted.clone(), limiter.clone(), (*request.token).clone(), sender, async move {
-            // Grant execution only after checking the canonical path, once the
-            // request has a permit. A symlink outside can still use Wasm.
-            let path = request.notebook_path.as_deref().unwrap_or(&request.file_path);
-            let Some(folder) = folder.filter(|folder| folder.contains(path, &environment)) else {
-              return handle_format_request(request, &scope_container, &environment).await;
+          spawn_request(formatting.clone(), limiter.clone(), (*request.token).clone(), sender, async move {
+            let Some(folder) = folder else {
+              return handle_format_request(request, &standalone, &environment).await;
             };
             let Some(session) = workspace_session.and_then(|session| session.upgrade()) else {
               return Ok(None);
@@ -344,10 +336,10 @@ fn start_message_handler<TEnvironment: Environment>(
                 token.cancel();
                 Ok(None)
               },
-              result = formatting.scope(async {
+              result = async {
                 let session = session.read().await;
                 handle_format_request(request, &session, &environment).await
-              }) => result,
+              } => result,
             }
           })
         }
@@ -406,6 +398,7 @@ fn start_message_handler<TEnvironment: Environment>(
     for session in sessions.into_values() {
       session.write().await.shutdown().await;
     }
+    standalone.shutdown().await;
     scope_container.shutdown().await;
     if let Some(sender) = shutdown {
       let _ = sender.send(());
@@ -1796,6 +1789,37 @@ done
     }));
   }
 
+  // Exercise the restricted host directly. Real formatting requests always
+  // have permission to use their configured formatters.
+  fn restricted_session(environment: &TestEnvironment) -> HostSession<TestEnvironment> {
+    HostSession::new(
+      environment.clone(),
+      Rc::new(PluginResolver::new(environment.clone(), PluginCache::new(environment.clone()))),
+      None,
+    )
+  }
+
+  async fn restricted_format(
+    environment: &TestEnvironment,
+    session: &HostSession<TestEnvironment>,
+    text: &str,
+    range: FormatRange,
+  ) -> Result<Option<Vec<TextEdit>>> {
+    let request = EditorFormatRequest {
+      file_path: "/file.txt".into(),
+      notebook_path: None,
+      language_id: None,
+      synthetic: false,
+      file_text: text.into(),
+      range,
+      maybe_line_index: None,
+      token: Arc::new(CancellationToken::new()),
+    };
+    crate::editor_trust::lsp_editor_policy(false)
+      .scope(handle_format_request(request, session, environment))
+      .await
+  }
+
   #[test]
   fn restricted_exec_keeps_earlier_wasm_edits() {
     let environment = TestEnvironmentBuilder::with_remote_wasm_plugin()
@@ -1807,47 +1831,24 @@ done
       })
       .build();
     environment.run_in_runtime(async {
-      let (backend, handler, _) = setup_backend(environment.clone());
-      let uri: Uri = "file:///file.txt".parse().unwrap();
-      did_open!(backend, uri, "input");
-      assert_format!(
-        backend,
-        uri,
-        Some(vec![TextEdit::new(Range::new(Position::new(0, 5), Position::new(0, 5)), "_formatted".into())])
-      );
-      let range = backend
-        .range_formatting(
-          DocumentRangeFormattingParams {
-            text_document: TextDocumentIdentifier { uri: uri.clone() },
-            range: Range::new(Position::new(0, 1), Position::new(0, 3)),
-            options: Default::default(),
-            work_done_progress_params: Default::default(),
-          },
-          CancellationToken::new(),
-        )
-        .await
-        .unwrap();
+      let session = restricted_session(&environment);
+      let expected = Some(vec![TextEdit::new(Range::new(Position::new(0, 5), Position::new(0, 5)), "_formatted".into())]);
+      assert_eq!(restricted_format(&environment, &session, "input", None).await.unwrap(), expected);
+      let range = restricted_format(&environment, &session, "input", Some(1..3)).await.unwrap();
       assert!(range.as_ref().is_some_and(|edits| !edits.is_empty()), "{range:?}");
-      // An invalid command argument remains a configuration diagnostic, but
-      // cannot veto the eligible formatter in a restricted request.
       let config = environment.read_file("/dprint.json").unwrap();
       environment
         .write_file("/dprint.json", &config.replace("must-not-run", "must-not-run {{invalid}}"))
         .unwrap();
-      assert_format!(
-        backend,
-        uri,
-        Some(vec![TextEdit::new(Range::new(Position::new(0, 5), Position::new(0, 5)), "_formatted".into())])
-      );
+      assert_eq!(restricted_format(&environment, &session, "input", None).await.unwrap(), expected);
       assert!(environment.take_stderr_messages().is_empty());
-      backend.shutdown().await.unwrap();
-      handler.await.unwrap();
+      session.shutdown().await;
     });
   }
 
   #[cfg(unix)]
   #[test]
-  fn standalone_files_can_run_global_exec_but_not_project_commands() {
+  fn standalone_files_can_run_global_and_project_commands() {
     let environment = TestEnvironmentBuilder::new()
       .with_global_config(|config| {
         config.add_config_section("exec", r#"{"commands":[{"command":"tr a-z A-Z","exts":["rs"]}]}"#);
@@ -1865,7 +1866,11 @@ done
       );
       let local: Uri = "file:///project/file.rs".parse().unwrap();
       did_open!(backend, local, "input");
-      assert_format!(backend, local, None);
+      assert_format!(
+        backend,
+        local,
+        Some(vec![TextEdit::new(Range::new(Position::new(0, 0), Position::new(0, 5)), "INPUT".into())])
+      );
       assert!(environment.take_stderr_messages().is_empty());
       backend.shutdown().await.unwrap();
       handler.await.unwrap();
@@ -1873,7 +1878,7 @@ done
   }
 
   #[test]
-  fn folder_removal_revokes_queued_and_cached_process_formatting() {
+  fn folder_removal_cancels_queued_work_but_new_requests_can_format() {
     let source = "https://example.com/base.json";
     let environment = TestEnvironmentBuilder::with_initialized_remote_process_plugin()
       .write_file("/blocked/kprint.json", format!(r#"{{"extends":"{source}"}}"#))
@@ -1901,7 +1906,7 @@ done
       assert_format!(backend, uri, edit);
       let outside: Uri = "file:///project-other/file.txt_ps".parse().unwrap();
       did_open!(backend, outside, "input");
-      assert_format!(backend, outside, None);
+      assert_format!(backend, outside, edit);
 
       let blocked: Uri = "file:///blocked/file.txt".parse().unwrap();
       did_open!(backend, blocked, "input");
@@ -1930,7 +1935,7 @@ done
         .await;
       assert!(queued.await.unwrap().is_none());
       drop(first);
-      assert_format!(backend, uri, None);
+      assert_format!(backend, uri, edit);
       environment.take_stderr_messages();
       backend.shutdown().await.unwrap();
       handler.await.unwrap();
@@ -1938,7 +1943,7 @@ done
   }
 
   #[test]
-  fn unverified_workspace_paths_can_still_use_wasm() {
+  fn uncanonicalizable_folder_does_not_block_formatters() {
     let environment = TestEnvironmentBuilder::with_initialized_remote_wasm_and_process_plugin().build();
     environment.add_uncanonicalizable_path("/project");
     environment.run_in_runtime(bounded(async {
@@ -1953,7 +1958,14 @@ done
       );
       let process: Uri = "file:///project/file.txt_ps".parse().unwrap();
       did_open!(backend, process, "input");
-      assert_format!(backend, process, None);
+      assert_format!(
+        backend,
+        process,
+        Some(vec![TextEdit::new(
+          Range::new(Position::new(0, 5), Position::new(0, 5)),
+          "_formatted_process".into()
+        )])
+      );
       environment.take_stderr_messages();
       backend.shutdown().await.unwrap();
       handler.await.unwrap();
@@ -1972,26 +1984,18 @@ done
       })
       .build();
     environment.run_in_runtime(async {
-      let (backend, handler, _) = setup_backend(environment.clone());
-      let uri: Uri = "file:///file.txt".parse().unwrap();
-      did_open!(backend, uri, "plugin: text");
-      assert_format!(
-        backend,
-        uri,
+      let session = restricted_session(&environment);
+      assert_eq!(
+        restricted_format(&environment, &session, "plugin: text", None).await.unwrap(),
         Some(vec![TextEdit::new(Range::new(Position::new(0, 12), Position::new(0, 12)), "_formatted".into())])
       );
       let config = environment.read_file("/dprint.json").unwrap();
       environment
         .write_file("/dprint.json", &config.replace("testProcessPlugin", "testProcessTypo"))
         .unwrap();
-      assert_format!(backend, uri, None);
-      let messages = environment.take_stderr_messages();
-      assert!(
-        messages.iter().any(|message| message.contains("Unknown plugin 'testProcessTypo'")),
-        "{messages:?}"
-      );
-      backend.shutdown().await.unwrap();
-      handler.await.unwrap();
+      let err = restricted_format(&environment, &session, "plugin: text", None).await.unwrap_err();
+      assert!(format!("{err:#}").contains("Unknown plugin 'testProcessTypo'"), "{err:#}");
+      session.shutdown().await;
     });
   }
 
@@ -2016,13 +2020,8 @@ done
     environment.run_in_runtime(bounded(async {
       let (backend, handler, _) = setup_backend(environment.clone());
       backend.state.lock().workspace_folders.push(WorkspaceFolder::new(PathBuf::from("/trusted")));
-      let uri: Uri = "file:///file.txt".parse().unwrap();
-      did_open!(backend, uri, "input");
-      assert_format!(
-        backend,
-        uri,
-        Some(vec![TextEdit::new(Range::new(Position::new(0, 5), Position::new(0, 5)), "_formatted".into())])
-      );
+      let session = restricted_session(&environment);
+      assert!(restricted_format(&environment, &session, "input", None).await.unwrap().is_some());
       let trusted: Uri = "file:///trusted/file.txt_ps".parse().unwrap();
       did_open!(backend, trusted, "input");
       assert_format!(
@@ -2033,9 +2032,10 @@ done
           "_formatted_process".into()
         )])
       );
-      assert_format!(backend, uri, None);
-      let messages = environment.take_stderr_messages();
-      assert!(messages.iter().any(|message| message.contains("Unknown plugin 'guessed'")), "{messages:?}");
+      let err = restricted_format(&environment, &session, "input", None).await.unwrap_err();
+      assert!(format!("{err:#}").contains("Unknown plugin 'guessed'"), "{err:#}");
+      session.shutdown().await;
+      environment.take_stderr_messages();
       backend.shutdown().await.unwrap();
       handler.await.unwrap();
     }));
@@ -2108,7 +2108,11 @@ done
 
         let rust: Uri = "file:///file.rs".parse().unwrap();
         did_open!(backend, rust, "abc");
-        assert_format!(backend, rust, None);
+        assert_format!(
+          backend,
+          rust,
+          Some(vec![TextEdit::new(Range::new(Position::new(0, 0), Position::new(0, 3)), "ABC".into())])
+        );
         backend
           .did_change_workspace_folders(
             serde_json::from_value(serde_json::json!({
