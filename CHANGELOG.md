@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.69.0] - 2026-12-19
+
 ### Changed
 
 - The language server downloads files without prompting. Formatting can run configured process plugins and `exec` commands with or without a workspace folder. Only format files whose configuration you trust. Hover and completion cannot launch process plugins. [#187](https://github.com/kjanat/kprint/pull/187)
@@ -240,7 +242,8 @@
 - kprint re-checks a cached remote configuration file after an hour, or after an immutable response's `max-age`. When the check fails, it uses the cached copy.
 - Shell completions complete option values. `--excludes`, `--excludes-override`, `--includes-override` and `--plugins` can repeat, and a bare `--config-discovery` uses the default mode.
 
-[Unreleased]: https://github.com/kjanat/kprint/compare/0.68.0...HEAD
+[Unreleased]: https://github.com/kjanat/kprint/compare/0.69.0...HEAD
+[0.69.0]: https://github.com/kjanat/kprint/compare/0.68.0...0.69.0
 [0.68.0]: https://github.com/kjanat/kprint/compare/0.67.0...0.68.0
 [0.67.0]: https://github.com/kjanat/kprint/compare/0.66.0...0.67.0
 [0.66.0]: https://github.com/kjanat/kprint/compare/0.65.0...0.66.0
