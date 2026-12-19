@@ -6,6 +6,7 @@ mod public;
 mod wasm;
 
 pub use builtin_exec::ExecFormatter;
+pub(super) use builtin_exec::SetupState;
 pub use builtin_exec::create_builtin_exec_plugin;
 #[cfg(windows)]
 pub use builtin_exec::find_with_path_ext;

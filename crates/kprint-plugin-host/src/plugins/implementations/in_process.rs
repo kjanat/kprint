@@ -33,6 +33,7 @@ pub trait InProcessHandler: 'static {
   type Configuration: Serialize + Clone + Send + Sync;
   const ACCEPTS_UNTRUSTED_CONFIGURATION: bool = false;
 
+  async fn shutdown(&self) {}
   fn plugin_info(&self) -> PluginInfo;
   fn license_text(&self) -> String;
   /// Resolves a configuration whose file patterns are relative to `base_dir`.
@@ -51,15 +52,13 @@ pub trait InProcessHandler: 'static {
 /// Runs an [`InProcessHandler`] inside the dprint process.
 pub struct InProcessPlugin<THandler: InProcessHandler> {
   info: PluginInfo,
-  // a constructor rather than the handler itself because a plugin must be
-  // `Send + Sync`, which handlers needn't be
-  create_handler: Box<dyn Fn() -> THandler + Send + Sync>,
+  create_handler: Box<dyn Fn() -> THandler>,
   config_schema: &'static str,
   built_in: &'static BuiltInFormatter,
 }
 
 impl<THandler: InProcessHandler> InProcessPlugin<THandler> {
-  pub fn new(create_handler: impl Fn() -> THandler + Send + Sync + 'static, config_schema: &'static str, built_in: &'static BuiltInFormatter) -> Self {
+  pub fn new(create_handler: impl Fn() -> THandler + 'static, config_schema: &'static str, built_in: &'static BuiltInFormatter) -> Self {
     Self {
       info: create_handler().plugin_info(),
       create_handler: Box::new(create_handler),
@@ -194,6 +193,6 @@ impl<THandler: InProcessHandler> InitializedPlugin for InitializedInProcessPlugi
   }
 
   async fn shutdown(&self) {
-    // nothing runs in the background
+    self.handler.shutdown().await;
   }
 }

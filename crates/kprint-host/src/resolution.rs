@@ -438,6 +438,7 @@ pub struct PluginsScope<TEnvironment: Environment> {
   pub config: Option<Rc<ResolvedConfig>>,
   pub plugins: IndexMap<String, Rc<PluginWithConfig>>,
   pub plugin_name_maps: PluginNameResolutionMaps,
+  pub(crate) exclusion_inputs: Vec<crate::plugins::ExclusionInput>,
   global_config_diagnostics: Vec<GlobalConfigDiagnostic>,
   cached_editor_file_matcher: RefCell<Option<FileMatcher<TEnvironment>>>,
   /// The configuration files of their own the plugins were passed, and the
@@ -461,6 +462,7 @@ impl<TEnvironment: Environment> PluginsScope<TEnvironment> {
       editor_policy: EditorPolicy::current(),
       config: Some(config),
       plugin_name_maps,
+      exclusion_inputs: Vec::new(),
       plugins: plugins.into_iter().map(|p| (p.name().to_string(), p)).collect(),
       global_config_diagnostics,
       cached_editor_file_matcher: Default::default(),
@@ -709,6 +711,12 @@ impl<TEnvironment: Environment> PluginsScope<TEnvironment> {
     self.format_from(request, None, language_id)
   }
 
+  fn retain_eligible_formatters(&self, names: &mut Vec<String>) {
+    if self.editor_policy.as_ref().is_some_and(EditorPolicy::skip_builtin_exec) {
+      names.retain(|name| !self.get_plugin(name).plugin.built_in().is_some_and(|formatter| formatter.name == "exec"));
+    }
+  }
+
   fn range_support(&self, plugin_names: &[String]) -> Option<bool> {
     let mut result = Some(true);
     for name in plugin_names {
@@ -733,7 +741,7 @@ impl<TEnvironment: Environment> PluginsScope<TEnvironment> {
     {
       return None;
     }
-    let route = if let Some(language) = synthetic_language {
+    let mut route = if let Some(language) = synthetic_language {
       let language = language.trim().to_ascii_lowercase();
       let extensions = if language == "bash" {
         // Editor language IDs have historically used the Shell family's .sh.
@@ -758,6 +766,10 @@ impl<TEnvironment: Environment> PluginsScope<TEnvironment> {
       }
       self.path_format_route(file_path, file_bytes, None)
     };
+    self.retain_eligible_formatters(&mut route.plugin_names);
+    if route.plugin_names.is_empty() {
+      return None;
+    }
     let range_support = self.range_support(&route.plugin_names);
     Some(EditorFormatSelection { route, range_support })
   }
@@ -914,9 +926,10 @@ impl<TEnvironment: Environment> PluginsScope<TEnvironment> {
   }
 
   fn format_from(self: &Rc<Self>, request: HostFormatRequest, embedder: Option<Embedder>, language_id: Option<&str>) -> LocalBoxFuture<'static, FormatResult> {
-    let Some(route) = self.host_format_route(&request, embedder.as_ref()) else {
+    let Some(mut route) = self.host_format_route(&request, embedder.as_ref()) else {
       return std::future::ready(Ok(None)).boxed_local();
     };
+    self.retain_eligible_formatters(&mut route.plugin_names);
     let legacy_path = matches!(&request.target, HostFormatTarget::Path(_));
     let input = HostFormatInput {
       file_bytes: request.file_bytes,
@@ -1861,6 +1874,7 @@ pub async fn get_plugins_scope_from_args<TEnvironment: Environment>(
     Err(ResolveConfigError::Other(err)) if err.is::<EditorApprovalRequired>() => Err(err.into()),
     // ignore
     Err(_) => Ok(PluginsScope {
+      exclusion_inputs: Vec::new(),
       environment: environment.clone(),
       editor_policy: EditorPolicy::current(),
       embedded_formats: Rc::new(tokio::sync::Semaphore::new(environment.max_threads().max(1))),
@@ -1899,6 +1913,7 @@ async fn resolve_plugins_scope_for_files<TEnvironment: Environment>(
   let resolve = resolve_plugins_scope_inner(&config, environment, plugin_resolver, inputs);
   if let Some(policy) = EditorPolicy::current() {
     let approval = ProcessPluginConfiguration {
+      is_global: config.origin.is_global,
       source: config.origin.source.display(),
       fingerprint: get_sha256_checksum(format!("{config:?}").as_bytes()),
     };
@@ -2050,7 +2065,10 @@ async fn resolve_plugins_scope_inner<TEnvironment: Environment>(
     }
   }
 
-  Ok(PluginsScope::new(environment.clone(), plugins, config.clone(), global_config_result.diagnostics)?.with_plugin_config_files(plugin_config_files))
+  let mut scope =
+    PluginsScope::new(environment.clone(), plugins, config.clone(), global_config_result.diagnostics)?.with_plugin_config_files(plugin_config_files);
+  scope.exclusion_inputs = resolved.exclusion_inputs;
+  Ok(scope)
 }
 
 /// Gets which files the plugin formats and its resolved configuration. A

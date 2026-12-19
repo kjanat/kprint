@@ -47,17 +47,29 @@ pub static BUILT_IN: BuiltInFormatter = BuiltInFormatter {
 
 /// Creates the built-in exec when the reference is to the exec plugin, in any
 /// release.
-pub fn create_builtin_exec_plugin<TEnvironment: Environment>(environment: &TEnvironment, reference: &PluginSourceReference) -> Option<Box<dyn Plugin>> {
+pub fn create_builtin_exec_plugin<TEnvironment: Environment>(
+  environment: &TEnvironment,
+  reference: &PluginSourceReference,
+  setup: &SetupState,
+) -> Option<Box<dyn Plugin>> {
   if !is_exec_plugin_reference(reference) {
     return None;
   }
   log_debug!(environment, "Using the built-in exec for {}", reference.display());
-  Some(Box::new(ExecFormatter::default()))
+  Some(Box::new(ExecFormatter::with_setup(setup.clone())))
 }
 
 /// The host's command formatter. Its input contract and schema are defined by
 /// `kprint_config::exec::input`, independently of any external plugin release.
 pub type ExecFormatter = InProcessPlugin<handler::ExecHandler>;
+
+pub(crate) use handler::SetupState;
+
+impl ExecFormatter {
+  pub(crate) fn with_setup(setup: SetupState) -> Self {
+    Self::new(move || handler::ExecHandler::with_setup(setup.clone()), input::exec_config_schema(), &BUILT_IN)
+  }
+}
 
 impl Default for ExecFormatter {
   fn default() -> Self {
@@ -331,7 +343,7 @@ mod test {
     for text in EXEC_REFERENCES {
       let reference = parse_reference(text, &environment);
       assert!(is_exec_plugin_reference(&reference), "{}", text);
-      assert!(create_builtin_exec_plugin(&environment, &reference).is_some(), "{}", text);
+      assert!(create_builtin_exec_plugin(&environment, &reference, &Default::default()).is_some(), "{}", text);
     }
   }
 
@@ -351,7 +363,7 @@ mod test {
     ] {
       let reference = parse_reference(text, &environment);
       assert!(!is_exec_plugin_reference(&reference), "{}", text);
-      assert!(create_builtin_exec_plugin(&environment, &reference).is_none(), "{}", text);
+      assert!(create_builtin_exec_plugin(&environment, &reference, &Default::default()).is_none(), "{}", text);
     }
   }
 
@@ -361,7 +373,7 @@ mod test {
     environment.set_env_var("DPRINT_BUILTIN_EXEC", Some("0"));
     for text in EXEC_REFERENCES {
       let reference = parse_reference(text, &environment);
-      assert!(create_builtin_exec_plugin(&environment, &reference).is_some(), "{}", text);
+      assert!(create_builtin_exec_plugin(&environment, &reference, &Default::default()).is_some(), "{}", text);
     }
   }
 }

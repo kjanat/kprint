@@ -16,6 +16,7 @@ pub enum EditorOperation<'a> {
 }
 
 pub struct ProcessPluginConfiguration {
+  pub is_global: bool,
   pub source: String,
   pub fingerprint: String,
 }
@@ -64,6 +65,11 @@ impl EditorPolicy {
 
   pub fn skip_denied_process_plugins(&self) -> bool {
     self.authorizer.skip_denied_process_plugins()
+  }
+
+  /// Only the user-level fallback may run built-in commands outside a workspace.
+  pub fn skip_builtin_exec(&self) -> bool {
+    self.skip_denied_process_plugins() && !self.config.as_ref().is_some_and(|config| config.is_global)
   }
 
   pub async fn scope<T>(self, future: impl Future<Output = T>) -> T {

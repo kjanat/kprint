@@ -103,6 +103,7 @@ impl<TEnvironment: Environment> HostSession<TEnvironment> {
     if let Some(existing_scope) = cell.as_ref()
       && existing_scope.config.as_deref() == Some(&config)
       && !existing_scope.plugin_config_files_changed()
+      && !self.plugin_resolver.exclusions_changed(&existing_scope.exclusion_inputs)
     {
       return Ok(existing_scope.clone());
     }

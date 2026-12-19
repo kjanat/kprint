@@ -111,7 +111,7 @@ These are dprint's, and call `dprint`, which every method above installs besides
 
 One language server can format files across workspace folders. It finds the nearest configuration for each file. In clients with notebook support, it formats a cell using the formatter for the cell's language when the notebook is included and has a formatter. New unsaved documents use the first workspace folder or your home directory.
 
-The language server downloads files and follows redirects without prompting. **Only open trusted folders as workspaces.** Formatting a document inside an active workspace folder can run process plugins and `exec` commands without confirmation. Outside those folders, or when the editor supplies no workspace root, the server disables process execution. Hover and completion never launch process plugins.
+The language server downloads files and follows redirects without prompting. **Only open trusted folders as workspaces.** Formatting a document inside an active workspace folder can run process plugins and `exec` commands without confirmation. Outside those folders, including when the editor supplies no workspace root, the server skips process plugins and project `exec` commands. If no project configuration applies, the server can run built-in `exec` commands from your global configuration. Hover and completion never launch process plugins.
 
 Commands from untrusted remote configurations require local permission through `playWithFire`. Pinning a remote configuration by checksum in a trusted configuration also grants trust to those exact bytes. Its commands can run without `playWithFire`.
 

@@ -4,9 +4,9 @@ Use `kprint lsp` for standard LSP formatting. One server finds each document's c
 
 Pass only trusted folders to `kprint lsp` through `workspaceFolders` or the fallback `rootUri`. Send folder changes through `workspace/didChangeWorkspaceFolders`. Formatting inside these folders can run processes without prompting. Hover and completion can download schemas but cannot start process plugins. The [editor settings](/install#editor-extensions) apply to the schema 5 commands.
 
-Each workspace folder owns its process plugins and persistent `exec` workers. Removing a folder cancels its pending formatting requests and shuts down those workers, including workers waiting for a reply. Other folders keep their workers, even when they share the same configuration. Adding the folder again starts a fresh session.
+Each workspace folder owns its process plugins and persistent `exec` workers. Removing a folder cancels its pending formatting requests and shuts down those workers, including workers waiting for a reply. Other folders keep their workers, even when they share the same configuration. Adding the folder again starts a fresh session. Identical `setupCommand` invocations in the same working directory share one setup attempt and retry history across sessions.
 
-Restricted requests skip process plugins and matching `exec` steps. Wasm formatters and their schemas remain available. When a process plugin has no cached metadata, kprint uses its manifest’s `configKey` to identify disabled embedded routes. If omitted, kprint strips the `dprint-plugin-` prefix and converts hyphenated or underscored names to camel case. Plugins with a different configuration key should declare it in their manifest.
+Outside active folders, formatting skips process plugins and project `exec` steps before checking range support and formatter diagnostics. If kprint falls back to the user's global configuration, its built-in `exec` commands can still run. Wasm formatters and their schemas remain available. When a process plugin has no cached metadata, kprint uses its manifest’s `configKey` to identify disabled embedded routes. If omitted, kprint strips the `dprint-plugin-` prefix and converts hyphenated or underscored names to camel case. Plugins with a different configuration key should declare it in their manifest.
 
 Note: Schema version 5 was introduced in dprint 0.25
 

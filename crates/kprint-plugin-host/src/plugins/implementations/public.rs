@@ -125,12 +125,11 @@ pub async fn create_plugin<TEnvironment: Environment>(
     Err(err) => {
       log_debug!(
         environment,
-        "Error getting plugin from cache. Forgetting from cache and retrying. Message: {}",
+        "Error getting plugin from cache. Refreshing and retrying. Message: {}",
         err.to_string()
       );
 
-      // forget and try again
-      plugin_cache.forget_and_recreate(plugin_reference).await?
+      plugin_cache.refresh(plugin_reference).await?
     }
   };
 
@@ -188,12 +187,11 @@ pub async fn create_plugin<TEnvironment: Environment>(
       let cache_item = if !environment.path_exists(&cache_item.file_path) {
         log_debug!(
           environment,
-          "Could not find process plugin at {}. Forgetting from cache and retrying.",
+          "Could not find process plugin at {}. Refreshing and retrying.",
           cache_item.file_path.display()
         );
 
-        // forget and try again
-        plugin_cache.forget_and_recreate(plugin_reference).await?
+        plugin_cache.refresh(plugin_reference).await?
       } else {
         cache_item
       };
@@ -298,7 +296,7 @@ impl<TEnvironment: Environment> WasmModuleLoader<TEnvironment> {
   /// Loads from the build's module file with `load`.
   ///
   /// The file can be missing or fail to load (ex. the cache file is
-  /// corrupt). When that happens, this forgets the cache, sets the plugin up
+  /// corrupt). When that happens, this refreshes the cache, sets the plugin up
   /// again, and tries once more.
   async fn load_from_cache<T: Send + 'static>(&self, load: fn(&TEnvironment, &Path) -> Result<T>) -> Result<T> {
     // Each build's module is a file of its own that no other build replaces,
@@ -306,6 +304,7 @@ impl<TEnvironment: Environment> WasmModuleLoader<TEnvironment> {
     let result = match self.load_in_background(load, self.file_path.clone()).await {
       Ok(module) => Ok(module),
       Err(err) => {
+        let _guard = self.plugin_cache.lock_resolution(&self.plugin_reference.path_source).await;
         // Another dprint process may have set up a different build since this
         // run created the plugin (ex. a local plugin that was rebuilt while
         // `dprint lsp` runs), which removes this build's module. That build
@@ -319,10 +318,10 @@ impl<TEnvironment: Environment> WasmModuleLoader<TEnvironment> {
         }
         log_debug!(
           self.environment,
-          "Error loading Wasm plugin from cache. Forgetting from cache and retrying. Message: {:#}",
+          "Error loading Wasm plugin from cache. Refreshing and retrying. Message: {:#}",
           err
         );
-        match self.plugin_cache.forget_and_recreate(&self.plugin_reference).await {
+        match self.plugin_cache.refresh(&self.plugin_reference).await {
           // the source is a different plugin now (ex. a url without a checksum
           // that serves a new version), which stays cached for the next run
           Ok(cache_item) if cache_item.build_id != self.build_id => {
@@ -336,7 +335,10 @@ impl<TEnvironment: Environment> WasmModuleLoader<TEnvironment> {
     match result {
       Ok(module) => Ok(module),
       Err(err) => {
-        if let Err(forget_err) = self.plugin_cache.forget(&self.plugin_reference).await {
+        let _guard = self.plugin_cache.lock_resolution(&self.plugin_reference.path_source).await;
+        if self.plugin_cache.cached_build_id(&self.plugin_reference) == Some(self.build_id)
+          && let Err(forget_err) = self.plugin_cache.forget(&self.plugin_reference).await
+        {
           log_debug!(self.environment, "Error forgetting {}: {:#}", self.plugin_reference.display(), forget_err);
         }
         Err(err).with_context(|| format!("Error loading plugin {}", self.plugin_reference.display()))
