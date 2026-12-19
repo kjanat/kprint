@@ -1915,7 +1915,9 @@ async fn resolve_plugins_scope_inner<TEnvironment: Environment>(
   inputs: Option<&[PathBuf]>,
 ) -> Result<PluginsScope<TEnvironment>, ResolvePluginsError> {
   // resolve the plugins
-  let mut plugins = filter_duplicate_plugin_names(plugin_resolver.resolve_plugins(config.plugins.sources.clone()).await?);
+  let resolved = plugin_resolver.resolve_plugins_with_exclusions(config.plugins.sources.clone()).await?;
+  let mut plugins = filter_duplicate_plugin_names(resolved.plugins);
+  let excluded_keys = resolved.excluded_keys;
   // Configuration resolution has already filtered remote commands and applied
   // inheritance. An explicit exec alias determines its formatter-chain order.
   if config.plugins.config.contains_key("exec") && !plugins.iter().any(|plugin| plugin.info().config_key == "exec") {
@@ -1947,6 +1949,12 @@ async fn resolve_plugins_scope_inner<TEnvironment: Environment>(
     plugins_with_config.push((plugin_config, plugin, trusted_only));
   }
 
+  // Excluded plugin tables are not unknown global settings.
+  for key in &excluded_keys {
+    if matches!(config_map.get(key), Some(crate::configuration::ConfigMapValue::PluginConfig(_))) {
+      config_map.shift_remove(key);
+    }
+  }
   // now get global config
   let global_config_result = get_global_config(config_map);
   let global_config = global_config_result.config;
@@ -2026,7 +2034,9 @@ async fn resolve_plugins_scope_inner<TEnvironment: Environment>(
   }
   for plugin in &plugins {
     for (extension, embedded_key) in plugin.embedded_plugin_keys() {
-      if !plugins.iter().any(|other| other.info().config_key == embedded_key) {
+      // Route lookup already filters missing plugins. Keep an empty explicit
+      // route empty, and continue diagnosing unrelated misspellings.
+      if !excluded_keys.contains(embedded_key) && !plugins.iter().any(|other| other.info().config_key == embedded_key) {
         return Err(
           anyhow::anyhow!(
             "{}.embedded.{}: Unknown plugin '{}'. Expected the configuration key of a plugin in the configuration (ex. \"typescript\").",

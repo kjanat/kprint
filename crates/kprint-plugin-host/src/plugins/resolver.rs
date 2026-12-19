@@ -28,6 +28,29 @@ use crate::plugins::PluginSourceReference;
 use crate::plugins::referenced_plugin_name;
 use crate::utils::AsyncMutex;
 
+/// A configuration key unavailable in a restricted editor session.
+#[derive(Debug, thiserror::Error)]
+#[error("Process plugin '{0}' is disabled in this editor request")]
+pub(crate) struct ExcludedProcessPlugin(String);
+
+impl ExcludedProcessPlugin {
+  /// Report a known config key without requesting an executable artifact.
+  /// Legacy editor denials still go through normal authorization.
+  pub(crate) fn check(key: impl FnOnce() -> String) -> Result<()> {
+    if EditorPolicy::current().is_some_and(|policy| policy.skip_denied_process_plugins()) {
+      let key = key();
+      return Err(anyhow::Error::new(EditorApprovalRequired(key.clone())).context(Self(key)));
+    }
+    Ok(())
+  }
+}
+
+#[derive(Default)]
+pub struct ResolvedPlugins {
+  pub plugins: Vec<Rc<PluginWrapper>>,
+  pub excluded_keys: std::collections::HashSet<String>,
+}
+
 pub struct PluginWrapper {
   was_set_up: bool,
   formatting_identity: super::FormattingIdentity,
@@ -188,12 +211,23 @@ pub struct PluginResolver<TEnvironment: Environment> {
 
 impl<TEnvironment: Environment> PluginResolver<TEnvironment> {
   pub fn new(environment: TEnvironment, plugin_cache: PluginCache<TEnvironment>) -> Self {
+    Self::with_cache(environment, Rc::new(plugin_cache))
+  }
+
+  /// Share downloads and cache locks, but isolate live plugins and their workers.
+  pub fn for_workspace(&self) -> Self {
+    let resolver = Self::with_cache(self.environment.clone(), self.plugin_cache.clone());
+    resolver.set_reload_plugins(self.reload_plugins.get());
+    resolver
+  }
+
+  fn with_cache(environment: TEnvironment, plugin_cache: Rc<PluginCache<TEnvironment>>) -> Self {
     PluginResolver {
       reload_plugins: Default::default(),
       reloaded: Default::default(),
       warned_untrusted: Default::default(),
       environment,
-      plugin_cache: Rc::new(plugin_cache),
+      plugin_cache,
       memory_cache: Default::default(),
       wasm_module_creator: Default::default(),
       next_config_id: Default::default(),
@@ -281,31 +315,36 @@ impl<TEnvironment: Environment> PluginResolver<TEnvironment> {
   }
 
   pub async fn resolve_plugins(self: &Rc<Self>, plugin_references: Vec<PluginSourceReference>) -> Result<Vec<Rc<PluginWrapper>>> {
-    // Keep approval waits under the caller's editor policy and drop them
-    // with the request. Spawning here would detach them on cancellation.
+    Ok(self.resolve_plugins_with_exclusions(plugin_references).await?.plugins)
+  }
+
+  /// Keep exclusions local to this resolution, including across concurrent requests.
+  pub async fn resolve_plugins_with_exclusions(self: &Rc<Self>, plugin_references: Vec<PluginSourceReference>) -> Result<ResolvedPlugins> {
+    let mut resolved = ResolvedPlugins::default();
+    // Keep editor work under the caller's policy and cancel it with the request.
     if let Some(policy) = EditorPolicy::current() {
       let plugins = plugin_references.into_iter().map(|reference| self.resolve_plugin(reference));
-      return future::join_all(plugins)
-        .await
-        .into_iter()
-        .filter(|result| {
-          // A restricted LSP request can still use schemas and formatters from
-          // other plugins. Preserve setup errors and legacy editor denials.
-          !matches!(result, Err(err) if err.is::<EditorApprovalRequired>() && policy.skip_denied_process_plugins())
-        })
-        .collect();
+      for result in future::join_all(plugins).await {
+        match result {
+          Err(err) if err.is::<EditorApprovalRequired>() && policy.skip_denied_process_plugins() => {
+            if let Some(excluded) = err.downcast_ref::<ExcludedProcessPlugin>() {
+              resolved.excluded_keys.insert(excluded.0.clone());
+            }
+          }
+          other => resolved.plugins.push(other?),
+        }
+      }
+      return Ok(resolved);
     }
     let handles = plugin_references.into_iter().map(|reference| {
       let resolver = self.clone();
       kprint_async_runtime::spawn(async move { resolver.resolve_plugin(reference).await })
     });
     let results = future::join_all(handles).await;
-    let mut plugins = Vec::with_capacity(results.len());
     for result in results {
-      plugins.push(result??);
+      resolved.plugins.push(result??);
     }
-
-    Ok(plugins)
+    Ok(resolved)
   }
 
   /// Sets up a versioned npm plugin for `dprint add` — downloads, resolves the
@@ -382,6 +421,7 @@ impl<TEnvironment: Environment> PluginResolver<TEnvironment> {
     if plugin.is_process_plugin()
       && let super::FormattingIdentity::Artifact { checksum } = plugin.formatting_identity()
     {
+      ExcludedProcessPlugin::check(|| plugin.info().config_key.clone())?;
       authorize_process_plugin(&plugin_reference.display(), checksum).await?;
     }
     Ok(plugin)

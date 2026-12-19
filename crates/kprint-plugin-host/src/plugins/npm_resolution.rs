@@ -666,6 +666,7 @@ async fn try_resolve_process_plugin_per_platform_tarball(
 
   let plugin_file = parse_process_plugin_file(plugin_json_bytes).context("Failed to parse process plugin manifest (plugin.json)")?;
   crate::plugins::implementations::reject_external_exec(&plugin_file.name)?;
+  plugin_file.check_editor_policy()?;
   let os_path = get_process_plugin_os_path(&plugin_file, environment)?;
 
   if !os_path.reference.starts_with("npm:") {
