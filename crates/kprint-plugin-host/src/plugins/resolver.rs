@@ -382,6 +382,7 @@ impl<TEnvironment: Environment> PluginResolver<TEnvironment> {
         if let Some(plugin) = create_builtin_markdown_plugin(&self.environment, &plugin_reference) {
           return Ok(Rc::new(PluginWrapper::new(plugin)));
         }
+        let _guard = self.plugin_cache.lock_resolution(&plugin_reference.path_source).await;
         if self.reload_plugins.get()
           && (plugin_reference.path_source.is_remote()
             || matches!(&plugin_reference.path_source, crate::utils::PathSource::Npm(npm) if npm.specifier.version.is_some()))
@@ -433,6 +434,22 @@ mod lifecycle_tests {
   use super::*;
   use crate::environment::TestEnvironment;
   use crate::plugins::TestPlugin;
+
+  #[tokio::test]
+  async fn workspace_resolvers_share_cold_setup_but_keep_distinct_plugins() -> Result<()> {
+    let environment = TestEnvironment::new();
+    let url = "https://plugins.example.com/test.wasm";
+    environment.add_remote_file(url, crate::test_helpers::WASM_PLUGIN_BYTES);
+    environment.delay_remote_file(url, Some(std::time::Duration::from_millis(50)));
+    let first = PluginResolver::new(environment.clone(), PluginCache::new(environment.clone()));
+    let second = first.for_workspace();
+    let source = PluginSourceReference::new_remote_from_str(url);
+    let (a, b) = tokio::join!(first.resolve_plugin(source.clone()), second.resolve_plugin(source));
+    assert!(!Rc::ptr_eq(&a?, &b?));
+    assert_eq!(environment.remote_file_download_count(url), 1);
+    environment.clear_logs();
+    Ok(())
+  }
 
   #[tokio::test]
   async fn direct_exec_is_cached_and_retired_only_after_its_owners_release_it() {
