@@ -342,7 +342,7 @@ pub fn resolve_url_or_file_path_to_path_source(url_or_file_path: &str, base: &Pa
   })
 }
 
-fn try_parse_url(url_or_file_path: &str) -> Option<Url> {
+pub fn try_parse_url(url_or_file_path: &str) -> Option<Url> {
   if is_absolute_windows_file_path(url_or_file_path) {
     return None;
   }

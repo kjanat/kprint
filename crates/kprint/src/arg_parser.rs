@@ -710,9 +710,14 @@ fn validate_plugin_args_when_no_files(plugins: &[String]) -> Result<()> {
       kprint_platform::utils::validate_plugin_extension(&parsed.specifier, plugin)?;
       continue;
     }
-    let lower_plugin = plugin.to_lowercase();
-    let is_valid_plugin =
-      lower_plugin.ends_with(".wasm") || lower_plugin.ends_with(".json") || lower_plugin.contains(".wasm@") || lower_plugin.contains(".json@");
+    let path = kprint_platform::utils::parse_checksum_path_or_url(plugin).path_or_url;
+    let is_valid_plugin = match kprint_platform::utils::try_parse_url(&path) {
+      Some(url) if !url.cannot_be_a_base() => kprint_platform::utils::PathSource::new_remote(url).plugin_kind().is_some(),
+      _ => {
+        let lower = path.to_ascii_lowercase();
+        lower.ends_with(".wasm") || lower.ends_with(".json")
+      }
+    };
     if !is_valid_plugin {
       let start_message = format!(
         "{} was specified as a plugin, but it doesn't look like one. Plugins must have a .wasm or .json extension.",
@@ -1161,11 +1166,23 @@ mod test {
   }
 
   #[test]
-  fn stdin_files_accepts_builtin_and_npm_plugins() {
-    for plugin in ["exec", "npm:@dprint/typescript"] {
+  fn stdin_files_preserves_plugin_references() {
+    for plugin in [
+      "exec",
+      "npm:@dprint/typescript",
+      "https://example.com/plugin.wasm?version=1",
+      "https://example.com/plugin.json?user=a@b#release",
+      "https://example.com/plugin.wasm@abc",
+    ] {
       let args = to_string_args(vec!["fmt", "--stdin-files", "--plugins", plugin]);
       assert_eq!(parse_args(args, TestStdInReader::from("src/index.ts")).unwrap().plugins, [plugin]);
     }
+  }
+
+  #[test]
+  fn plugin_extension_in_query_does_not_authorize_an_invalid_path() {
+    let args = to_string_args(vec!["fmt", "--stdin-files", "--plugins", "https://example.com/file.txt?name=plugin.wasm"]);
+    assert!(parse_args(args, TestStdInReader::default()).is_err());
   }
 
   #[test]
