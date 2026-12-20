@@ -6,8 +6,8 @@ layout: layouts/documentation.njk
 
 # Command Line Interface (CLI)
 
-```text
-kprint <command> [options] [--] [files...]
+```sh
+kprint '<command>' [options] [--] [files...]
 ```
 
 ## Installing and Setup/Initialization
