@@ -11,7 +11,7 @@ Stable releases start in Beepboop's `main` stream, through its dashboard or CLI.
 
 The `release.published` event runs Docker, Homebrew, Scoop, and AUR distribution. It does not start a second npm publication. Scheduled and manually requested nightlies retain the `nightly` npm tag and Docker path; `preview.yml` keeps its existing preview flow.
 
-All workspace crates inherit the same version. npm packaging reads that version by default. Preview and nightly builds set their version in the workspace manifest and refresh the lockfile before running locked builds. Stable releases use `latest` and prereleases use `next`.
+All workspace crates inherit the same version. npm packaging reads that version by default. Preview and nightly builds override the workspace version and let Cargo refresh the lockfile during the build. Stable release builds use the prepared lockfile with `--locked`. Stable releases use `latest` and prereleases use `next`.
 
 ## Retrying a failed release
 

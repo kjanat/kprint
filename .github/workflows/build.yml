@@ -38,6 +38,7 @@ jobs:
       TARGET: ${{ matrix.target }}
       BUILD: ${{ matrix.build }}
       PROFILE: ${{ inputs.profile }}
+      BUILD_VERSION: ${{ inputs.version }}
       GLIBC: ${{ matrix.glibc }}
       IMAGE: ${{ matrix.image }}
       CARGO_INCREMENTAL: 0
@@ -50,7 +51,6 @@ jobs:
         if: matrix.build != 'freebsd-vm'
       - name: Set the workspace version
         if: inputs.version != '' && matrix.build != 'freebsd-vm'
-        env: { BUILD_VERSION: "${{ inputs.version }}" }
         run: sh .github/scripts/workspace-version.sh "${BUILD_VERSION}"
       # a cache saved for a tag is only restored for that tag, so a release
       # would just push the caches branches restore out of the 10 GB limit
@@ -77,7 +77,6 @@ jobs:
       - name: Build and test in FreeBSD
         if: matrix.build == 'freebsd-vm'
         uses: vmactions/freebsd-vm@811efaaac0668df8bfb8308c3ec997b5ab50037b # v1.6.0
-        env: { BUILD_VERSION: "${{ inputs.version }}" }
         with:
           envs: PROFILE BUILD_VERSION
           release: "14.4"
@@ -98,11 +97,13 @@ jobs:
             release=''
             [ "${PROFILE}" = release ] && release=--release
             rustup show active-toolchain
+            lock_flag=--locked
             if [ -n "${BUILD_VERSION:-}" ]; then
+              lock_flag=''
               sh .github/scripts/workspace-version.sh "${BUILD_VERSION}"
             fi
-            cargo build -p kprint -p test-process-plugin --locked --target "${target}" ${release}
-            cargo test --locked --target "${target}" --all-features ${release}
+            cargo build -p kprint -p test-process-plugin ${lock_flag:+"$lock_flag"} --target "${target}" ${release}
+            cargo test ${lock_flag:+"$lock_flag"} --target "${target}" --all-features ${release}
             sh .github/scripts/freebsd-smoke.sh "target/${target}/${PROFILE}/kprint"
             if [ "${PROFILE}" = release ]; then
               # the binary is all packaging needs, so it's all that's copied back

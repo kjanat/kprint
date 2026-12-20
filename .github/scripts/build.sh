@@ -12,6 +12,12 @@ case "${PROFILE}" in
 		;;
 esac
 
+# Preview and nightly jobs override the manifest version in their checkout.
+lock_flag=--locked
+if [[ -n "${BUILD_VERSION:-}" ]]; then
+	lock_flag=''
+fi
+
 # cargo-zigbuild takes the glibc version to link against as a suffix of the target.
 cargo_target="${TARGET}"
 cargo=cargo
@@ -63,12 +69,12 @@ setup() {
 
 build() {
 	case "${BUILD}" in
-		cargo) cargo build -p kprint --locked --target "${TARGET}" ${release:+--release} ;;
-		zigbuild) cargo zigbuild -p kprint --locked --target "${cargo_target}" ${release:+--release} ;;
-		cross) cross build -p kprint --locked --target "${TARGET}" ${release:+--release} ;;
+		cargo) cargo build -p kprint ${lock_flag:+"$lock_flag"} --target "${TARGET}" ${release:+--release} ;;
+		zigbuild) cargo zigbuild -p kprint ${lock_flag:+"$lock_flag"} --target "${cargo_target}" ${release:+--release} ;;
+		cross) cross build -p kprint ${lock_flag:+"$lock_flag"} --target "${TARGET}" ${release:+--release} ;;
 		musl-image)
 			docker run --rm --volume "${PWD}:/home/rust/src" --workdir /home/rust/src "${IMAGE:?}" \
-				bash -c "rustup target add ${TARGET} && cargo build -p kprint --locked --target ${TARGET} ${release:+--release}"
+				bash -c "rustup target add ${TARGET} && cargo build -p kprint ${lock_flag} --target ${TARGET} ${release:+--release}"
 			sudo chown -R "$(id -u):$(id -g)" target
 			;;
 		*)
@@ -86,8 +92,8 @@ check_glibc() {
 }
 
 run_tests() {
-	"${cargo}" build -p test-process-plugin --locked --target "${cargo_target}" ${release:+--release}
-	"${cargo}" test --locked --target "${cargo_target}" --all-features ${release:+--release}
+	"${cargo}" build -p test-process-plugin ${lock_flag:+"$lock_flag"} --target "${cargo_target}" ${release:+--release}
+	"${cargo}" test ${lock_flag:+"$lock_flag"} --target "${cargo_target}" --all-features ${release:+--release}
 }
 
 package() {

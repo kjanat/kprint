@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 
-# Read the workspace version, or apply an override before a locked build.
+# Read the workspace version, or apply an override in a build checkout.
 version=$(awk '
   /^\[/ { workspace = ($0 ~ /^\[workspace\.package\][[:space:]]*$/) }
   workspace && /^[[:space:]]*version[[:space:]]*=/ {
@@ -39,4 +39,3 @@ awk -v version="$1" '
   { print }
 ' Cargo.toml >"$manifest"
 cat "$manifest" >Cargo.toml
-cargo update --workspace
