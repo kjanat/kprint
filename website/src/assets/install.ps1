@@ -5,13 +5,8 @@
 $ErrorActionPreference = 'Stop'
 
 $Version = $args.Length -gt 0 ? $args.Get(0) : $null;
-$DprintIsWindows = $IsWindows -or $PSVersionTable.PSEdition -ne 'Core'
-
-$BinDir = switch ($env:DPRINT_INSTALL) {
-	{ $_ -ne $null } { Join-Path $env:DPRINT_INSTALL "bin" }
-	{ $DprintIsWindows } { Join-Path $Home ".dprint" "bin" }
-	default { Join-Path $Home ".dprint" "bin" }
-}
+$InstallDir = $env:KPRINT_INSTALL ?? $env:DPRINT_INSTALL
+$BinDir = $InstallDir ? (Join-Path $InstallDir "bin") : (Join-Path $Home ".dprint" "bin")
 $KprintZip = Join-Path $BinDir "kprint.zip"
 $KprintExe = Join-Path $BinDir "kprint.exe"
 $AliasExe = Join-Path $BinDir "dprint.exe"

@@ -74,7 +74,7 @@ pub async fn init_config_file<TEnvironment: crate::environment::InitEnvironment>
       let directory = crate::configuration::resolve_global_config_dir(environment).with_context(|| {
         concat!(
           "Could not find system config directory. ",
-          "Maybe specify the DPRINT_CONFIG_DIR environment ",
+          "Maybe specify the KPRINT_CONFIG_DIR environment ",
           "variable to say where to store the global dprint configuration file."
         )
       })?;
@@ -2461,7 +2461,7 @@ fn select_editor_args(env: &impl Environment) -> Vec<String> {
       }
     }
   }
-  if let Some(value) = try_parse_env_var(env, "DPRINT_EDITOR") {
+  if let Some(value) = try_parse_env_var(env, "KPRINT_EDITOR") {
     return value;
   }
   if let Some(value) = try_parse_env_var(env, "VISUAL") {
@@ -3652,7 +3652,7 @@ Created {}",
         });
       })
       .build();
-    environment.set_env_var("DPRINT_CONFIG_DIR", Some("/custom/config"));
+    environment.set_env_var("KPRINT_CONFIG_DIR", Some("/custom/config"));
     let expected_text = environment.clone().run_in_runtime({
       let environment = environment.clone();
       async move {
@@ -5137,7 +5137,7 @@ text",
         config.add_includes("**/*.txt");
       })
       .build();
-    environment.set_env_var("DPRINT_EDITOR", Some("vim"));
+    environment.set_env_var("KPRINT_EDITOR", Some("vim"));
     environment.set_run_command_result(Ok(Some(0)));
 
     run_test_cli(vec!["config", "edit"], &environment).unwrap();
@@ -5197,7 +5197,7 @@ text",
         config.add_includes("**/*.txt");
       })
       .build();
-    environment.set_env_var("DPRINT_EDITOR", Some("vim"));
+    environment.set_env_var("KPRINT_EDITOR", Some("vim"));
     environment.set_env_var("VISUAL", Some("emacs"));
     environment.set_env_var("EDITOR", Some("vi"));
     environment.set_run_command_result(Ok(Some(0)));
@@ -5216,7 +5216,7 @@ text",
         config.add_includes("**/*.txt");
       })
       .build();
-    environment.set_env_var("DPRINT_EDITOR", Some("code --wait"));
+    environment.set_env_var("KPRINT_EDITOR", Some("code --wait"));
     environment.set_run_command_result(Ok(Some(0)));
 
     run_test_cli(vec!["config", "edit"], &environment).unwrap();

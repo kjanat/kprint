@@ -204,7 +204,7 @@ mod tests {
   async fn explicit_settings_apply_to_both_protocols_and_check_redirects() {
     use kprint_platform::environment::UrlDownloader;
     let environment = TestEnvironment::new();
-    environment.set_env_var("DPRINT_CONFIG_DIR", Some("/user"));
+    environment.set_env_var("KPRINT_CONFIG_DIR", Some("/user"));
     environment.mk_dir_all("/user").unwrap();
     environment
       .write_file(
@@ -268,7 +268,7 @@ mod tests {
   #[test]
   fn workspace_setting_is_opt_in_and_invalid_values_warn() {
     let environment = TestEnvironment::new();
-    environment.set_env_var("DPRINT_CONFIG_DIR", Some("/user"));
+    environment.set_env_var("KPRINT_CONFIG_DIR", Some("/user"));
     environment.mk_dir_all("/user").unwrap();
     assert!(!EditorSettings::load(&environment).require_workspace);
     for text in [

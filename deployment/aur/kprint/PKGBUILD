@@ -10,8 +10,7 @@ url='https://dprint.kjanat.dev'
 license=('MIT')
 depends=('bzip2' 'gcc-libs' 'glibc' 'xz')
 makedepends=('cargo' 'jq')
-provides=("kprint=${pkgver}" "dprint=${pkgver}")
-conflicts=('dprint' 'dprint-git' 'kprint-bin' 'kprint-git')
+conflicts=('kprint-bin' 'kprint-git')
 options=('!lto')
 _tag="${pkgver}-kjanat"
 source=("${pkgname}-${pkgver}.tar.gz::https://github.com/kjanat/kprint/archive/refs/tags/${_tag}.tar.gz")
@@ -37,8 +36,6 @@ build() {
 package() {
 	cd "kprint-${_tag}" || exit
 	install -Dm0755 target/release/kprint "${pkgdir}/usr/bin/kprint"
-	# for what calls dprint
-	ln -s kprint "${pkgdir}/usr/bin/dprint"
 	install -Dm0644 LICENSE "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE"
 	install -Dm0644 README.md "${pkgdir}/usr/share/doc/${pkgname}/README.md"
 	install -dm0755 "${pkgdir}/usr/share/bash-completion/completions" \

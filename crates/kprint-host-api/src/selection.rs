@@ -16,7 +16,7 @@ impl std::str::FromStr for ConfigDiscovery {
       "false" | "0" => Ok(ConfigDiscovery::Disabled),
       "global" => Ok(ConfigDiscovery::Global),
       "ignore-descendants" => Ok(ConfigDiscovery::IgnoreDescendants),
-      _ => Err(format!("expected 'default', 'ignore-descendants' or 'false', got '{s}'")),
+      _ => Err(format!("expected 'true', 'false', 'global' or 'ignore-descendants', got '{s}'")),
     }
   }
 }

@@ -33,7 +33,7 @@ export function runInstall(): string {
   }
 
   try {
-    if (process.env.DPRINT_SIMULATED_READONLY_FILE_SYSTEM === "1") {
+    if ((process.env.KPRINT_SIMULATED_READONLY_FILE_SYSTEM ?? process.env.DPRINT_SIMULATED_READONLY_FILE_SYSTEM) === "1") {
       console.warn("Simulating readonly file system for testing.");
       throw new Error("Throwing for testing purposes.");
     }
@@ -46,7 +46,7 @@ export function runInstall(): string {
     return targetExecutablePath;
   } catch (err) {
     // this may fail on readonly file systems... in this case, fall back to using the resolved package path
-    if (process.env.DPRINT_DEBUG === "1") {
+    if ((process.env.KPRINT_DEBUG ?? process.env.DPRINT_DEBUG) === "1") {
       console.warn(
         `Failed to copy executable from ${sourceExecutablePath} to ${targetExecutablePath}. Using resolved package path instead.`,
         err,

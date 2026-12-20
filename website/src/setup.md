@@ -70,11 +70,10 @@ kprint keeps compiled plugins and incremental formatting data in its own cache:
 - Windows: `%LOCALAPPDATA%/kprint/cache`.
 
 Set `KPRINT_CACHE_DIR` to an absolute path to override the location.
-`DPRINT_CACHE_DIR` remains a compatibility fallback when `KPRINT_CACHE_DIR` is
-unset or blank. An explicit override takes precedence over Cloudflare detection.
+An explicit override takes precedence over Cloudflare detection.
 `kprint clear-cache` removes the selected directory, so use a dedicated directory.
 The default cache is separate from dprint; existing dprint caches are left in place.
-An explicit `DPRINT_CACHE_DIR` or `KPRINT_CACHE_DIR` can intentionally select a
+An explicit `KPRINT_CACHE_DIR` can intentionally select a
 shared or symlinked directory; `clear-cache` then removes that selected target.
 Automatically selected cache directories must be real directories. Their parent
 may be relocated through a symlink, but the final `cache` or `.kprint` directory
@@ -130,23 +129,23 @@ Additionally, the `NO_PROXY`/`no_proxy` environment variable can be set, which i
 
 kprint downloads plugins via HTTPS. In some cases you may wish to configure this. This is possible via the following environment variables:
 
-- `DPRINT_CERT` - Load certificate authority from PEM encoded file.
-- `DPRINT_TLS_CA_STORE` - Comma-separated list of order dependent certificate stores.
+- `KPRINT_CERT` - Load certificate authority from PEM encoded file.
+- `KPRINT_TLS_CA_STORE` - Comma-separated list of order dependent certificate stores.
   - Possible values: `mozilla` and `system`
   - Defaults to `mozilla,system`
 
 ### Unsafely ignoring certificates
 
-You can unsafely ignore all or some TLS certificates via the `DPRINT_IGNORE_CERTS` environment variable:
+You can unsafely ignore all or some TLS certificates via the `KPRINT_IGNORE_CERTS` environment variable:
 
-- `DPRINT_IGNORE_CERTS=1` - Ignore all TLS certificates.
-- `DPRINT_IGNORE_CERTS=dprint.dev,localhost,[::],127.0.0.1` - Ignore certs from the specified hosts.
+- `KPRINT_IGNORE_CERTS=1` - Ignore all TLS certificates.
+- `KPRINT_IGNORE_CERTS=dprint.dev,localhost,[::],127.0.0.1` - Ignore certs from the specified hosts.
 
 This is very unsafe to do and not recommended. A warning will be displayed on first download when this is done.
 
 ## Limiting Parallelism
 
-By default, kprint only runs for a short period of time and so it will try to take advantage of as many CPU cores as it can. This might be an issue in some scenarios, and so you can limit the amount of parallelism by setting the `DPRINT_MAX_THREADS` environment variable (ex. `DPRINT_MAX_THREADS=4`).
+By default, kprint only runs for a short period of time and so it will try to take advantage of as many CPU cores as it can. This might be an issue in some scenarios, and so you can limit the amount of parallelism by setting the `KPRINT_MAX_THREADS` environment variable (ex. `KPRINT_MAX_THREADS=4`).
 
 Finding the files to format doesn't use these threads. kprint scans directories with [tree-fucker](https://github.com/kjanat/tree-fucker), which limits how much file system work runs at once across the whole process.
 
@@ -156,21 +155,21 @@ kprint runs a Wasm plugin in an interpreter until compiling it to native code pa
 
 Before formatting, kprint adds up the size of the files each plugin will format, leaving out the files the incremental cache knows are formatted. A plugin is compiled when interpreting those bytes would take longer than compiling it, and formats in the interpreter otherwise. So formatting a few files never waits for a compile. kprint keeps how fast each plugin formatted in the interpreter, so later runs choose with the plugin's own speed. Once a plugin is compiled, its native code is cached and always used.
 
-kprint prints which plugins it compiles before it formats. When that's more than 50, it stops before compiling any, and lists them. Set `DPRINT_MAX_PLUGIN_COMPILES` to allow more (ex. `DPRINT_MAX_PLUGIN_COMPILES=100`). To always interpret or always compile, set `DPRINT_WASM_FORMAT_ENGINE` to `interpreter` or `native`.
+kprint prints which plugins it compiles before it formats. When that's more than 50, it stops before compiling any, and lists them. Set `KPRINT_MAX_PLUGIN_COMPILES` to allow more (ex. `KPRINT_MAX_PLUGIN_COMPILES=100`). To always interpret or always compile, set `KPRINT_WASM_FORMAT_ENGINE` to `interpreter` or `native`.
 
 The editor integrations (`kprint lsp` and the editor service) format in the interpreter at first. Once a plugin has spent as long in the interpreter as compiling it would take, it compiles in the background and formats natively when that's done.
 
 ## Stalled Plugin Setup
 
-kprint compiles a Wasm plugin in a separate process that it watches while it works. When that process crashes, stops making progress (its CPU time stops increasing for 5 seconds, which is also what it looks like when it gets no CPU time at all), or spends far longer on a step than the step needs, kprint kills it and tries again, up to three times. A compile that keeps the CPU busy for too long, or that fails twice, is retried without optimizations. That avoids slow paths in the optimizer, but the plugin may format more slowly until you run `kprint clear-cache`. Together these processes use at most `DPRINT_MAX_THREADS` threads, and each one exits as soon as the kprint process that started it does.
+kprint compiles a Wasm plugin in a separate process that it watches while it works. When that process crashes, stops making progress (its CPU time stops increasing for 5 seconds, which is also what it looks like when it gets no CPU time at all), or spends far longer on a step than the step needs, kprint kills it and tries again, up to three times. A compile that keeps the CPU busy for too long, or that fails twice, is retried without optimizations. That avoids slow paths in the optimizer, but the plugin may format more slowly until you run `kprint clear-cache`. Together these processes use at most `KPRINT_MAX_THREADS` threads, and each one exits as soon as the kprint process that started it does.
 
-Each attempt also has a time limit however much CPU time it gets, of twice the CPU time all its steps may use, and the compile as a whole (waiting for a free compile process, the attempts and the retries) has twice that, after which kprint gives up on the plugin. The limits grow with the plugin's size, up to 10 minutes in all: the largest plugins compile in about 13 seconds on one thread, so a compile that takes longer than that is stuck rather than large. If a module genuinely needs longer, set `DPRINT_WASM_COMPILE_TIMEOUT` to the number of seconds it may take in all (ex. `DPRINT_WASM_COMPILE_TIMEOUT=1800`), which also works to give it less. A compile is stopped as soon as nothing waits for it anymore.
+Each attempt also has a time limit however much CPU time it gets, of twice the CPU time all its steps may use, and the compile as a whole (waiting for a free compile process, the attempts and the retries) has twice that, after which kprint gives up on the plugin. The limits grow with the plugin's size, up to 10 minutes in all: the largest plugins compile in about 13 seconds on one thread, so a compile that takes longer than that is stuck rather than large. If a module genuinely needs longer, set `KPRINT_WASM_COMPILE_TIMEOUT` to the number of seconds it may take in all (ex. `KPRINT_WASM_COMPILE_TIMEOUT=1800`), which also works to give it less. A compile is stopped as soon as nothing waits for it anymore.
 
 When kprint can't start that process (ex. it can't find its own executable, or the operating system refuses to [contain](#child-processes) the process), compiling the plugin fails rather than happening in the kprint process, where nothing could stop it.
 
 Process plugins are watched the same way while they start: one that hasn't reported its plugin info within 20 seconds is killed and started once more.
 
-To compile Wasm plugins inside the kprint process instead, without this supervision, set `DPRINT_WASM_COMPILE_WORKER=0`. A compile that hangs then hangs kprint.
+To compile Wasm plugins inside the kprint process instead, without this supervision, set `KPRINT_WASM_COMPILE_WORKER=0`. A compile that hangs then hangs kprint.
 
 ## Child Processes
 

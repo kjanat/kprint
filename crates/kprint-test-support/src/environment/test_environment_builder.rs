@@ -349,7 +349,7 @@ impl TestEnvironmentBuilder {
   pub fn with_global_config(&mut self, func: impl FnMut(&mut TestConfigFileBuilder)) -> &mut Self {
     // Set up the global config directory
     let global_config_dir = "/global-config";
-    self.environment.set_env_var("DPRINT_CONFIG_DIR", Some(global_config_dir));
+    self.environment.set_env_var("KPRINT_CONFIG_DIR", Some(global_config_dir));
 
     // Create the global config file
     let config_file_text = self.with_config_get_text("__global_config__", func);

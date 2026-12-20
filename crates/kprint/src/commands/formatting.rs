@@ -4745,7 +4745,7 @@ text2"
       .initialize()
       .build();
     // This exercises native-cache recovery even for a tiny input file.
-    environment.set_env_var("DPRINT_WASM_FORMAT_ENGINE", Some("native"));
+    environment.set_env_var("KPRINT_WASM_FORMAT_ENGINE", Some("native"));
     run_test_cli(vec!["fmt"], &environment).unwrap();
     assert_eq!(environment.read_file(file_path).unwrap(), "text_formatted");
     environment.clear_logs();
@@ -4778,11 +4778,11 @@ text2"
 
     // there's nothing to format, so the plugin isn't loaded
     break_compiled_module();
-    environment.set_env_var("DPRINT_MAX_PLUGIN_COMPILES", Some("0"));
+    environment.set_env_var("KPRINT_MAX_PLUGIN_COMPILES", Some("0"));
     run_test_cli(vec!["fmt"], &environment).unwrap();
     run_test_cli(vec!["check"], &environment).unwrap();
     assert_eq!(environment.take_stderr_messages(), Vec::<String>::new());
-    environment.set_env_var("DPRINT_MAX_PLUGIN_COMPILES", None);
+    environment.set_env_var("KPRINT_MAX_PLUGIN_COMPILES", None);
 
     // a changed file loads it
     environment.write_file(file_path, "changed").unwrap();
@@ -4903,7 +4903,7 @@ text2"
       .write_file("/file.txt", "text")
       .initialize()
       .build();
-    environment.set_env_var("DPRINT_WASM_FORMAT_ENGINE", Some("interpreter"));
+    environment.set_env_var("KPRINT_WASM_FORMAT_ENGINE", Some("interpreter"));
     let run = || {
       environment.clear_logs();
       run_test_cli(vec!["fmt", "--incremental", "--log-level=debug"], &environment).unwrap();
@@ -5906,7 +5906,7 @@ text_formatted"
   #[test]
   fn should_format_many_files() {
     let environment = TestEnvironmentBuilder::with_initialized_remote_wasm_and_process_plugin().build();
-    environment.set_env_var("DPRINT_WASM_FORMAT_ENGINE", Some("interpreter"));
+    environment.set_env_var("KPRINT_WASM_FORMAT_ENGINE", Some("interpreter"));
     for i in 0..100 {
       let file_path = format!("/file{}.txt", i);
       environment.write_file(&file_path, &format!("text{}", i)).unwrap();
@@ -6278,7 +6278,7 @@ text_formatted"
       let environment = TestEnvironmentBuilder::with_initialized_remote_wasm_plugin()
         .write_file(file_path1, "hello")
         .build();
-      environment.set_env_var("DPRINT_CONFIG_DISCOVERY", Some("false"));
+      environment.set_env_var("KPRINT_CONFIG_DISCOVERY", Some("false"));
       {
         let err = run_test_cli(vec!["fmt"], &environment).unwrap_err();
         err.assert_exit_code(11);
@@ -6342,7 +6342,7 @@ text_formatted"
       .write_file(file_path1, "hello")
       .write_file(file_path2, "hello2")
       .build();
-    environment.set_env_var("DPRINT_CONFIG_DISCOVERY", Some("ignore-descendants"));
+    environment.set_env_var("KPRINT_CONFIG_DISCOVERY", Some("ignore-descendants"));
     run_test_cli(vec!["fmt"], &environment).unwrap();
     assert_eq!(environment.take_stdout_messages(), vec![get_plural_formatted_text(2)]);
     assert_eq!(environment.read_file(file_path1).unwrap(), "hello_formatted");
@@ -6350,7 +6350,7 @@ text_formatted"
     assert_eq!(environment.read_file(file_path2).unwrap(), "hello2_formatted");
 
     // now try via cli flag
-    environment.set_env_var("DPRINT_CONFIG_DISCOVERY", None);
+    environment.set_env_var("KPRINT_CONFIG_DISCOVERY", None);
     run_test_cli(vec!["fmt", "--config-discovery=ignore-descendants"], &environment).unwrap();
 
     environment.write_file(file_path2, "hello2").unwrap();

@@ -17,7 +17,18 @@ use utils::RealStdInReader;
 
 fn main() {
   setup_exit_process_panic_hook();
-  // dprint compiles wasm plugins in a child process of itself so it can kill a
+  if std::env::args_os().nth(1).is_some_and(|arg| arg == "__complete") {
+    use std::io::Write;
+    let reply = arg_parser::complete(&std::env::args_os().skip(2).collect::<Vec<_>>());
+    let mut stdout = std::io::stdout().lock();
+    for candidate in reply.candidates {
+      if writeln!(stdout, "{candidate}").is_err() {
+        break;
+      }
+    }
+    std::process::exit(reply.exit_code);
+  }
+  // kprint compiles wasm plugins in a child process of itself so it can kill a
   // compile that stalls (see compile_worker.rs)
   if std::env::args_os().nth(1).is_some_and(|arg| arg == plugins::WASM_COMPILE_WORKER_ARG) {
     let args = std::env::args_os().skip(2).collect::<Vec<_>>();

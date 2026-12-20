@@ -944,7 +944,7 @@ mod test {
       .write_file("/included.txt", "")
       .write_file("/globally_excluded.txt", "")
       .build();
-    environment.set_env_var("DPRINT_GLOBAL_GITIGNORE", Some("0"));
+    environment.set_env_var("KPRINT_GLOBAL_GITIGNORE", Some("0"));
     environment.set_global_gitignore_path("/global_ignore");
     let root_dir = environment.canonicalize("/").unwrap();
     let result = glob(
@@ -979,7 +979,7 @@ mod test {
       .write_file("/included.txt", "")
       .write_file("/globally_excluded.txt", "")
       .build();
-    environment.set_env_var("DPRINT_GLOBAL_GITIGNORE", Some("1"));
+    environment.set_env_var("KPRINT_GLOBAL_GITIGNORE", Some("1"));
     environment.set_global_gitignore_path("/global_ignore");
     let root_dir = environment.canonicalize("/").unwrap();
     let result = glob(

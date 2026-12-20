@@ -114,100 +114,59 @@ pub fn get_expected_help_text() -> &'static str {
 }
 
 const EXPECTED_HELP_BODY: &str = r#"
-Copyright 2019 by David Sherret
 
-Auto-formats source code based on the specified plugins.
+Format source code with plugins.
 
-USAGE:
-    kprint <SUBCOMMAND> [OPTIONS] [--] [files/directories/patterns]...
+Usage: kprint <command> [options]
 
-SUBCOMMANDS:
-  init               Initializes a configuration file in the current directory, or adds plugins to an existing one.
-  add                Adds a plugin to the configuration file.
-  install            Downloads and installs configured plugins without formatting files.
-  fmt                Formats the source files and writes the result to the file system.
-  check              Checks for any files that haven't been formatted.
-  config             Functionality related to the configuration file.
-  file-paths         Prints the resolved file paths for the plugins based on the args and configuration.
-  resolved-config    Prints the resolved configuration for the plugins based on the args and configuration.
-  schema             Prints a JSON schema of the configuration file, including the plugins' configuration.
-  incremental-state  Prints the state used to determine whether the incremental cache would be invalidated.
-  format-times       Prints the amount of time it takes to format each file. Use this for debugging.
-  clear-cache        Deletes the plugin cache directory.
-  upgrade            Upgrades the kprint executable.
-  completions        Generate shell completions script for kprint
-  license            Outputs the software license.
-  lsp                Starts up a language server for formatting files.
+Commands:
+  fmt                Format files in place.
+  check              Check formatting without writing files.
+  init               Create a configuration or add plugins to an existing one.
+  add                Add plugins to the configuration.
+  install            Download configured plugins without formatting files.
+  config             Manage configuration files and plugins.
+  file-paths         List files selected for formatting.
+  resolved-config    Print resolved plugin settings.
+  schema             Print the JSON schema including plugin settings.
+  incremental-state  Show the inputs to incremental cache invalidation.
+  format-times       Measure formatting time per file.
+  clear-cache        Delete cached plugins and formatting data.
+  upgrade            Upgrade the kprint executable.
+  completions        Generate shell completions.
+  license            Print license information.
+  lsp                Start the formatting language server.
 
-More details at `kprint help <SUBCOMMAND>`
+Global options:
+  -h, --help     Show help
+  -V, --version  Show version
+  -c, --config <config>            Path, URL, inline configuration or - for stdin
+  -L, --log-level <level>          debug, info (default), warn, error or silent
+  --config-discovery[=<mode>]      true, false, global or ignore-descendants
+  --plugins <plugin>...            Override plugins. Use -- before file patterns
+  --reload[=<scope>]               Refresh config, plugins or all
 
-OPTIONS:
-  -c, --config [<config>]             Path or url to JSON or TOML configuration file, the configuration text itself (a `{...}` object or TOML), or `-` to read it from stdin. Defaults to kprint.toml, .kprint.toml, kprint.json(c) or .kprint.json(c) in current or ancestor directory when not provided, then the same names with dprint.
-      --config-discovery[=<BOOLEAN>]  Sets the config discovery mode. Set to `false` to completely disable, `ignore-descendants` to avoid finding config files in child directories, or `global` to only use the global config file.
-      --plugins <urls/files>...       List of urls or file paths of plugins to use. This overrides what is specified in the config file.
-      --reload[=<config|plugins>]     Checks for newer versions of remote configuration files and plugins instead of using the cached ones. Specify `config` or `plugins` to only check one of them.
-  -L, --log-level <log-level>         Set log level [default: info] [possible values: debug, info, warn, error, silent]
+Examples
+  kprint init                       Create a configuration
+  kprint fmt src                    Format a directory
+  kprint check --staged             Check staged files
+  kprint fmt -c ./kprint.toml       Use a specific configuration
+  kprint help fmt                   Show formatting options
 
-ENVIRONMENT VARIABLES:
-  DPRINT_MAX_THREADS   Limit the number of threads kprint uses for
-                       formatting (ex. DPRINT_MAX_THREADS=4).
-  DPRINT_MAX_PLUGIN_COMPILES
-                       The most Wasm plugins a run compiles to native code
-                       before it formats (default 50).
-  DPRINT_WASM_FORMAT_ENGINE
-                       How Wasm plugins without native code format: auto
-                       (default), interpreter or native.
-  KPRINT_CACHE_DIR     Directory to store the kprint cache. Note that this
-                       directory may be periodically deleted by the CLI.
-  DPRINT_CACHE_DIR     Compatibility fallback when KPRINT_CACHE_DIR is unset.
-  DPRINT_CONFIG_DIR    Global config directory to store a global kprint.json file.
-                       Defaults to the dprint sub folder in the system configuration
-                       directory.
-  DPRINT_CONFIG_DISCOVERY
-                       Sets the config discovery mode. Set to "false"/"0" to disable
-                       or "global" to always use the global config file.
-  DPRINT_CERT          Load certificate authority from PEM encoded file.
-  DPRINT_TLS_CA_STORE  Comma-separated list of order dependent certificate stores.
-                       Possible values: "mozilla" and "system".
-                       Defaults to "mozilla,system".
-  DPRINT_IGNORE_CERTS  Unsafe way to get kprint to ignore certificates. Specify 1
-                       to ignore all certificates or a comma separated list of specific
-                       hosts to ignore (ex. dprint.dev,localhost,[::],127.0.0.1)
-  DPRINT_EDITOR        Editor used for editing config files.
-  DPRINT_GLOBAL_GITIGNORE
-                       Set to "1" to also respect git's global excludes file
-                       (core.excludesFile). Disabled by default.
-  HTTPS_PROXY          Proxy to use when downloading plugins or configuration
-                       files (also supports HTTP_PROXY and NO_PROXY).
-  NO_COLOR             Disables coloured output.
-  FORCE_COLOR          Forces coloured output, even when NO_COLOR is set.
-
-GETTING STARTED:
-  1. Navigate to the root directory of a code repository.
-  2. Run `kprint init` to create a kprint.json file in that directory.
-  3. Modify configuration file if necessary.
-  4. Run `kprint fmt` or `kprint check`.
-
-EXAMPLES:
-  Write formatted files to file system:
-
-    kprint fmt
-
-  Check for files that haven't been formatted:
-
-    kprint check
-
-  Specify path to config file other than the default:
-
-    kprint fmt --config path/to/config/kprint.json
-
-  Provide the configuration instead of a path to it:
-
-    kprint fmt --config '{ "excludes": ["dist"], "plugins": ["..."] }'
-    kprint fmt --config <(cat path/to/config/kprint.json)
-    kprint fmt --config <<<'{ "excludes": ["dist"], "plugins": ["..."] }'
-
-  Search for files using the specified paths or file patterns:
-
-    kprint fmt "**/*.{ts,tsx,js,jsx,json}"
+Environment
+  KPRINT_CONFIG_DIR            Global configuration directory
+  KPRINT_CONFIG_DISCOVERY      true, false, global or ignore-descendants
+  KPRINT_EDITOR                Editor for configuration files
+  KPRINT_CACHE_DIR             Absolute path to a dedicated cache directory
+  KPRINT_GLOBAL_GITIGNORE      Set to 0 to ignore Git's global excludes
+  KPRINT_MAX_THREADS           Formatting thread limit
+  KPRINT_MAX_PLUGIN_COMPILES   Native Wasm compilation limit per run (default 50)
+  KPRINT_WASM_FORMAT_ENGINE    auto, interpreter or native
+  KPRINT_WASM_COMPILE_TIMEOUT  Compilation timeout in seconds
+  KPRINT_WASM_COMPILE_WORKER   Set to 0 to compile in process
+  KPRINT_CERT                  PEM certificate authority file
+  KPRINT_TLS_CA_STORE          Ordered trust stores (default mozilla,system)
+  KPRINT_IGNORE_CERTS          Unsafe. Skip TLS verification for listed hosts or 1 for all
+  HTTPS_PROXY, HTTP_PROXY      Proxies for downloads (NO_PROXY for exceptions)
+  NO_COLOR, FORCE_COLOR        Disable or force colored output
 "#;

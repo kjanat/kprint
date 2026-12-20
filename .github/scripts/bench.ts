@@ -144,7 +144,7 @@ async function bench(corpus: string, results: string, builds: string, pull: numb
     );
     // The corpus ships a nested kprint.toml that upstream dprint cannot read.
     const configArgs = ["--config", config, "--config-discovery=ignore-descendants"];
-    const cacheEnv = (name: Name) => `DPRINT_CACHE_DIR=${join(work, `cache-${name}`)}`;
+    const cacheEnv = (name: Name) => `${name === "official" ? "DPRINT_CACHE_DIR" : "KPRINT_CACHE_DIR"}=${join(work, `cache-${name}`)}`;
     const command = (name: Name, subcommand: string) => ["env", cacheEnv(name), binary(name), subcommand, ...configArgs].map(quote).join(" ");
 
     run("env", [cacheEnv("official"), binary("official"), "fmt", ...configArgs], corpus);

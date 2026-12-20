@@ -1,9 +1,13 @@
+use std::path::PathBuf;
 use std::str::FromStr;
 
 use anyhow::Context;
 use anyhow::Result;
 use anyhow::bail;
-use clap::ArgMatches;
+use fujo::arg;
+use fujo::cli::Inspection;
+use fujo::flag;
+use fujo::value;
 use thiserror::Error;
 
 use crate::environment::Environment;
@@ -14,39 +18,7 @@ use crate::utils::StdInReader;
 pub use kprint_discovery::ConfigDiscovery;
 pub use kprint_discovery::FilePatternArgs;
 
-/// Parses `--config-discovery` while telling clap which values to suggest.
-///
-/// `ConfigDiscovery` accepts more spellings than are worth putting in front of
-/// someone (ex. `1`, `0`, `default`), so the canonical four are surfaced for
-/// shell completions and hidden from `--help`, where the prose already covers
-/// them.
-#[derive(Clone)]
-struct ConfigDiscoveryValueParser;
-
-impl clap::builder::TypedValueParser for ConfigDiscoveryValueParser {
-  type Value = ConfigDiscovery;
-
-  fn parse_ref(&self, cmd: &clap::Command, arg: Option<&clap::Arg>, value: &std::ffi::OsStr) -> Result<Self::Value, clap::Error> {
-    let value = value
-      .to_str()
-      .ok_or_else(|| clap::Error::raw(clap::error::ErrorKind::InvalidUtf8, "invalid utf-8 value\n").with_cmd(cmd))?;
-    value.parse::<ConfigDiscovery>().map_err(|err| {
-      let mut err = clap::Error::raw(clap::error::ErrorKind::InvalidValue, format!("{err}\n"));
-      if let Some(arg) = arg {
-        err.insert(clap::error::ContextKind::InvalidArg, clap::error::ContextValue::String(arg.to_string()));
-      }
-      err.with_cmd(cmd)
-    })
-  }
-
-  fn possible_values(&self) -> Option<Box<dyn Iterator<Item = clap::builder::PossibleValue> + '_>> {
-    Some(Box::new(
-      ["true", "false", "global", "ignore-descendants"]
-        .into_iter()
-        .map(clap::builder::PossibleValue::new),
-    ))
-  }
-}
+mod schema;
 
 pub use kprint_config::options::ConfigArg;
 pub use kprint_config::options::ConfigArgText;
@@ -129,7 +101,7 @@ impl CliArgs {
     match self.config_discovery {
       Some(value) => value,
       None => env
-        .env_var("DPRINT_CONFIG_DISCOVERY")
+        .env_var("KPRINT_CONFIG_DISCOVERY")
         .as_ref()
         .and_then(|value| value.to_str())
         .and_then(|value| ConfigDiscovery::from_str(value).ok())
@@ -158,7 +130,7 @@ pub enum SubCommand {
   EditorService(EditorServiceSubCommand),
   Lsp,
   StdInFmt(StdInFmtSubCommand),
-  Completions(clap_complete::Shell),
+  Completions(fujo::completion::Shell),
   Upgrade,
   #[cfg(target_os = "windows")]
   Hidden(HiddenSubCommand),
@@ -406,258 +378,229 @@ pub fn parse_args<TStdInReader: StdInReader>(args: Vec<String>, std_in_reader: T
   inner_parse_args(args, std_in_reader).map_err(ParseArgsError)
 }
 
-fn inner_parse_args<TStdInReader: StdInReader>(args: Vec<String>, std_in_reader: TStdInReader) -> Result<CliArgs> {
-  fn parse_init(matches: &ArgMatches) -> Result<ConfigSubCommand> {
-    Ok(ConfigSubCommand::Init {
-      preferences: matches.get_flag("preferences"),
-      global: matches.get_flag("global"),
-      yes: matches.get_flag("yes"),
-      minimum_dependency_age: parse_minimum_dependency_age(matches)?,
-    })
-  }
-
-  fn parse_add(matches: &ArgMatches) -> Result<ConfigSubCommand> {
-    let names = matches
-      .get_many::<String>("url-or-plugin-name")
-      .map(|v| v.cloned().collect())
-      .unwrap_or_default();
-    let package_json = matches.get_flag("package-json");
-    // --package-json implies --no-version: writing a pinned spec to
-    // dprint.json on top of a devDependencies entry would be duplication.
-    let no_version = package_json || matches.get_flag("no-version");
-    let checksum = matches.get_flag("checksum");
-    Ok(ConfigSubCommand::Add {
-      names,
-      no_version,
-      package_json,
-      checksum,
-      minimum_dependency_age: parse_minimum_dependency_age(matches)?,
-    })
-  }
-
-  /// Parses `--minimum-dependency-age`. `None` leaves the age to the
-  /// configuration file's `minimumDependencyAge`.
-  fn parse_minimum_dependency_age(matches: &ArgMatches) -> Result<Option<MinimumDependencyAgeArg>> {
-    match matches.get_one::<String>("minimum-dependency-age") {
-      Some(text) => Ok(Some(MinimumDependencyAgeArg::from_str(text)?)),
-      None => Ok(None),
+fn inner_parse_args<T: StdInReader>(args: Vec<String>, reader: T) -> Result<CliArgs> {
+  let cli = schema::cli();
+  let mut argv = args.into_iter().skip(1).peekable();
+  let mut tokens = Vec::new();
+  // Fujo's optional values are attached. kprint also accepts a separate
+  // config path, with a bare -c at the end of a command meaning stdin.
+  while let Some(token) = argv.next() {
+    if token == "--" {
+      tokens.push(token);
+      tokens.extend(argv);
+      break;
+    }
+    if matches!(token.as_str(), "-c" | "--config") && argv.peek().is_none_or(|next| next.starts_with('-') && next != "-") {
+      tokens.push("--config=-".into());
+    } else {
+      tokens.push(token);
     }
   }
-
-  // this is all done because clap doesn't output exactly how I like
-  if args.len() == 1 || (args.len() == 2 && (args[1] == "help" || args[1] == "--help")) {
-    let mut cli_parser = create_cli_parser(CliArgParserKind::ForOutputtingMainHelp);
-    cli_parser.try_get_matches_from_mut(vec![""])?;
-    let help_text = format!("{}", cli_parser.render_help());
-    return Ok(CliArgs::new_with_sub_command(SubCommand::Help(help_text)));
-  } else if args.len() == 2 && (args[1] == "-v" || args[1] == "-V" || args[1] == "--version") {
+  if tokens == ["-v"] || tokens == ["version"] {
     return Ok(CliArgs::new_with_sub_command(SubCommand::Version));
   }
 
-  let cli_parser = create_cli_parser(CliArgParserKind::Default);
-  let matches = match cli_parser.try_get_matches_from(&args) {
-    Ok(matches) => matches,
-    // asking for a subcommand's help isn't an error
-    Err(err) if err.kind() == clap::error::ErrorKind::DisplayHelp => {
-      return Ok(CliArgs::new_with_sub_command(SubCommand::SubcommandHelp(err.render().to_string())));
+  let program = cli.schema();
+  let found = match cli.inspect(tokens, Default::default()) {
+    Inspection::RootVersion { .. } => return Ok(CliArgs::new_with_sub_command(SubCommand::Version)),
+    Inspection::RootHelp { .. } => {
+      let mut text = fujo::help::root_help(program, &Default::default());
+      text.push_str(include_str!("arg_parser/guide.txt"));
+      return Ok(CliArgs::new_with_sub_command(SubCommand::Help(text)));
     }
-    Err(err) => return Err(err.into()),
-  };
-
-  let mut is_global_config = false;
-  let mut config_update_recursive = false;
-  let mut is_config_update = false;
-
-  // determine log level early so we can use it when parsing subcommands
-  let log_level = if matches.get_flag("verbose") {
-    LogLevel::Debug
-  } else if let Some(log_level) = matches.get_one::<String>("log-level") {
-    match log_level.as_str() {
-      "debug" => LogLevel::Debug,
-      "info" => LogLevel::Info,
-      "warn" => LogLevel::Warn,
-      "error" => LogLevel::Error,
-      "silent" => LogLevel::Silent,
-      _ => unreachable!(),
+    Inspection::CommandHelp { path, schema, .. } => {
+      let bin = format!("kprint {}", path.join(" "));
+      let text = fujo::help::command_help(&schema, &bin, &Default::default(), Some(program));
+      return Ok(CliArgs::new_with_sub_command(SubCommand::SubcommandHelp(text)));
     }
-  } else {
-    LogLevel::Info
+    Inspection::Match(found) => found,
+    Inspection::DispatchError { error } | Inspection::CommandError { error, .. } => return Err(error.into()),
+    _ => bail!("Unsupported invocation. Run kprint --help."),
   };
 
-  let (sub_command_name, sub_command_matches) = matches.subcommand().unwrap();
-
-  // resolve --config before the sub command, since parsing that is what
-  // reads stdin and the configuration may need to be read from stdin itself
-  let config = match matches.get_one::<String>("config") {
-    Some(value) => Some(parse_config_arg(value, sub_command_name, sub_command_matches, &std_in_reader)?),
-    None => None,
+  // Inspection resolves values without running an action. Check constraints
+  // before reading stdin, which may contain a config, source text or paths.
+  let mut commands = &program.commands;
+  let mut selected = None;
+  for name in &found.path {
+    let cmd = commands.iter().find(|cmd| cmd.name == *name).context("Unknown command")?;
+    commands = &cmd.commands;
+    selected = Some(cmd);
+  }
+  let command = selected.context("Missing command")?;
+  let inputs = found.resolved;
+  fujo::resolve::check_constraints(command, &inputs)?;
+  let enabled = |name| -> Result<bool> { Ok(inputs.get(&flag::boolean(name).optional())?.unwrap_or(false)) };
+  let verbose = enabled("verbose")?;
+  let level = inputs.get(&flag::string("log-level"))?;
+  let log_level = match (verbose, level.as_deref()) {
+    (true, Some(_)) => bail!("--verbose conflicts with --log-level"),
+    (true, _) | (_, Some("debug")) => LogLevel::Debug,
+    (_, Some("warn")) => LogLevel::Warn,
+    (_, Some("error")) => LogLevel::Error,
+    (_, Some("silent")) => LogLevel::Silent,
+    _ => LogLevel::Info,
   };
+  let config = inputs
+    .get(&flag::path("config"))?
+    .map(|value| parse_config_arg(&value.to_string_lossy(), &found.path[0], &inputs, &reader))
+    .transpose()?;
+  let plugins = path_strings(inputs.get(&flag::array("plugins", value::path()))?);
+  let mut config_discovery = inputs.get(&flag::parse::<ConfigDiscovery>("config-discovery"))?;
+  let patterns = || parse_file_patterns(&inputs, &plugins, &reader);
+  let incremental = || -> Result<_> { Ok(inputs.get(&flag::string("incremental"))?.map(|s| s != "false")) };
+  let diff_format = |default| -> Result<_> {
+    Ok(match inputs.get(&flag::string("diff-format"))?.as_deref() {
+      Some("pretty") => DiffFormat::Pretty,
+      Some("unified") => DiffFormat::Unified,
+      _ => default,
+    })
+  };
+  let age = || -> Result<_> {
+    inputs
+      .get(&flag::string("minimum-dependency-age"))?
+      .as_deref()
+      .map(MinimumDependencyAgeArg::from_str)
+      .transpose()
+  };
+  let names = || -> Result<_> { Ok(path_strings(inputs.get(&arg::path("plugin").variadic().optional())?.unwrap_or_default())) };
+  let global = enabled("global")?;
+  if global && command.name != "init" {
+    config_discovery = Some(ConfigDiscovery::Global);
+  }
 
-  let sub_command = match (sub_command_name, sub_command_matches) {
-    ("fmt", matches) => {
-      if let Some(file_name_path_or_extension) = matches.get_one::<String>("stdin").map(String::from) {
-        let file_name_or_path = if file_name_path_or_extension.contains('.') || file_name_path_or_extension.chars().any(std::path::is_separator) {
-          file_name_path_or_extension
+  let sub_command = match command.name.as_str() {
+    "fmt" => {
+      let lines = inputs.get(&flag::array("lines", value::parse::<FileLineRanges>()))?;
+      if let Some(path) = inputs.get(&flag::path("stdin"))? {
+        let path = path.to_string_lossy().into_owned();
+        let file_name_or_path = if path.contains('.') || path.chars().any(std::path::is_separator) {
+          path
         } else {
-          // convert extension to file path
-          format!("file.{}", file_name_path_or_extension)
+          format!("file.{path}")
         };
         SubCommand::StdInFmt(StdInFmtSubCommand {
-          line_ranges: parse_stdin_fmt_line_ranges(matches)?,
+          line_ranges: parse_stdin_fmt_line_ranges(lines)?,
           file_name_or_path,
-          file_bytes: std_in_reader.read()?,
-          patterns: parse_file_patterns(matches, &std_in_reader)?,
+          file_bytes: reader.read()?,
+          patterns: patterns()?,
         })
       } else {
-        let mut patterns = parse_file_patterns(matches, &std_in_reader)?;
-        let line_ranges = parse_fmt_line_ranges(matches, &mut patterns);
-        let enable_stable_format = !matches.get_flag("skip-stable-format");
+        let mut patterns = patterns()?;
+        let line_ranges = parse_fmt_line_ranges(lines, enabled("stdin-files")?, &mut patterns);
+        let enable_stable_format = !enabled("skip-stable-format")?;
         SubCommand::Fmt(FmtSubCommand {
           line_ranges,
-          diff: matches.get_flag("diff"),
-          diff_format: parse_diff_format(matches, DiffFormat::Pretty),
-          patterns,
-          incremental: if enable_stable_format { parse_incremental(matches) } else { Some(false) },
+          diff: enabled("diff")?,
+          diff_format: diff_format(DiffFormat::Pretty)?,
+          incremental: if enable_stable_format { incremental()? } else { Some(false) },
           enable_stable_format,
-          allow_no_files: if matches.get_flag("staged") || matches.get_flag("dirty") {
-            true
-          } else {
-            matches.get_flag("allow-no-files")
-          },
-          fail_on_change: matches.get_flag("fail-on-change"),
-          only_staged: matches.get_flag("staged"),
-          only_dirty: matches.get_flag("dirty"),
+          allow_no_files: patterns.only_staged || patterns.only_dirty || enabled("allow-no-files")?,
+          fail_on_change: enabled("fail-on-change")?,
+          only_staged: patterns.only_staged,
+          only_dirty: patterns.only_dirty,
+          patterns,
         })
       }
     }
-    ("check", matches) => {
-      let json = matches.get_flag("json");
-      // when log level is silent, default fail_fast to true unless explicitly provided by
-      // user or outputting json (which is still output when silent and should be complete)
-      let fail_fast = if let Some(value) = matches.get_one::<String>("fail-fast") {
-        value != "false"
-      } else if matches.contains_id("fail-fast") {
-        true
-      } else {
-        log_level == LogLevel::Silent && !json
-      };
-
+    "check" => {
+      let json = enabled("json")?;
+      let patterns = patterns()?;
       SubCommand::Check(CheckSubCommand {
-        patterns: parse_file_patterns(matches, &std_in_reader)?,
-        incremental: parse_incremental(matches),
-        only_staged: matches.get_flag("staged"),
-        only_dirty: matches.get_flag("dirty"),
-        list_different: matches.get_flag("list-different"),
+        only_staged: patterns.only_staged,
+        only_dirty: patterns.only_dirty,
+        patterns,
+        incremental: incremental()?,
+        list_different: enabled("list-different")?,
         json,
-        diff_format: parse_diff_format(matches, if json { DiffFormat::Unified } else { DiffFormat::Pretty }),
-        allow_no_files: matches.get_flag("allow-no-files"),
-        fail_fast,
+        diff_format: diff_format(if json { DiffFormat::Unified } else { DiffFormat::Pretty })?,
+        allow_no_files: enabled("allow-no-files")?,
+        fail_fast: inputs
+          .get(&flag::string("fail-fast"))?
+          .map_or(log_level == LogLevel::Silent && !json, |v| v != "false"),
       })
     }
-    ("init", matches) => SubCommand::Config(parse_init(matches)?),
-    ("install", matches) => {
-      is_global_config = matches.get_flag("global");
-      SubCommand::Config(ConfigSubCommand::Install(InstallSubCommand {
-        names: matches
-          .get_many::<String>("plugins-to-add")
-          .map(|values| values.cloned().collect())
-          .unwrap_or_default(),
-        recursive: matches.get_flag("recursive"),
-      }))
+    "init" => SubCommand::Config(ConfigSubCommand::Init {
+      preferences: enabled("preferences")?,
+      global,
+      yes: enabled("yes")?,
+      minimum_dependency_age: age()?,
+    }),
+    "add" => {
+      let package_json = enabled("package-json")?;
+      SubCommand::Config(ConfigSubCommand::Add {
+        names: names()?,
+        no_version: package_json || enabled("no-version")?,
+        package_json,
+        checksum: enabled("checksum")?,
+        minimum_dependency_age: age()?,
+      })
     }
-    ("add", matches) => {
-      is_global_config = matches.get_flag("global");
-      SubCommand::Config(parse_add(matches)?)
+    "install" => SubCommand::Config(ConfigSubCommand::Install(InstallSubCommand {
+      names: names()?,
+      recursive: enabled("recursive")?,
+    })),
+    "update" => {
+      if !enabled("recursive")? {
+        config_discovery.get_or_insert(ConfigDiscovery::IgnoreDescendants);
+      }
+      SubCommand::Config(ConfigSubCommand::Update {
+        yes: enabled("yes")?,
+        dry_run: enabled("dry-run")?,
+        minimum_dependency_age: age()?,
+      })
     }
-    ("config", matches) => SubCommand::Config(match matches.subcommand().unwrap() {
-      ("init", matches) => parse_init(matches)?,
-      ("add", matches) => {
-        is_global_config = matches.get_flag("global");
-        parse_add(matches)?
-      }
-      ("update", matches) => {
-        is_global_config = matches.get_flag("global");
-        config_update_recursive = matches.get_flag("recursive");
-        is_config_update = true;
-        ConfigSubCommand::Update {
-          yes: *matches.get_one::<bool>("yes").unwrap(),
-          dry_run: *matches.get_one::<bool>("dry-run").unwrap(),
-          minimum_dependency_age: parse_minimum_dependency_age(matches)?,
-        }
-      }
-      ("install", matches) => {
-        is_global_config = matches.get_flag("global");
-        ConfigSubCommand::Install(InstallSubCommand {
-          names: matches
-            .get_many::<String>("plugins-to-add")
-            .map(|values| values.cloned().collect())
-            .unwrap_or_default(),
-          recursive: matches.get_flag("recursive"),
-        })
-      }
-      ("edit", matches) => {
-        is_global_config = matches.get_flag("global");
-        ConfigSubCommand::Edit
-      }
-      _ => unreachable!(),
+    "edit" => SubCommand::Config(ConfigSubCommand::Edit),
+    "clear-cache" => SubCommand::ClearCache,
+    "file-paths" => SubCommand::OutputFilePaths(OutputFilePathsSubCommand { patterns: patterns()? }),
+    "resolved-config" => SubCommand::OutputResolvedConfig(OutputResolvedConfigSubCommand {
+      file_path: inputs.get(&flag::path("file"))?.map(|p| p.to_string_lossy().into_owned()),
     }),
-    ("clear-cache", _) => SubCommand::ClearCache,
-    ("file-paths", matches) => SubCommand::OutputFilePaths(OutputFilePathsSubCommand {
-      patterns: parse_file_patterns(matches, &std_in_reader)?,
+    "schema" => SubCommand::Schema(SchemaSubCommand {
+      allow_incomplete: enabled("allow-incomplete")?,
     }),
-    ("resolved-config", matches) => SubCommand::OutputResolvedConfig(OutputResolvedConfigSubCommand {
-      file_path: matches.get_one::<String>("file").map(String::from),
+    "incremental-state" => SubCommand::IncrementalState,
+    "format-times" => SubCommand::OutputFormatTimes(OutputFormatTimesSubCommand {
+      patterns: patterns()?,
+      allow_no_files: enabled("allow-no-files")?,
     }),
-    ("schema", matches) => SubCommand::Schema(SchemaSubCommand {
-      allow_incomplete: matches.get_flag("allow-incomplete"),
+    "license" => SubCommand::License,
+    "editor-info" => SubCommand::EditorInfo,
+    "editor-service" => SubCommand::EditorService(EditorServiceSubCommand {
+      parent_pid: inputs.get(&flag::parse::<u32>("parent-pid").required())?,
     }),
-    ("incremental-state", _) => SubCommand::IncrementalState,
-    ("format-times", matches) => SubCommand::OutputFormatTimes(OutputFormatTimesSubCommand {
-      patterns: parse_file_patterns(matches, &std_in_reader)?,
-      allow_no_files: matches.get_flag("allow-no-files"),
-    }),
-    ("version", _) => SubCommand::Version,
-    ("license", _) => SubCommand::License,
-    ("editor-info", _) => SubCommand::EditorInfo,
-    ("editor-service", matches) => SubCommand::EditorService(EditorServiceSubCommand {
-      parent_pid: matches.get_one::<String>("parent-pid").and_then(|v| v.parse::<u32>().ok()).unwrap(),
-    }),
-    ("lsp", _) => SubCommand::Lsp,
-    ("completions", matches) => SubCommand::Completions(matches.get_one::<clap_complete::Shell>("shell").unwrap().to_owned()),
-    ("upgrade", _) => SubCommand::Upgrade,
+    "lsp" => SubCommand::Lsp,
+    "completions" => SubCommand::Completions(inputs.get(&arg::string("shell"))?.parse()?),
+    "upgrade" => SubCommand::Upgrade,
     #[cfg(target_os = "windows")]
-    ("hidden", matches) => SubCommand::Hidden(match matches.subcommand().unwrap() {
-      ("windows-install", matches) => HiddenSubCommand::WindowsInstall(matches.get_one::<String>("install-path").map(String::from).unwrap()),
-      ("windows-uninstall", matches) => HiddenSubCommand::WindowsUninstall(matches.get_one::<String>("install-path").map(String::from).unwrap()),
-      _ => unreachable!(),
-    }),
-    _ => {
-      unreachable!();
+    "windows-install" | "windows-uninstall" => {
+      let path = inputs.get(&arg::path("install-path"))?.to_string_lossy().into_owned();
+      SubCommand::Hidden(if command.name == "windows-install" {
+        HiddenSubCommand::WindowsInstall(path)
+      } else {
+        HiddenSubCommand::WindowsUninstall(path)
+      })
     }
+    _ => bail!("Expected a subcommand for {}", command.name),
   };
-
   Ok(CliArgs {
-    reload: matches.get_one::<ReloadArg>("reload").copied().unwrap_or_default(),
+    reload: inputs.get(&flag::parse::<ReloadArg>("reload"))?.unwrap_or_default(),
     sub_command,
     log_level,
     config,
-    config_discovery: if is_global_config {
-      Some(ConfigDiscovery::Global)
-    } else if is_config_update {
-      // For config update, default to ignore-descendants unless --recursive is provided
-      if config_update_recursive {
-        matches.get_one::<ConfigDiscovery>("config-discovery").copied()
-      } else {
-        matches
-          .get_one::<ConfigDiscovery>("config-discovery")
-          .copied()
-          .or(Some(ConfigDiscovery::IgnoreDescendants))
-      }
-    } else {
-      matches.get_one::<ConfigDiscovery>("config-discovery").copied()
-    },
-    plugins: maybe_values_to_vec(matches.get_many("plugins")),
+    config_discovery,
+    plugins,
   })
+}
+
+/// Generated scripts query Fujo for context-sensitive suggestions before
+/// falling back to static candidates. This must not start a formatter or read stdin.
+pub fn complete(words: &[std::ffi::OsString]) -> fujo::CompletionReply {
+  schema::cli().complete(words, Default::default(), &Default::default())
+}
+
+pub fn shell_completions(shell: fujo::completion::Shell) -> String {
+  fujo::completion::generate(schema::cli().schema(), shell)
 }
 
 /// Resolves the `--config` value, which is either something to read the
@@ -682,7 +625,7 @@ fn inner_parse_args<TStdInReader: StdInReader>(args: Vec<String>, std_in_reader:
 fn parse_config_arg<TStdInReader: StdInReader>(
   value: &str,
   sub_command_name: &str,
-  sub_command_matches: &ArgMatches,
+  inputs: &fujo::Resolved,
   std_in_reader: &TStdInReader,
 ) -> Result<ConfigArg> {
   let reads_stdin = names_stdin(value, std_in_reader);
@@ -694,11 +637,11 @@ fn parse_config_arg<TStdInReader: StdInReader>(
     // these read and write the configuration file, so they need a path to it
     "init" | "add" | "config" => bail!(concat!(
       "Cannot provide the configuration text to this sub command because it reads and writes the configuration file. ",
-      "Specify a file path instead (ex. --config dprint.json)."
+      "Specify a file path instead (ex. --config kprint.toml)."
     )),
     // these speak a protocol over stdin and resolve the configuration from a path
     "lsp" | "editor-service" => {
-      bail!("Cannot provide the configuration text to this sub command. Specify a file path instead (ex. --config dprint.json).")
+      bail!("Cannot provide the configuration text to this sub command. Specify a file path instead (ex. --config kprint.toml).")
     }
     _ => {}
   }
@@ -711,8 +654,11 @@ fn parse_config_arg<TStdInReader: StdInReader>(
   }
 
   // reading the config from stdin means nothing else can be
-  if let Some(other) = other_stdin_consumer(sub_command_matches) {
-    bail!("Cannot read the configuration from stdin because {} is already reading from it.", other);
+  if let Some(other) = ["stdin", "stdin-files"]
+    .into_iter()
+    .find(|name| fujo::was_explicit(inputs.sources.flags.get(*name)))
+  {
+    bail!("Cannot read the configuration from stdin because --{} is already reading from it.", other);
   }
   if std_in_reader.is_terminal() {
     bail!(concat!(
@@ -771,59 +717,44 @@ fn is_inline_config(value: &str) -> bool {
   (value.contains('\n') || value.contains('=')) && value.parse::<toml_edit::DocumentMut>().is_ok_and(|document| !document.is_empty())
 }
 
-/// What else is going to read stdin, which stops the configuration from being
-/// read from it too. Both of these are read while parsing the sub command.
-fn other_stdin_consumer(sub_command_matches: &ArgMatches) -> Option<&'static str> {
-  if sub_command_matches.try_get_one::<String>("stdin").ok().flatten().is_some() {
-    return Some("--stdin");
-  }
-  if sub_command_matches.try_get_one::<bool>("stdin-files").ok().flatten().copied().unwrap_or(false) {
-    return Some("--stdin-files");
-  }
-  None
+fn path_strings(paths: Vec<PathBuf>) -> Vec<String> {
+  paths.into_iter().map(|p| p.to_string_lossy().into_owned()).collect()
 }
 
-fn parse_file_patterns<TStdInReader: StdInReader>(matches: &ArgMatches, std_in_reader: &TStdInReader) -> Result<FilePatternArgs> {
-  let plugins = maybe_values_to_vec(matches.get_many("plugins"));
-  // these two are mutually exclusive, so only one of them provides the patterns
-  let file_patterns = if matches.get_flag("stdin-files") {
-    Some(std_in_reader.read_non_empty_lines()?)
-  } else {
-    matches.get_many("files").map(values_to_vec)
+fn parse_file_patterns(inputs: &fujo::Resolved, plugins: &[String], reader: &impl StdInReader) -> Result<FilePatternArgs> {
+  let paths = |name| -> Result<_> {
+    Ok(
+      inputs
+        .get(&flag::array(name, value::path()).optional())?
+        .filter(|p| !p.is_empty())
+        .map(path_strings),
+    )
   };
-
-  if !plugins.is_empty() && file_patterns.as_ref().is_none_or(|p| p.is_empty()) {
-    validate_plugin_args_when_no_files(&plugins)?;
+  let file_patterns = if inputs.get(&flag::boolean("stdin-files"))? {
+    Some(reader.read_non_empty_lines()?)
+  } else {
+    inputs.get(&arg::path("files").variadic().optional())?.map(path_strings)
+  };
+  if file_patterns.as_ref().is_none_or(Vec::is_empty) {
+    validate_plugin_args_when_no_files(plugins)?;
   }
-
   Ok(FilePatternArgs {
-    only_staged: matches.get_flag("staged"),
-    only_dirty: matches.get_flag("dirty"),
-    allow_node_modules: matches.get_flag("allow-node-modules"),
-    no_gitignore: matches.get_flag("no-gitignore"),
+    only_staged: inputs.get(&flag::boolean("staged"))?,
+    only_dirty: inputs.get(&flag::boolean("dirty"))?,
+    allow_node_modules: inputs.get(&flag::boolean("allow-node-modules"))?,
+    no_gitignore: inputs.get(&flag::boolean("no-gitignore"))?,
     include_patterns: file_patterns,
-    include_pattern_overrides: matches.get_many("includes-override").map(values_to_vec),
-    exclude_patterns: maybe_values_to_vec(matches.get_many("excludes")),
-    exclude_pattern_overrides: matches.get_many("excludes-override").map(values_to_vec),
+    include_pattern_overrides: paths("includes-override")?,
+    exclude_patterns: paths("excludes")?.unwrap_or_default(),
+    exclude_pattern_overrides: paths("excludes-override")?,
   })
-}
-
-fn parse_diff_format(matches: &ArgMatches, default: DiffFormat) -> DiffFormat {
-  match matches.get_one::<String>("diff-format").map(|s| s.as_str()) {
-    Some("unified") => DiffFormat::Unified,
-    Some("pretty") => DiffFormat::Pretty,
-    _ => default,
-  }
 }
 
 /// Parses the line ranges for `fmt`, which come from `--lines` and the lines
 /// of `--stdin-files` (ex. `src/main.ts:10-20`). The files of the line ranges
 /// are added to the patterns so that they get formatted.
-fn parse_fmt_line_ranges(matches: &ArgMatches, patterns: &mut FilePatternArgs) -> Vec<FileLineRanges> {
-  let mut line_ranges = parse_line_ranges(matches);
-  if matches.get_flag("stdin-files")
-    && let Some(include_patterns) = patterns.include_patterns.as_mut()
-  {
+fn parse_fmt_line_ranges(mut line_ranges: Vec<FileLineRanges>, stdin_files: bool, patterns: &mut FilePatternArgs) -> Vec<FileLineRanges> {
+  if stdin_files && let Some(include_patterns) = patterns.include_patterns.as_mut() {
     for pattern in include_patterns.iter_mut() {
       if let Ok(file_line_ranges) = pattern.parse::<FileLineRanges>()
         && let Some(path) = &file_line_ranges.path
@@ -845,9 +776,9 @@ fn parse_fmt_line_ranges(matches: &ArgMatches, patterns: &mut FilePatternArgs) -
   line_ranges
 }
 
-fn parse_stdin_fmt_line_ranges(matches: &ArgMatches) -> Result<Vec<LineRange>> {
+fn parse_stdin_fmt_line_ranges(lines: Vec<FileLineRanges>) -> Result<Vec<LineRange>> {
   let mut result = Vec::new();
-  for file_line_ranges in parse_line_ranges(matches) {
+  for file_line_ranges in lines {
     if let Some(path) = file_line_ranges.path {
       bail!(
         "A file path can't be specified in --lines when formatting stdin (got '{}'). Use --lines <first>-<last> instead.",
@@ -857,31 +788,6 @@ fn parse_stdin_fmt_line_ranges(matches: &ArgMatches) -> Result<Vec<LineRange>> {
     result.extend(file_line_ranges.ranges);
   }
   Ok(result)
-}
-
-fn parse_line_ranges(matches: &ArgMatches) -> Vec<FileLineRanges> {
-  matches
-    .get_many::<FileLineRanges>("lines")
-    .map(|values| values.cloned().collect())
-    .unwrap_or_default()
-}
-
-fn parse_incremental(matches: &ArgMatches) -> Option<bool> {
-  if let Some(incremental) = matches.get_one::<String>("incremental") {
-    Some(incremental != "false")
-  } else if matches.contains_id("incremental") {
-    Some(true)
-  } else {
-    None
-  }
-}
-
-fn maybe_values_to_vec(values: Option<clap::parser::ValuesRef<String>>) -> Vec<String> {
-  values.map(values_to_vec).unwrap_or_default()
-}
-
-fn values_to_vec(values: clap::parser::ValuesRef<String>) -> Vec<String> {
-  values.map(std::string::ToString::to_string).collect()
 }
 
 /// Users have accidentally specified: kprint fmt --plugins <url1> <url2> -- <file-path>
@@ -908,672 +814,6 @@ fn validate_plugin_args_when_no_files(plugins: &[String]) -> Result<()> {
     }
   }
   Ok(())
-}
-
-#[derive(Default, PartialEq, Eq, Clone, Copy)]
-pub enum CliArgParserKind {
-  ForOutputtingMainHelp,
-  ForCompletions,
-  #[default]
-  Default,
-}
-
-pub fn create_cli_parser(kind: CliArgParserKind) -> clap::Command {
-  fn install_command() -> Command {
-    Command::new("install")
-      .arg(
-        Arg::new("plugins-to-add")
-          .num_args(0..)
-          .help("Plugins to add to the configuration before installing."),
-      )
-      .about("Downloads and installs configured plugins without formatting files.")
-      .arg(Arg::new("recursive").long("recursive").short('r').action(clap::ArgAction::SetTrue))
-      .arg(
-        Arg::new("global")
-          .long("global")
-          .short('g')
-          .conflicts_with("config-discovery")
-          .action(clap::ArgAction::SetTrue),
-      )
-  }
-
-  fn init_command() -> Command {
-    Command::new("init")
-      .arg(
-        Arg::new("preferences")
-          .long("preferences")
-          .action(clap::ArgAction::SetTrue)
-          .conflicts_with_all(["yes", "global", "config"])
-          .help("Remember preferred plugins and options for future init runs."),
-      )
-      .about("Initializes a configuration file in the current directory, or adds plugins to an existing one.")
-      .arg(
-        Arg::new("global")
-          .long("global")
-          .short('g')
-          .conflicts_with("config-discovery")
-          .help("Initialize the global kprint configuration file.")
-          .num_args(0)
-          .required(false),
-      )
-      .arg(
-        Arg::new("yes")
-          .long("yes")
-          .short('y')
-          .help("Skip the interactive plugin prompt and accept the plugins selected based on the files in the current directory.")
-          .num_args(0)
-          .required(false),
-      )
-      .arg(minimum_dependency_age_arg())
-  }
-
-  fn add_command() -> Command {
-    Command::new("add")
-      .about("Adds a plugin to the configuration file.")
-      .arg(
-        Arg::new("url-or-plugin-name")
-          .required(false)
-          .num_args(1..)
-          .value_hint(clap::ValueHint::AnyPath),
-      )
-      .arg(
-        Arg::new("global")
-          .long("global")
-          .short('g')
-          .conflicts_with("config-discovery")
-          .help("Add to the global kprint configuration file.")
-          .num_args(0)
-          .required(false),
-      )
-      .arg(
-        Arg::new("no-version")
-          .long("no-version")
-          .help(
-            "For npm: specifiers, write the unversioned form instead of pinning dist-tags.latest. Defers version management to node_modules / package.json.",
-          )
-          .num_args(0)
-          .required(false),
-      )
-      .arg(
-        Arg::new("package-json")
-          .long("package-json")
-          .help("Like --no-version, and also add the package to the nearest package.json's devDependencies as a caret range.")
-          .num_args(0)
-          .required(false),
-      )
-      .arg(
-        Arg::new("checksum")
-          .long("checksum")
-          .help("Add a checksum to the plugin entry, even for Wasm plugins (which are otherwise added without one).")
-          .num_args(0)
-          .required(false)
-          .conflicts_with_all(["no-version", "package-json"]),
-      )
-      .arg(minimum_dependency_age_arg())
-  }
-
-  /// `--minimum-dependency-age`, shared by the commands that resolve a plugin
-  /// version from npm on the user's behalf.
-  fn minimum_dependency_age_arg() -> Arg {
-    Arg::new("minimum-dependency-age")
-      .long("minimum-dependency-age")
-      // undocumented alias for people used to npm's option name
-      .alias("minimum-release-age")
-      .value_name("AGE")
-      .help(concat!(
-        "Don't resolve npm plugin versions published more recently than this. Accepts an ISO-8601 duration ",
-        "(ex. 'P3D', 'PT72H'), a number of minutes (ex. '1440'), a date or RFC3339 timestamp (ex. '2026-01-15'), or '0' to disable. ",
-        "Defaults to the configuration file's minimumDependencyAge, otherwise no minimum.",
-      ))
-      .num_args(1)
-      .required(false)
-  }
-
-  use clap::Arg;
-  use clap::Command;
-
-  let mut app = Command::new("kprint");
-
-  // hack to get this to display the way I want
-  app = if kind == CliArgParserKind::ForOutputtingMainHelp {
-    app.disable_help_subcommand(true).disable_version_flag(true).disable_help_flag(true)
-  } else {
-    app.subcommand_required(true)
-  };
-
-  app = app
-    .bin_name("kprint")
-    // the version without the fork's `-kjanat` (see `cli_display_version`)
-    .version(env!("CARGO_PKG_VERSION").strip_suffix("-kjanat").unwrap_or(env!("CARGO_PKG_VERSION")))
-    .author("Copyright 2019 by David Sherret")
-    .about("Auto-formats source code based on the specified plugins.")
-    .override_usage("kprint <SUBCOMMAND> [OPTIONS] [--] [files/directories/patterns]...")
-    .help_template(r#"{bin} {version}
-{author}
-
-{about}
-
-USAGE:
-    {usage}
-
-SUBCOMMANDS:
-{subcommands}
-
-More details at `kprint help <SUBCOMMAND>`
-
-OPTIONS:
-{options}
-
-ENVIRONMENT VARIABLES:
-  DPRINT_MAX_THREADS   Limit the number of threads kprint uses for
-                       formatting (ex. DPRINT_MAX_THREADS=4).
-  DPRINT_MAX_PLUGIN_COMPILES
-                       The most Wasm plugins a run compiles to native code
-                       before it formats (default 50).
-  DPRINT_WASM_FORMAT_ENGINE
-                       How Wasm plugins without native code format: auto
-                       (default), interpreter or native.
-  KPRINT_CACHE_DIR     Directory to store the kprint cache. Note that this
-                       directory may be periodically deleted by the CLI.
-  DPRINT_CACHE_DIR     Compatibility fallback when KPRINT_CACHE_DIR is unset.
-  DPRINT_CONFIG_DIR    Global config directory to store a global kprint.json file.
-                       Defaults to the dprint sub folder in the system configuration
-                       directory.
-  DPRINT_CONFIG_DISCOVERY
-                       Sets the config discovery mode. Set to "false"/"0" to disable
-                       or "global" to always use the global config file.
-  DPRINT_CERT          Load certificate authority from PEM encoded file.
-  DPRINT_TLS_CA_STORE  Comma-separated list of order dependent certificate stores.
-                       Possible values: "mozilla" and "system".
-                       Defaults to "mozilla,system".
-  DPRINT_IGNORE_CERTS  Unsafe way to get kprint to ignore certificates. Specify 1
-                       to ignore all certificates or a comma separated list of specific
-                       hosts to ignore (ex. dprint.dev,localhost,[::],127.0.0.1)
-  DPRINT_EDITOR        Editor used for editing config files.
-  DPRINT_GLOBAL_GITIGNORE
-                       Set to "1" to also respect git's global excludes file
-                       (core.excludesFile). Disabled by default.
-  HTTPS_PROXY          Proxy to use when downloading plugins or configuration
-                       files (also supports HTTP_PROXY and NO_PROXY).
-  NO_COLOR             Disables coloured output.
-  FORCE_COLOR          Forces coloured output, even when NO_COLOR is set.{after-help}"#)
-    .after_help(
-            r#"GETTING STARTED:
-  1. Navigate to the root directory of a code repository.
-  2. Run `kprint init` to create a kprint.json file in that directory.
-  3. Modify configuration file if necessary.
-  4. Run `kprint fmt` or `kprint check`.
-
-EXAMPLES:
-  Write formatted files to file system:
-
-    kprint fmt
-
-  Check for files that haven't been formatted:
-
-    kprint check
-
-  Specify path to config file other than the default:
-
-    kprint fmt --config path/to/config/kprint.json
-
-  Provide the configuration instead of a path to it:
-
-    kprint fmt --config '{ "excludes": ["dist"], "plugins": ["..."] }'
-    kprint fmt --config <(cat path/to/config/kprint.json)
-    kprint fmt --config <<<'{ "excludes": ["dist"], "plugins": ["..."] }'
-
-  Search for files using the specified paths or file patterns:
-
-    kprint fmt "**/*.{ts,tsx,js,jsx,json}""#,
-    )
-    .subcommand(init_command())
-    .subcommand(add_command())
-    .subcommand(install_command())
-    .subcommand(
-      Command::new("fmt")
-        .about("Formats the source files and writes the result to the file system.")
-        .add_resolve_file_path_args(kind)
-        .add_incremental_arg()
-        .arg(
-          Arg::new("stdin")
-            .long("stdin")
-            .value_name("extension/file-name/file-path")
-            .help("Format stdin and output the result to stdout. Provide an absolute file path to apply the inclusion and exclusion rules or an extension or file name to always format the text.")
-            .value_hint(clap::ValueHint::AnyPath)
-            .conflicts_with("stdin-files")
-            .required(false)
-            .num_args(1)
-        )
-        .arg(
-          Arg::new("diff")
-            .long("diff")
-            .help("Outputs a check-like diff of every formatted file.")
-            .num_args(0)
-            .required(false)
-        )
-        .add_diff_format_arg()
-        .arg(
-          Arg::new("lines")
-            .long("lines")
-            .value_name(match kind {
-              // zsh's completions need the colons escaped
-              CliArgParserKind::ForCompletions => r"[file-path\:]first-last[,first-last]...",
-              _ => "[file-path:]first-last[,first-last]...",
-            })
-            .help("Only format the provided 1-based and inclusive ranges of lines of a file (ex. `--lines src/main.ts:10-20,35-40`). May be specified multiple times. The file path may be omitted when formatting a single file or using --stdin (ex. `--lines 10-20`). With --stdin-files, add the lines to a file path's line instead (ex. `src/main.ts:10-20,35-40`). What gets formatted is up to the plugin and plugins that don't support range formatting may format the entire file.")
-            .value_parser(clap::value_parser!(FileLineRanges))
-            .value_hint(clap::ValueHint::AnyPath)
-            .action(clap::ArgAction::Append)
-            .required(false)
-            .num_args(1)
-        )
-        .add_only_staged_arg()
-        .add_only_dirty_arg()
-        .add_allow_no_files_arg()
-        .arg(
-          Arg::new("skip-stable-format")
-            .long("skip-stable-format")
-            .help("Whether to skip formatting a file multiple times until the output is stable")
-            .num_args(0)
-            .required(false)
-        )
-        .arg(
-          Arg::new("fail-on-change")
-            .long("fail-on-change")
-            .help("Exit with exit code 20 if files were formatted.")
-            .num_args(0)
-            .required(false)
-        )
-    )
-    .subcommand(
-      Command::new("check")
-        .about("Checks for any files that haven't been formatted.")
-        .add_resolve_file_path_args(kind)
-        .add_incremental_arg()
-        .add_allow_no_files_arg()
-        .add_only_staged_arg()
-        .add_only_dirty_arg()
-        .arg(
-          Arg::new("list-different")
-            .long("list-different")
-            .help("Only outputs file paths that aren't formatted and doesn't output diffs.")
-            .num_args(0)
-        )
-        .arg(
-          Arg::new("json")
-            .long("json")
-            .help("Outputs a JSON object per line for each file that isn't formatted.")
-            .num_args(0)
-            .conflicts_with("list-different")
-        )
-        .add_diff_format_arg()
-        .arg(
-          Arg::new("fail-fast")
-            .long("fail-fast")
-            .help("Stop checking files and exit on the first file that isn't formatted.")
-            .num_args(0..=1)
-            .value_parser(["true", "false"])
-            .require_equals(true)
-        )
-    )
-    .subcommand(
-      Command::new("config")
-        .about("Functionality related to the configuration file.")
-        .subcommand_required(true)
-        .subcommand(init_command())
-        .subcommand(
-          Command::new("update")
-            .alias("upgrade")
-            .about("Updates plugins and versioned npm configurations in extends.")
-            .arg(Arg::new("yes").help("Apply all updates without prompting.").short('y').long("yes").action(clap::ArgAction::SetTrue))
-            .arg(
-              Arg::new("dry-run")
-                .long("dry-run")
-                .help("Preview updates without writing project configuration or schema files. This may populate the cache.")
-                .action(clap::ArgAction::SetTrue),
-            )
-            .arg(
-              Arg::new("global")
-                .long("global")
-                .short('g')
-                .conflicts_with("config-discovery")
-                .help("Update the global kprint configuration file.")
-                .num_args(0)
-                .required(false)
-            )
-            .arg(
-              Arg::new("recursive")
-                .long("recursive")
-                .short('r')
-                .conflicts_with("config-discovery")
-                .conflicts_with("global")
-                .help("Update configuration files in the current directory and all descendant directories.")
-                .num_args(0)
-                .required(false)
-            )
-            .arg(minimum_dependency_age_arg())
-        )
-        .subcommand(add_command())
-    .subcommand(install_command())
-        .subcommand(
-          Command::new("edit")
-            .about("Opens the configuration file in an editor.")
-            .arg(
-              Arg::new("global")
-                .long("global")
-                .short('g')
-                .conflicts_with("config-discovery")
-                .help("Edit the global kprint configuration file.")
-                .num_args(0)
-                .required(false)
-            )
-        )
-    )
-    .subcommand(
-      // `output-` prefixed names are kept as hidden aliases for backwards compatibility
-      Command::new("file-paths")
-        .alias("output-file-paths")
-        .about("Prints the resolved file paths for the plugins based on the args and configuration.")
-        .add_resolve_file_path_args(kind)
-        .add_only_staged_arg()
-        .add_only_dirty_arg()
-    )
-    .subcommand(
-      Command::new("resolved-config")
-        .alias("output-resolved-config")
-        .about("Prints the resolved configuration for the plugins based on the args and configuration.")
-        .arg(
-          Arg::new("file")
-            .long("file")
-            .value_name("file")
-            .help("Limit the output to only the plugins that would format this file.")
-            .value_hint(clap::ValueHint::AnyPath)
-            .num_args(1)
-            .required(false)
-        )
-    )
-    .subcommand(
-      Command::new("schema")
-        .alias("output-schema")
-        .about("Prints a JSON schema of the configuration file, including the plugins' configuration.")
-        .arg(
-          Arg::new("allow-incomplete")
-            .long("allow-incomplete")
-            .help("Prints the schema without the configuration of the plugins whose schema couldn't be retrieved, rather than erroring.")
-            .action(clap::ArgAction::SetTrue),
-        )
-    )
-    .subcommand(
-      Command::new("incremental-state")
-        .about("Prints the state used to determine whether the incremental cache would be invalidated.")
-    )
-    .subcommand(
-      Command::new("format-times")
-        .alias("output-format-times")
-        .about("Prints the amount of time it takes to format each file. Use this for debugging.")
-        .add_resolve_file_path_args(kind)
-        .add_allow_no_files_arg()
-        .add_only_staged_arg()
-        .add_only_dirty_arg()
-    )
-    .subcommand(
-      Command::new("clear-cache")
-        .about("Deletes the plugin cache directory.")
-    )
-    .subcommand(
-      Command::new("upgrade")
-        .about("Upgrades the kprint executable.")
-    )
-    .subcommand(
-      Command::new("completions").about("Generate shell completions script for kprint").arg(
-        Arg::new("shell")
-          .action(clap::ArgAction::Set)
-          .value_parser(clap::value_parser!(clap_complete::Shell))
-          .required(true)
-      )
-    )
-    .subcommand(
-      Command::new("license")
-        .about("Outputs the software license.")
-    )
-    .subcommand(
-      Command::new("editor-info")
-        .hide(true)
-    )
-    .subcommand(
-      Command::new("editor-service")
-        .hide(true)
-        .arg(
-          Arg::new("parent-pid")
-            .long("parent-pid")
-            .required(true)
-            .num_args(1)
-        )
-    )
-    .subcommand(
-      Command::new("lsp")
-      .about("Starts up a language server for formatting files.")
-    )
-    .arg(
-      Arg::new("config")
-        .long("config")
-        .short('c')
-        .help(concat!(
-          "Path or url to JSON or TOML configuration file, the configuration text itself (a `{...}` object or TOML), or `-` to read it from stdin. ",
-          "Defaults to kprint.toml, .kprint.toml, kprint.json(c) or .kprint.json(c) in current or ancestor directory when not provided, then the same names with dprint.",
-        ))
-        .value_hint(clap::ValueHint::AnyPath)
-        .global(true)
-        .num_args(0..=1)
-        // so `kprint fmt -c <<<'{ ... }'` and `kprint fmt -c` read the config from stdin
-        .default_missing_value("-")
-    )
-    .arg(
-      Arg::new("config-discovery")
-        .long("config-discovery")
-        .help("Sets the config discovery mode. Set to `false` to completely disable, `ignore-descendants` to avoid finding config files in child directories, or `global` to only use the global config file.")
-        .global(true)
-        .value_parser(ConfigDiscoveryValueParser)
-        // the help text already lists the accepted values
-        .hide_possible_values(true)
-        .value_name("BOOLEAN")
-        // `0..=1` so a bare `--config-discovery` picks up the default missing
-        // value below instead of erroring on the absent `=`
-        .num_args(0..=1)
-        .require_equals(true)
-        .default_missing_value("true")
-    )
-    .arg(
-      Arg::new("plugins")
-        .long("plugins")
-        .value_name("urls/files")
-        .help("List of urls or file paths of plugins to use. This overrides what is specified in the config file.")
-        .value_hint(clap::ValueHint::AnyPath)
-        .global(true)
-        .action(clap::ArgAction::Append)
-        .num_args(1..)
-    )
-    .arg(
-      Arg::new("reload")
-        .long("reload")
-        .help("Checks for newer versions of remote configuration files and plugins instead of using the cached ones. Specify `config` or `plugins` to only check one of them.")
-        .global(true)
-        .value_parser(match kind {
-          // the parser accepts any text, so provide the values to complete
-          CliArgParserKind::ForCompletions => clap::builder::ValueParser::from(["config", "plugins", "all"]),
-          _ => clap::value_parser!(ReloadArg).into(),
-        })
-        .value_name("config|plugins")
-        .num_args(0..=1)
-        .require_equals(true)
-        .default_missing_value("all")
-    )
-    .arg(
-      Arg::new("log-level")
-        .short('L')
-        .long("log-level")
-        .help("Set log level")
-        .value_parser(["debug", "info", "warn", "error", "silent"])
-        .default_value("info")
-        .global(true),
-    )
-    .arg(
-      Arg::new("verbose")
-        .long("verbose")
-        .help("Alias for --log-level=debug")
-        .hide(true)
-        .global(true)
-        .num_args(0)
-        .conflicts_with("log-level")
-    );
-
-  #[cfg(target_os = "windows")]
-  if kind == CliArgParserKind::Default {
-    app = app.subcommand(
-      Command::new("hidden")
-        .hide(true)
-        .subcommand(Command::new("windows-install").arg(Arg::new("install-path").num_args(1).required(true).value_hint(clap::ValueHint::AnyPath)))
-        .subcommand(Command::new("windows-uninstall").arg(Arg::new("install-path").num_args(1).required(true).value_hint(clap::ValueHint::AnyPath))),
-    );
-  }
-
-  app
-}
-
-trait ClapExtensions {
-  fn add_resolve_file_path_args(self, kind: CliArgParserKind) -> Self;
-  fn add_incremental_arg(self) -> Self;
-  fn add_allow_no_files_arg(self) -> Self;
-  fn add_diff_format_arg(self) -> Self;
-  fn add_only_staged_arg(self) -> Self;
-  fn add_only_dirty_arg(self) -> Self;
-}
-
-impl ClapExtensions for clap::Command {
-  fn add_resolve_file_path_args(self, kind: CliArgParserKind) -> Self {
-    use clap::Arg;
-    self
-      .arg({
-        let arg = Arg::new("files").value_hint(clap::ValueHint::AnyPath).num_args(1..);
-        // a positional's help becomes the description a shell shows above the
-        // matches, so a sentence there is a wall of text over the file list
-        if kind == CliArgParserKind::ForCompletions {
-          arg
-        } else {
-          arg.help("List of files, directories, or file patterns to format. This can be a subset of what is found in the config file.")
-        }
-      })
-      .arg(
-        Arg::new("stdin-files")
-          .long("stdin-files")
-          .help("Read a newline-separated list of file paths to format from stdin instead of from the command line arguments.")
-          .conflicts_with("files")
-          .conflicts_with("staged")
-          .conflicts_with("dirty")
-          .num_args(0)
-          .required(false),
-      )
-      .arg(
-        Arg::new("includes-override")
-          .long("includes-override")
-          .value_name("patterns")
-          .help("List of file patterns in quotes to format. This overrides what is specified in the config file.")
-          .value_hint(clap::ValueHint::AnyPath)
-          .action(clap::ArgAction::Append)
-          .num_args(1..),
-      )
-      .arg(
-        Arg::new("excludes")
-          .long("excludes")
-          .value_name("patterns")
-          .help("List of file patterns or directories in quotes to exclude when formatting. This excludes in addition to what is found in the config file.")
-          .value_hint(clap::ValueHint::AnyPath)
-          .action(clap::ArgAction::Append)
-          .num_args(1..),
-      )
-      .arg(
-        Arg::new("excludes-override")
-          .long("excludes-override")
-          .value_name("patterns")
-          .help("List of file patterns or directories in quotes to exclude when formatting. This overrides what is specified in the config file.")
-          .value_hint(clap::ValueHint::AnyPath)
-          .action(clap::ArgAction::Append)
-          .num_args(1..),
-      )
-      .arg(
-        Arg::new("allow-node-modules")
-          .long("allow-node-modules")
-          .help(
-            "Allows traversing node module directories. This is implicit when the current working directory is within one (unstable - This flag will be renamed to be non-node specific in the future).",
-          )
-          .num_args(0),
-      )
-      .arg(
-        Arg::new("no-gitignore")
-          .long("no-gitignore")
-          .help("Disables respecting .gitignore files.")
-          .num_args(0),
-      )
-  }
-
-  fn add_incremental_arg(self) -> Self {
-    use clap::Arg;
-    self.arg(
-      Arg::new("incremental")
-        .long("incremental")
-        .help("Only format files when they change. This may alternatively be specified in the configuration file.")
-        .num_args(0..=1)
-        .value_parser(["true", "false"])
-        .require_equals(true),
-    )
-  }
-
-  fn add_allow_no_files_arg(self) -> Self {
-    use clap::Arg;
-    self.arg(
-      Arg::new("allow-no-files")
-        .long("allow-no-files")
-        .help("Causes kprint to exit with exit code 0 when no files are found instead of exit code 14.")
-        .num_args(0)
-        .required(false),
-    )
-  }
-
-  fn add_diff_format_arg(self) -> Self {
-    use clap::Arg;
-    self.arg(
-      Arg::new("diff-format")
-        .long("diff-format")
-        .help("The format to output diffs in. Use `unified` to output a standard unified diff that can be piped to other tools or applied with `patch`. Defaults to `pretty`, or `unified` when outputting json.")
-        .num_args(1)
-        .value_parser(["pretty", "unified"])
-        .required(false),
-    )
-  }
-
-  fn add_only_staged_arg(self) -> Self {
-    use clap::Arg;
-    self.arg(
-      Arg::new("staged")
-        .long("staged")
-        .help("Format only the staged files.")
-        .num_args(0)
-        .required(false),
-    )
-  }
-
-  fn add_only_dirty_arg(self) -> Self {
-    use clap::Arg;
-    self.arg(
-      Arg::new("dirty")
-        .long("dirty")
-        .help("Format only the files with uncommitted changes in the git working directory (staged, unstaged, and untracked).")
-        .conflicts_with("staged")
-        .num_args(0)
-        .required(false),
-    )
-  }
 }
 
 #[cfg(test)]
@@ -1697,6 +937,39 @@ mod test {
     assert_eq!(excludes, vec!["a".to_string(), "b".to_string()]);
     assert_eq!(includes, Some(vec!["c".to_string(), "d".to_string()]));
     assert_eq!(exclude_overrides, Some(vec!["e".to_string(), "f".to_string()]));
+  }
+
+  #[test]
+  fn config_discovery_prefers_kprint_and_accepts_the_legacy_name() {
+    let env = crate::environment::TestEnvironment::new();
+    let args = test_args(vec!["fmt"]).unwrap();
+    env.set_env_var("DPRINT_CONFIG_DISCOVERY", Some("false"));
+    assert!(matches!(args.config_discovery(&env), ConfigDiscovery::Disabled));
+    env.set_env_var("KPRINT_CONFIG_DISCOVERY", Some("global"));
+    assert!(matches!(args.config_discovery(&env), ConfigDiscovery::Global));
+    let args = test_args(vec!["fmt", "--config-discovery=true"]).unwrap();
+    assert!(matches!(args.config_discovery(&env), ConfigDiscovery::Default));
+  }
+
+  #[test]
+  fn global_flags_can_precede_commands_and_follow_nested_commands() {
+    let args = test_args(vec!["-L", "warn", "config", "update", "--reload=config", "-c", "kprint.toml"]).unwrap();
+    assert_eq!(args.log_level, LogLevel::Warn);
+    assert!(args.reload.config && !args.reload.plugins);
+    assert!(matches!(args.config, Some(ConfigArg::PathOrUrl(ref path)) if path == "kprint.toml"));
+    assert!(test_args(vec!["config", "edit", "--global", "--config-discovery=false"]).is_err());
+  }
+
+  #[test]
+  fn completion_filters_conflicting_flags() {
+    let request = ["--blocked-flags", "--", "fmt", "--staged"].map(Into::into);
+    let response = complete(&request);
+    assert!(response.candidates.iter().any(|name| name == "dirty"));
+  }
+
+  #[test]
+  fn invalid_parent_pid_is_a_parse_error() {
+    assert!(test_args(vec!["editor-service", "--parent-pid", "invalid"]).is_err());
   }
 
   #[test]
@@ -1933,7 +1206,7 @@ mod test {
         err.to_string(),
         concat!(
           "Cannot provide the configuration text to this sub command because it reads and writes the configuration file. ",
-          "Specify a file path instead (ex. --config dprint.json)."
+          "Specify a file path instead (ex. --config kprint.toml)."
         ),
         "{:?}",
         args
@@ -1945,7 +1218,7 @@ mod test {
       let err = test_args(args.clone()).err().unwrap();
       assert_eq!(
         err.to_string(),
-        "Cannot provide the configuration text to this sub command. Specify a file path instead (ex. --config dprint.json).",
+        "Cannot provide the configuration text to this sub command. Specify a file path instead (ex. --config kprint.toml).",
         "{:?}",
         args
       );
@@ -2009,7 +1282,7 @@ mod test {
     )
     .err()
     .unwrap();
-    assert!(err.to_string().contains("cannot be used with"));
+    assert!(err.to_string().contains("conflicts with"));
   }
 
   #[test]
@@ -2031,7 +1304,7 @@ mod test {
   #[test]
   fn staged_and_dirty_conflict() {
     let err = parse_fmt_sub_command(vec!["fmt", "--staged", "--dirty"]).err().unwrap();
-    assert!(err.to_string().contains("cannot be used with"));
+    assert!(err.to_string().contains("conflicts with"));
   }
 
   #[test]
@@ -2165,9 +1438,9 @@ mod test {
     }
 
     // it's an alias, so it stays out of the help text
-    let mut cli_parser = create_cli_parser(CliArgParserKind::ForOutputtingMainHelp);
-    cli_parser.try_get_matches_from_mut(vec![""]).unwrap();
-    let help_text = format!("{}", cli_parser.render_long_help());
+    let SubCommand::SubcommandHelp(help_text) = test_args(vec!["add", "--help"]).unwrap().sub_command else {
+      panic!()
+    };
     assert!(!help_text.contains("minimum-release-age"), "got: {}", help_text);
   }
 

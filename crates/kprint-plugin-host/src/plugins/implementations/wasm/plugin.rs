@@ -718,7 +718,7 @@ impl<TEnvironment: Environment> InitializedWasmPlugin<TEnvironment> {
   /// file formats a few KB for seconds). Once it measured enough, it compiles
   /// in the background when interpreting the rest of its bytes at that rate
   /// would take longer than compiling. Only
-  /// `DPRINT_WASM_FORMAT_ENGINE=interpreter` keeps it interpreting.
+  /// `KPRINT_WASM_FORMAT_ENGINE=interpreter` keeps it interpreting.
   fn compile_once_it_pays_off(&self) {
     if self.compiling_in_background.get() || self.formatting.has_native_code() {
       return;
@@ -1091,7 +1091,7 @@ mod test {
   #[tokio::test]
   async fn a_forced_interpreter_is_kept_for_the_run() {
     let environment = TestEnvironment::new();
-    environment.set_env_var("DPRINT_WASM_FORMAT_ENGINE", Some("interpreter"));
+    environment.set_env_var("KPRINT_WASM_FORMAT_ENGINE", Some("interpreter"));
     let load_native: LoadModule<WasmModule> = Box::new(|| async { Err(anyhow!("not compiled in this test")) }.boxed_local());
     let formatting = Rc::new(Formatting {
       native: Rc::new(LazyModule::new(load_native)),

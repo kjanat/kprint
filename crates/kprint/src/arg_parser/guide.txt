@@ -1,0 +1,29 @@
+  -c, --config <config>            Path, URL, inline configuration or - for stdin
+  -L, --log-level <level>          debug, info (default), warn, error or silent
+  --config-discovery[=<mode>]      true, false, global or ignore-descendants
+  --plugins <plugin>...            Override plugins. Use -- before file patterns
+  --reload[=<scope>]               Refresh config, plugins or all
+
+Examples
+  kprint init                       Create a configuration
+  kprint fmt src                    Format a directory
+  kprint check --staged             Check staged files
+  kprint fmt -c ./kprint.toml       Use a specific configuration
+  kprint help fmt                   Show formatting options
+
+Environment
+  KPRINT_CONFIG_DIR            Global configuration directory
+  KPRINT_CONFIG_DISCOVERY      true, false, global or ignore-descendants
+  KPRINT_EDITOR                Editor for configuration files
+  KPRINT_CACHE_DIR             Absolute path to a dedicated cache directory
+  KPRINT_GLOBAL_GITIGNORE      Set to 0 to ignore Git's global excludes
+  KPRINT_MAX_THREADS           Formatting thread limit
+  KPRINT_MAX_PLUGIN_COMPILES   Native Wasm compilation limit per run (default 50)
+  KPRINT_WASM_FORMAT_ENGINE    auto, interpreter or native
+  KPRINT_WASM_COMPILE_TIMEOUT  Compilation timeout in seconds
+  KPRINT_WASM_COMPILE_WORKER   Set to 0 to compile in process
+  KPRINT_CERT                  PEM certificate authority file
+  KPRINT_TLS_CA_STORE          Ordered trust stores (default mozilla,system)
+  KPRINT_IGNORE_CERTS          Unsafe. Skip TLS verification for listed hosts or 1 for all
+  HTTPS_PROXY, HTTP_PROXY      Proxies for downloads (NO_PROXY for exceptions)
+  NO_COLOR, FORCE_COLOR        Disable or force colored output

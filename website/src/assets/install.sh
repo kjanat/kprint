@@ -80,7 +80,7 @@ else
 	release_uri="${repository_url}/releases/download/${1}"
 fi
 
-dprint_install="${DPRINT_INSTALL:-${HOME}/.dprint}"
+dprint_install="${KPRINT_INSTALL:-${DPRINT_INSTALL:-${HOME}/.dprint}}"
 bin_dir="${dprint_install}/bin"
 if [ ! -d "${bin_dir}" ]; then
 	mkdir -p "${bin_dir}"
@@ -130,7 +130,7 @@ else
 		*) shell_profile=".bash_profile" ;;
 	esac
 	echo "Manually add the directory to your \$HOME/${shell_profile} (or similar)"
-	echo "  export DPRINT_INSTALL=\"${dprint_install}\""
-	echo "  export PATH=\"\$DPRINT_INSTALL/bin:\$PATH\""
+	echo "  export KPRINT_INSTALL=\"${dprint_install}\""
+	echo "  export PATH=\"\$KPRINT_INSTALL/bin:\$PATH\""
 	echo "Run '${exe} --help' to get started"
 fi
