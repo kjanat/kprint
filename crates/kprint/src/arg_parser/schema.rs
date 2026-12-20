@@ -191,7 +191,8 @@ pub(super) fn cli() -> Cli {
     )
     .flag(
       flag::parse::<ConfigDiscovery>("config-discovery")
-        .env_derived()
+        .env("KPRINT_CONFIG_DISCOVERY")
+        .env_absolute()
         .env_empty_as_missing()
         .optional_value(ConfigDiscovery::Default)
         .suggestions(["true", "false", "global", "ignore-descendants"])

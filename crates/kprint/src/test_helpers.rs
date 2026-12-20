@@ -138,7 +138,17 @@ Commands:
   completions <shell>  Generate shell completions
 
 Global options:
-  -h, --help             Show help
-  -V, --version          Show version
-  --completions <shell>  Generate shell completions
+  -c, --config <config>         Use a path, URL, inline JSON or TOML, or - for
+                                stdin. A bare -c also reads stdin.
+  -L, --log-level <value>       Set logging verbosity (default info). [choices:
+                                debug, info, warn, error, silent]
+  --config-discovery[=<value>]  Choose true, false, global or
+                                ignore-descendants. [env:
+                                KPRINT_CONFIG_DISCOVERY]
+  --plugins <value>...          Override plugins with URLs or paths. Use --
+                                before file patterns.
+  --reload[=<value>]            Refresh cached remote config, plugins or both.
+  -h, --help                    Show help
+  -V, --version                 Show version
+  --completions <shell>         Generate shell completions
 "#;
