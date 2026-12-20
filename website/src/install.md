@@ -88,10 +88,6 @@ layout: layouts/documentation.njk
 
 For binaries and source, see the [GitHub releases](https://github.com/kjanat/kprint/releases).
 
-## Check your installation
-
-Run `kprint --version` to check which version is active. The shell and PowerShell installers use `~/.kprint/bin` by default. Set `KPRINT_INSTALL` before installation to choose a different directory.
-
 ## Editor extensions
 
 - [Visual Studio Code](https://marketplace.visualstudio.com/items?itemName=dprint.dprint)
@@ -99,7 +95,5 @@ Run `kprint --version` to check which version is active. The shell and PowerShel
 - Neovim with [nvim-lspconfig](https://github.com/neovim/nvim-lspconfig/blob/master/doc/server_configurations.md#dprint)
 
 These extensions look for `dprint`. If you installed with Cargo, point your editor at `kprint`. For other LSP clients, use `kprint lsp`.
-
-Formatting on save can run project commands without prompting, even outside the workspace. See [Editor settings](/global-config#editor-settings) to restrict commands and downloads.
 
 [Set up kprint](/setup)
