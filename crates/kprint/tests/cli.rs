@@ -119,6 +119,18 @@ fn plugin_documentation_is_opt_in() {
       "{help}"
     );
   }
+
+  let other = project.path().join("other");
+  std::fs::create_dir(&other).unwrap();
+  std::fs::write(other.join("kprint.json"), r#"{"plugins":[]}"#).unwrap();
+  let output = cli()
+    .current_dir(other)
+    .env("KPRINT_CACHE_DIR", project.path().join("cache"))
+    .args(["--config", "../kprint.json", "--help=all"])
+    .output()
+    .unwrap();
+  assert!(output.status.success(), "{output:?}");
+  assert!(String::from_utf8_lossy(&output.stdout).contains("test-plugin"));
 }
 
 #[test]

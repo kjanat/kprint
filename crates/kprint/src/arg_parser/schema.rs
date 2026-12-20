@@ -586,7 +586,7 @@ impl<R: StdInReader + 'static> Routes<R> {
 }
 
 #[allow(clippy::result_large_err, reason = "Fujo's pipeline signature requires CliError")]
-pub(super) fn cli(reader: impl StdInReader + 'static, request: Request) -> Cli {
+fn routes<R: StdInReader + 'static>(reader: R, request: Request) -> Routes<R> {
   let globals = fujo::pipeline(Globals::default()).derive(|ctx, g, ()| {
     let level = match (*g.verbose, g.log_level.map(String::as_str)) {
       (true, Some(_)) => return Err(fujo::CliError::parse("CONFLICT", "--verbose conflicts with --log-level")),
@@ -605,7 +605,20 @@ pub(super) fn cli(reader: impl StdInReader + 'static, request: Request) -> Cli {
       level,
     })
   });
-  let r = Routes { reader, request, globals };
+  Routes { reader, request, globals }
+}
+
+pub(super) fn plugin_help(reader: impl StdInReader + 'static, request: Request, text: String) -> Cli {
+  let r = routes(reader, request);
+  Cli::new("kprint")
+    .share(&r.globals)
+    .command(r.bind(ConfigInput::Any, Command::new("plugin-help"), (), move |(), _, _| {
+      Ok(SubCommand::PluginHelp(text.clone()))
+    }))
+}
+
+pub(super) fn cli(reader: impl StdInReader + 'static, request: Request) -> Cli {
+  let r = routes(reader, request);
   let cli = Cli::new("kprint")
     .version(version())
     .describe("Format code or check it in CI. Use kprint --help=all for plugin links.")

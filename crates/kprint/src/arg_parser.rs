@@ -473,11 +473,25 @@ async fn run_command(args: CliArgs, output: &fujo::Output) {
 fn parse_invocation(tokens: Vec<std::ffi::OsString>, reader: impl StdInReader + 'static, options: fujo::RunOptions) -> Result<CliArgs> {
   use fujo::cli::HelpScope;
   let request = std::sync::Arc::new(std::sync::OnceLock::new());
-  let cli = schema::cli(reader, request.clone());
+  let cli = schema::cli(reader.clone(), request.clone());
   let program = cli.schema();
   let width = options.help.width;
   let count = tokens.len();
-  let sub_command = match cli.inspect_os(tokens, options) {
+  // Fujo help bypasses actions. Replay only expanded root help through
+  // the shared settings pipeline so plugin lookup uses the requested config.
+  let expanded = tokens.iter().any(|t| t == "--help=all").then(|| (tokens.clone(), options.clone()));
+  let mut plugin_cli = None;
+  let inspection = match cli.inspect_os(tokens, options) {
+    Inspection::RootHelp { scope: HelpScope::All } => {
+      let (tokens, options) = expanded.context("Missing expanded help arguments")?;
+      let text = fujo::help::root_help(program, &schema::help_options(&HelpScope::All, width));
+      let help = plugin_cli.insert(schema::plugin_help(reader, request.clone(), text));
+      let args = std::iter::once("plugin-help".into()).chain(tokens.into_iter().filter(|t| t != "--help=all"));
+      help.inspect_os(args, options)
+    }
+    other => other,
+  };
+  let sub_command = match inspection {
     Inspection::RootVersion { .. } => {
       if count != 1 {
         bail!("Use --version on its own.");
@@ -487,12 +501,7 @@ fn parse_invocation(tokens: Vec<std::ffi::OsString>, reader: impl StdInReader + 
     Inspection::RootCompletions { shell } => SubCommand::Completions(shell),
     Inspection::RootHelp { scope } => {
       let options = schema::help_options(&scope, width);
-      let text = fujo::help::root_help(program, &options);
-      if options.show_advanced {
-        SubCommand::PluginHelp(text)
-      } else {
-        SubCommand::Help(text)
-      }
+      SubCommand::Help(fujo::help::root_help(program, &options))
     }
     Inspection::CommandHelp { path, schema, scope } => {
       let options = schema::help_options(&scope, width);
@@ -505,6 +514,7 @@ fn parse_invocation(tokens: Vec<std::ffi::OsString>, reader: impl StdInReader + 
     }
     Inspection::Match(found) => {
       found.execute().into_result()?;
+      drop(plugin_cli);
       drop(cli);
       return std::sync::Arc::into_inner(request)
         .and_then(|r| r.into_inner())
