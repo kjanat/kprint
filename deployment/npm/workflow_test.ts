@@ -270,7 +270,7 @@ Deno.test("tested tarballs and partial nightly receipts retain the documented re
 
 Deno.test("finalization publishes refs with an empty identity when Beepboop returns none", () => {
   const step = workflow.jobs["finalize-release"]?.steps.find((step) => step.uses?.startsWith("kjanat/beepboop/actions/publish-refs@"));
-  deepStrictEqual(step?.env, { "${{ insert }}": "${{ fromJSON(steps.bot.outputs.gitId || '{}') }}" });
+  deepStrictEqual(step?.env, { "${{ insert }}": "${{ fromJSON(steps.bot.outputs.git-identity || '{}') }}" });
 });
 
 Deno.test("a reused draft release loses the archives this build doesn't upload", async () => {
