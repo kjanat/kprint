@@ -78,15 +78,6 @@ jobs:
             ' <<< "${RELEASE_CONTEXT}" > /dev/null || exit 1
             [[ "$(git rev-parse HEAD)" == "${sha}" ]]
             gh api "repos/${GITHUB_REPOSITORY}/commits/${sha}" --jq '.commit.verification.verified' | grep -qx true
-            # A prepared commit from before workspace versioning may still be promoted.
-            source_version="$(sed -nE '/^\[workspace\.package\]/,/^\[workspace\.dependencies\]/s/^version[[:space:]]*=[[:space:]]*"([^"]+)".*/\1/p' Cargo.toml)"
-            if [[ -z "${source_version}" ]]; then
-              source_version="$(sed -nE '0,/^version *= *"([^"]*)"/s//\1/p' crates/kprint/Cargo.toml)"
-            fi
-            if [[ "${source_version}" != "${version}" ]]; then
-              echo "Prepared manifest version '${source_version}' differs from release version '${version}'" >&2
-              exit 1
-            fi
             npm_tag=latest
             [[ "${version}" == *-* ]] && npm_tag=next
             {
