@@ -11,7 +11,7 @@ and `dprint` too, for the tools and editor extensions that call that.
 
 The shell and PowerShell installers put both commands in `~/.kprint/bin` by default. Set `KPRINT_INSTALL` to choose another installation directory. If it is unset or empty, both scripts honor the legacy override before using the default.
 
-If your shell still finds an older installation, add `export PATH="$HOME/.kprint/bin:$PATH"` at the end of your shell profile. Restart the shell and run `command -v kprint` to verify the path. On Windows, the installer prepends the new directory to your user PATH. Open a new PowerShell window and check `(Get-Command kprint).Source`.
+If your shell still finds an older installation, add the export commands printed by the installer to the end of your shell profile. They put the selected installation directory first on `PATH`. Restart the shell and run `command -v kprint` to verify the path. On Windows, the installer prepends the new directory to your user PATH. Open a new PowerShell window and check `(Get-Command kprint).Source`.
 
 Install using one of the methods below.
 

@@ -381,6 +381,7 @@ impl<R: StdInReader + 'static> Routes<R> {
           config,
           sub_command,
           config_discovery: settings.discovery,
+          discovery_explicit: settings.explicit,
           plugins: settings.plugins,
           log_level: settings.level,
           reload: settings.reload,

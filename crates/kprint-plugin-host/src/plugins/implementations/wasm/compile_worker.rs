@@ -137,8 +137,8 @@ enum CompileMode {
   InProcess,
 }
 
-fn compile_mode(environment: &impl Environment) -> CompileMode {
-  if environment.env_var(WORKER_ENV_VAR).is_some_and(|value| value == "0") {
+fn compile_mode(environment: &impl kprint_platform::environment::EnvironmentVariables) -> CompileMode {
+  if kprint_platform::environment::read_env(WORKER_ENV_VAR, |key| environment.env_var(key)).is_some_and(|value| value == "0") {
     CompileMode::InProcess
   } else {
     CompileMode::Supervised
@@ -1946,6 +1946,17 @@ mod test {
     // the worker that was running is gone
     assert!(*killed.lock().unwrap());
     assert_eq!(environment.take_stderr_messages().len(), 1);
+  }
+
+  #[test]
+  fn exact_host_retains_legacy_worker_opt_out() {
+    struct ExactHost;
+    impl kprint_platform::environment::EnvironmentVariables for ExactHost {
+      fn env_var(&self, name: &str) -> Option<std::ffi::OsString> {
+        (name == "DPRINT_WASM_COMPILE_WORKER").then(|| "0".into())
+      }
+    }
+    assert_eq!(compile_mode(&ExactHost), CompileMode::InProcess);
   }
 
   #[test]

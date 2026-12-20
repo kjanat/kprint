@@ -50,6 +50,7 @@ pub struct CliArgs {
   pub plugins: Vec<String>,
   pub config: Option<ConfigArg>,
   config_discovery: Option<ConfigDiscovery>,
+  discovery_explicit: bool,
 }
 
 impl CliArgs {
@@ -61,6 +62,7 @@ impl CliArgs {
       plugins: vec![],
       config: None,
       config_discovery: None,
+      discovery_explicit: false,
       reload: ReloadArg::default(),
     }
   }
@@ -86,12 +88,13 @@ impl CliArgs {
       config: None,
       plugins: Vec::new(),
       config_discovery: None,
+      discovery_explicit: false,
       reload: ReloadArg::default(),
     }
   }
 
   pub fn config_discovery_arg_set(&self) -> bool {
-    self.config_discovery.is_some()
+    self.discovery_explicit
   }
 
   pub fn config_discovery(&self, env: &impl Environment) -> ConfigDiscovery {
@@ -699,6 +702,14 @@ fn parse_stdin_fmt_line_ranges(lines: Vec<FileLineRanges>) -> Result<Vec<LineRan
 /// But it should be: kprint fmt --plugins <url1> <url2> -- <file-path>
 fn validate_plugin_args_when_no_files(plugins: &[String]) -> Result<()> {
   for (i, plugin) in plugins.iter().enumerate() {
+    if plugin == kprint_config::exec::BUILT_IN_REFERENCE_NAME {
+      continue;
+    }
+    if plugin.starts_with("npm:") {
+      let parsed = kprint_platform::utils::parse_npm_specifier(plugin)?;
+      kprint_platform::utils::validate_plugin_extension(&parsed.specifier, plugin)?;
+      continue;
+    }
     let lower_plugin = plugin.to_lowercase();
     let is_valid_plugin =
       lower_plugin.ends_with(".wasm") || lower_plugin.ends_with(".json") || lower_plugin.contains(".wasm@") || lower_plugin.contains(".json@");
@@ -850,6 +861,17 @@ mod test {
     assert_eq!(excludes, vec!["a".to_string(), "b".to_string()]);
     assert_eq!(includes, Some(vec!["c".to_string(), "d".to_string()]));
     assert_eq!(exclude_overrides, Some(vec!["e".to_string(), "f".to_string()]));
+  }
+
+  #[test]
+  fn inherited_global_discovery_still_requires_confirmation() {
+    use kprint_config::options::ConfigOptions;
+    let mut options = fujo::RunOptions::default();
+    options.resolve.env.insert(schema::DISCOVERY_ENV.into(), "global".into());
+    let args = parse_invocation(vec!["fmt".into()], TestStdInReader::default(), options).unwrap();
+    assert!(matches!(args.config_discovery, Some(ConfigDiscovery::Global)));
+    assert!(args.confirm_global_format());
+    assert!(!test_args(vec!["fmt", "--config-discovery=global"]).unwrap().confirm_global_format());
   }
 
   #[test]
@@ -1135,6 +1157,14 @@ mod test {
         "{:?}",
         args
       );
+    }
+  }
+
+  #[test]
+  fn stdin_files_accepts_builtin_and_npm_plugins() {
+    for plugin in ["exec", "npm:@dprint/typescript"] {
+      let args = to_string_args(vec!["fmt", "--stdin-files", "--plugins", plugin]);
+      assert_eq!(parse_args(args, TestStdInReader::from("src/index.ts")).unwrap().plugins, [plugin]);
     }
   }
 
@@ -1549,7 +1579,7 @@ impl kprint_config::options::ConfigOptions for CliArgs {
   }
   fn confirm_global_format(&self) -> bool {
     matches!(&self.sub_command, SubCommand::Fmt(fmt) if !fmt.allow_no_files && fmt.patterns.include_patterns.is_none() && fmt.patterns.include_pattern_overrides.is_none())
-      && !matches!(self.config_discovery, Some(ConfigDiscovery::Global))
+      && !(self.discovery_explicit && matches!(self.config_discovery, Some(ConfigDiscovery::Global)))
   }
   fn allow_no_files(&self) -> bool {
     self.sub_command.allow_no_files()

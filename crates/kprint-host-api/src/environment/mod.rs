@@ -29,12 +29,33 @@ mod tests {
   use super::*;
   use std::ffi::OsString;
 
+  #[derive(Clone, Debug)]
   struct ExactHost;
 
   impl EnvironmentVariables for ExactHost {
     fn env_var(&self, name: &str) -> Option<OsString> {
-      (name == "DPRINT_WASM_COMPILE_TIMEOUT").then(|| "45".into())
+      match name {
+        "DPRINT_WASM_COMPILE_TIMEOUT" => Some("45".into()),
+        "DPRINT_MAX_THREADS" => Some("1".into()),
+        _ => None,
+      }
     }
+  }
+
+  #[kprint_async_runtime::async_trait]
+  impl ConcurrencyEnvironment for ExactHost {
+    fn available_parallelism(&self) -> Option<std::num::NonZeroUsize> {
+      std::num::NonZeroUsize::new(8)
+    }
+
+    async fn cpu_usage(&self) -> u8 {
+      0
+    }
+  }
+
+  #[test]
+  fn exact_host_retains_legacy_thread_budget() {
+    assert_eq!(ExactHost.max_threads(), 1);
   }
 
   #[test]

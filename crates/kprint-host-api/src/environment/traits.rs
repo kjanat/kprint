@@ -409,7 +409,9 @@ pub trait ConcurrencyEnvironment: Clone + Send + Sync + std::fmt::Debug + 'stati
   fn available_parallelism(&self) -> Option<NonZeroUsize>;
   fn max_threads(&self) -> usize {
     resolve_max_threads(
-      self.env_var("KPRINT_MAX_THREADS").as_deref().and_then(|s| s.to_str()),
+      super::read_env("KPRINT_MAX_THREADS", |key| self.env_var(key))
+        .as_deref()
+        .and_then(|s| s.to_str()),
       self.available_parallelism(),
     )
   }
