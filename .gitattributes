@@ -11,3 +11,5 @@
 
 *.jpg binary
 *.png binary
+
+kprint.schema.json -diff linguist-generated

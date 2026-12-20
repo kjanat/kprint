@@ -10,13 +10,13 @@ plugins     = [
   "https://plugins.dprint.dev/kjanat/sortpackagejson-0.2.1.wasm",
   "https://plugins.dprint.dev/kjanat/pwsh-0.2.0.wasm",
   "https://plugins.dprint.dev/kjanat/tombi-0.2.1.wasm",
-  "npm:@dprint/typescript@0.101.0",
-  "npm:@dprint/json@0.26.0",
+  "npm:@dprint/typescript@0.104.2",
+  "npm:@dprint/json@0.28.3",
   "npm:@dprint/markdown@0.29.0",
-  "npm:dprint-plugin-malva@0.16.1",
+  "npm:dprint-plugin-malva@0.16.2",
   "npm:dprint-plugin-markup@0.28.0",
   "npm:dprint-plugin-yaml@0.6.0",
-  "npm:@dprint/dockerfile@0.8.0"
+  "npm:@dprint/dockerfile@0.11.0"
 ]
 
 [malva]

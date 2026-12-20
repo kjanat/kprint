@@ -2643,7 +2643,7 @@
       "x-tombi-table-keys-order": "ascending"
     },
     "plugin:typescript": {
-      "$id": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json",
+      "$id": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json",
       "$defs": {
         "dprint-override": {
           "type": "object",
@@ -2681,742 +2681,766 @@
               }
             },
             "lineWidth": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/lineWidth"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/lineWidth"
             },
             "indentWidth": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/indentWidth"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/indentWidth"
             },
             "useTabs": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/useTabs"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/useTabs"
             },
             "semicolons": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/semicolons"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/semicolons"
             },
             "quoteStyle": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/quoteStyle"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/quoteStyle"
             },
             "quoteProps": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/quoteProps"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/quoteProps"
             },
             "newLineKind": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/newLineKind"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/newLineKind"
             },
             "useBraces": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/useBraces"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/useBraces"
             },
             "bracePosition": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/bracePosition"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/bracePosition"
             },
             "blockPadding": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/blockPadding"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/blockPadding"
             },
             "maxBlankLines": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/maxBlankLines"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/maxBlankLines"
             },
             "singleBodyPosition": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/singleBodyPosition"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/singleBodyPosition"
             },
             "nextControlFlowPosition": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/nextControlFlowPosition"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/nextControlFlowPosition"
             },
             "trailingCommas": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/trailingCommas"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/trailingCommas"
             },
             "operatorPosition": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/operatorPosition"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/operatorPosition"
             },
             "preferHanging": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/preferHanging"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/preferHanging"
             },
             "preferSingleLine": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/preferSingleLine"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/preferSingleLine"
             },
             "deno": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/deno"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/deno"
             },
             "arrowFunction.useParentheses": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/arrowFunction.useParentheses"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/arrowFunction.useParentheses"
             },
             "arguments.linePerArgument": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/arguments.linePerArgument"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/arguments.linePerArgument"
             },
             "arrayExpression.linePerElement": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/arrayExpression.linePerElement"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/arrayExpression.linePerElement"
             },
             "binaryExpression.linePerExpression": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/binaryExpression.linePerExpression"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/binaryExpression.linePerExpression"
             },
             "conditionalExpression.linePerExpression": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/conditionalExpression.linePerExpression"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/conditionalExpression.linePerExpression"
             },
             "conditionalType.linePerExpression": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/conditionalType.linePerExpression"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/conditionalType.linePerExpression"
             },
             "conditionalExpression.indentBranchContent": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/conditionalExpression.indentBranchContent"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/conditionalExpression.indentBranchContent"
             },
             "conditionalExpression.useNestedIndentation": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/conditionalExpression.useNestedIndentation"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/conditionalExpression.useNestedIndentation"
             },
             "conditionalType.useNestedIndentation": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/conditionalType.useNestedIndentation"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/conditionalType.useNestedIndentation"
             },
             "jsx.bracketPosition": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/jsx.bracketPosition"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/jsx.bracketPosition"
             },
             "jsxOpeningElement.bracketPosition": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/jsxOpeningElement.bracketPosition"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/jsxOpeningElement.bracketPosition"
             },
             "jsxSelfClosingElement.bracketPosition": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/jsxSelfClosingElement.bracketPosition"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/jsxSelfClosingElement.bracketPosition"
             },
             "decorators.position": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/decorators.position"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/decorators.position"
             },
             "jsx.forceNewLinesSurroundingContent": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/jsx.forceNewLinesSurroundingContent"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/jsx.forceNewLinesSurroundingContent"
             },
             "jsx.quoteStyle": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/jsx.quoteStyle"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/jsx.quoteStyle"
             },
             "jsx.multiLineParens": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/jsx.multiLineParens"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/jsx.multiLineParens"
             },
             "jsx.sortClassNames": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/jsx.sortClassNames"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/jsx.sortClassNames"
             },
             "memberExpression.linePerExpression": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/memberExpression.linePerExpression"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/memberExpression.linePerExpression"
             },
             "parameters.linePerParameter": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/parameters.linePerParameter"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/parameters.linePerParameter"
             },
             "typeLiteral.separatorKind": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/typeLiteral.separatorKind"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/typeLiteral.separatorKind"
             },
             "typeLiteral.separatorKind.singleLine": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/typeLiteral.separatorKind.singleLine"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/typeLiteral.separatorKind.singleLine"
             },
             "typeLiteral.separatorKind.multiLine": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/typeLiteral.separatorKind.multiLine"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/typeLiteral.separatorKind.multiLine"
             },
             "taggedTemplate.formatEmbedded": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/taggedTemplate.formatEmbedded"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/taggedTemplate.formatEmbedded"
             },
             "taggedTemplate.reportEmbeddedErrors": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/taggedTemplate.reportEmbeddedErrors"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/taggedTemplate.reportEmbeddedErrors"
             },
             "taggedTemplate.embeddedLanguages": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/taggedTemplate.embeddedLanguages"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/taggedTemplate.embeddedLanguages"
             },
             "memberSpacing": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/memberSpacing"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/memberSpacing"
             },
             "classDeclaration.memberSpacing": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/classDeclaration.memberSpacing"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/classDeclaration.memberSpacing"
             },
             "classExpression.memberSpacing": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/classExpression.memberSpacing"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/classExpression.memberSpacing"
             },
             "enumDeclaration.memberSpacing": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/enumDeclaration.memberSpacing"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/enumDeclaration.memberSpacing"
             },
             "interfaceDeclaration.memberSpacing": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/interfaceDeclaration.memberSpacing"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/interfaceDeclaration.memberSpacing"
             },
             "typeLiteral.memberSpacing": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/typeLiteral.memberSpacing"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/typeLiteral.memberSpacing"
             },
             "spaceAround": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/spaceAround"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/spaceAround"
             },
             "arguments.spaceAround": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/arguments.spaceAround"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/arguments.spaceAround"
             },
             "arrayExpression.spaceAround": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/arrayExpression.spaceAround"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/arrayExpression.spaceAround"
             },
             "arrayPattern.spaceAround": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/arrayPattern.spaceAround"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/arrayPattern.spaceAround"
             },
             "catchClause.spaceAround": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/catchClause.spaceAround"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/catchClause.spaceAround"
             },
             "doWhileStatement.spaceAround": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/doWhileStatement.spaceAround"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/doWhileStatement.spaceAround"
             },
             "forInStatement.spaceAround": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/forInStatement.spaceAround"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/forInStatement.spaceAround"
             },
             "forOfStatement.spaceAround": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/forOfStatement.spaceAround"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/forOfStatement.spaceAround"
             },
             "forStatement.spaceAround": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/forStatement.spaceAround"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/forStatement.spaceAround"
             },
             "ifStatement.spaceAround": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/ifStatement.spaceAround"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/ifStatement.spaceAround"
             },
             "parameters.spaceAround": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/parameters.spaceAround"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/parameters.spaceAround"
             },
             "parenExpression.spaceAround": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/parenExpression.spaceAround"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/parenExpression.spaceAround"
             },
             "switchStatement.spaceAround": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/switchStatement.spaceAround"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/switchStatement.spaceAround"
             },
             "tupleType.spaceAround": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/tupleType.spaceAround"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/tupleType.spaceAround"
             },
             "whileStatement.spaceAround": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/whileStatement.spaceAround"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/whileStatement.spaceAround"
             },
             "withStatement.spaceAround": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/withStatement.spaceAround"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/withStatement.spaceAround"
             },
             "spaceAfterControlFlowKeyword": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/spaceAfterControlFlowKeyword"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/spaceAfterControlFlowKeyword"
             },
             "spaceSurroundingProperties": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/spaceSurroundingProperties"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/spaceSurroundingProperties"
             },
             "mappedType.spaceSurroundingProperties": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/mappedType.spaceSurroundingProperties"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/mappedType.spaceSurroundingProperties"
             },
             "objectExpression.spaceSurroundingProperties": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/objectExpression.spaceSurroundingProperties"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/objectExpression.spaceSurroundingProperties"
             },
             "objectPattern.spaceSurroundingProperties": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/objectPattern.spaceSurroundingProperties"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/objectPattern.spaceSurroundingProperties"
             },
             "typeLiteral.spaceSurroundingProperties": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/typeLiteral.spaceSurroundingProperties"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/typeLiteral.spaceSurroundingProperties"
             },
             "spaceBetweenObjectClosingBraces": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/spaceBetweenObjectClosingBraces"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/spaceBetweenObjectClosingBraces"
             },
             "binaryExpression.spaceSurroundingBitwiseAndArithmeticOperator": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/binaryExpression.spaceSurroundingBitwiseAndArithmeticOperator"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/binaryExpression.spaceSurroundingBitwiseAndArithmeticOperator"
             },
             "catchClause.spaceAfterCatchKeyword": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/catchClause.spaceAfterCatchKeyword"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/catchClause.spaceAfterCatchKeyword"
             },
             "commentLine.forceSpaceAfterSlashes": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/commentLine.forceSpaceAfterSlashes"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/commentLine.forceSpaceAfterSlashes"
             },
             "constructor.spaceBeforeParentheses": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/constructor.spaceBeforeParentheses"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/constructor.spaceBeforeParentheses"
             },
             "constructorType.spaceAfterNewKeyword": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/constructorType.spaceAfterNewKeyword"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/constructorType.spaceAfterNewKeyword"
             },
             "constructSignature.spaceAfterNewKeyword": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/constructSignature.spaceAfterNewKeyword"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/constructSignature.spaceAfterNewKeyword"
             },
             "doWhileStatement.spaceAfterWhileKeyword": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/doWhileStatement.spaceAfterWhileKeyword"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/doWhileStatement.spaceAfterWhileKeyword"
             },
             "exportDeclaration.spaceSurroundingNamedExports": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/exportDeclaration.spaceSurroundingNamedExports"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/exportDeclaration.spaceSurroundingNamedExports"
             },
             "forInStatement.spaceAfterForKeyword": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/forInStatement.spaceAfterForKeyword"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/forInStatement.spaceAfterForKeyword"
             },
             "forOfStatement.spaceAfterForKeyword": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/forOfStatement.spaceAfterForKeyword"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/forOfStatement.spaceAfterForKeyword"
             },
             "forStatement.spaceAfterForKeyword": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/forStatement.spaceAfterForKeyword"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/forStatement.spaceAfterForKeyword"
             },
             "forStatement.spaceAfterSemicolons": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/forStatement.spaceAfterSemicolons"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/forStatement.spaceAfterSemicolons"
+            },
+            "singleLineBody": {
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/singleLineBody"
             },
             "functionDeclaration.spaceBeforeParentheses": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/functionDeclaration.spaceBeforeParentheses"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/functionDeclaration.spaceBeforeParentheses"
             },
             "functionExpression.spaceBeforeParentheses": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/functionExpression.spaceBeforeParentheses"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/functionExpression.spaceBeforeParentheses"
             },
             "functionExpression.spaceAfterFunctionKeyword": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/functionExpression.spaceAfterFunctionKeyword"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/functionExpression.spaceAfterFunctionKeyword"
             },
             "functionExpression.flatIife": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/functionExpression.flatIife"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/functionExpression.flatIife"
             },
             "getAccessor.spaceBeforeParentheses": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/getAccessor.spaceBeforeParentheses"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/getAccessor.spaceBeforeParentheses"
             },
             "ifStatement.spaceAfterIfKeyword": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/ifStatement.spaceAfterIfKeyword"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/ifStatement.spaceAfterIfKeyword"
             },
             "importDeclaration.spaceSurroundingNamedImports": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/importDeclaration.spaceSurroundingNamedImports"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/importDeclaration.spaceSurroundingNamedImports"
             },
             "jsxSelfClosingElement.spaceBeforeSlash": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/jsxSelfClosingElement.spaceBeforeSlash"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/jsxSelfClosingElement.spaceBeforeSlash"
             },
             "jsxExpressionContainer.spaceSurroundingExpression": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/jsxExpressionContainer.spaceSurroundingExpression"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/jsxExpressionContainer.spaceSurroundingExpression"
             },
             "jsxExpressionContainer.spaceSurroundingObjectLiteral": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/jsxExpressionContainer.spaceSurroundingObjectLiteral"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/jsxExpressionContainer.spaceSurroundingObjectLiteral"
             },
             "jsxExpressionContainer.spaceSurroundingArrayLiteral": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/jsxExpressionContainer.spaceSurroundingArrayLiteral"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/jsxExpressionContainer.spaceSurroundingArrayLiteral"
             },
             "method.spaceBeforeParentheses": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/method.spaceBeforeParentheses"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/method.spaceBeforeParentheses"
             },
             "setAccessor.spaceBeforeParentheses": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/setAccessor.spaceBeforeParentheses"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/setAccessor.spaceBeforeParentheses"
             },
             "switchStatement.spaceAfterSwitchKeyword": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/switchStatement.spaceAfterSwitchKeyword"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/switchStatement.spaceAfterSwitchKeyword"
             },
             "taggedTemplate.spaceBeforeLiteral": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/taggedTemplate.spaceBeforeLiteral"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/taggedTemplate.spaceBeforeLiteral"
             },
             "typeAnnotation.spaceBeforeColon": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/typeAnnotation.spaceBeforeColon"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/typeAnnotation.spaceBeforeColon"
             },
             "typeAssertion.spaceBeforeExpression": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/typeAssertion.spaceBeforeExpression"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/typeAssertion.spaceBeforeExpression"
             },
             "whileStatement.spaceAfterWhileKeyword": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/whileStatement.spaceAfterWhileKeyword"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/whileStatement.spaceAfterWhileKeyword"
             },
             "withStatement.spaceAfterWithKeyword": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/withStatement.spaceAfterWithKeyword"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/withStatement.spaceAfterWithKeyword"
             },
             "module.sortImportDeclarations": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/module.sortImportDeclarations"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/module.sortImportDeclarations"
             },
             "module.blankLinesAfterImports": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/module.blankLinesAfterImports"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/module.blankLinesAfterImports"
             },
             "module.sortExportDeclarations": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/module.sortExportDeclarations"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/module.sortExportDeclarations"
             },
             "module.importGroups": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/module.importGroups"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/module.importGroups"
             },
             "module.typeImports": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/module.typeImports"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/module.typeImports"
             },
             "module.importGroupsNewlinesBetween": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/module.importGroupsNewlinesBetween"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/module.importGroupsNewlinesBetween"
             },
             "exportDeclaration.sortNamedExports": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/exportDeclaration.sortNamedExports"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/exportDeclaration.sortNamedExports"
             },
             "exportDeclaration.sortTypeOnlyExports": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/exportDeclaration.sortTypeOnlyExports"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/exportDeclaration.sortTypeOnlyExports"
             },
             "importDeclaration.sortNamedImports": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/importDeclaration.sortNamedImports"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/importDeclaration.sortNamedImports"
             },
             "importDeclaration.sortTypeOnlyImports": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/importDeclaration.sortTypeOnlyImports"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/importDeclaration.sortTypeOnlyImports"
             },
             "ignoreNodeCommentText": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/ignoreNodeCommentText"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/ignoreNodeCommentText"
             },
             "ignoreFileCommentText": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/ignoreFileCommentText"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/ignoreFileCommentText"
             },
             "forInStatement.useBraces": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/forInStatement.useBraces"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/forInStatement.useBraces"
             },
             "forOfStatement.useBraces": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/forOfStatement.useBraces"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/forOfStatement.useBraces"
             },
             "forStatement.useBraces": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/forStatement.useBraces"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/forStatement.useBraces"
             },
             "ifStatement.useBraces": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/ifStatement.useBraces"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/ifStatement.useBraces"
             },
             "whileStatement.useBraces": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/whileStatement.useBraces"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/whileStatement.useBraces"
             },
             "withStatement.useBraces": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/withStatement.useBraces"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/withStatement.useBraces"
             },
             "arrowFunction.bracePosition": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/arrowFunction.bracePosition"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/arrowFunction.bracePosition"
+            },
+            "arrowFunction.singleLineBody": {
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/arrowFunction.singleLineBody"
+            },
+            "constructor.singleLineBody": {
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/constructor.singleLineBody"
+            },
+            "functionDeclaration.singleLineBody": {
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/functionDeclaration.singleLineBody"
+            },
+            "functionExpression.singleLineBody": {
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/functionExpression.singleLineBody"
+            },
+            "getAccessor.singleLineBody": {
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/getAccessor.singleLineBody"
+            },
+            "method.singleLineBody": {
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/method.singleLineBody"
+            },
+            "setAccessor.singleLineBody": {
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/setAccessor.singleLineBody"
             },
             "classDeclaration.blockPadding": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/classDeclaration.blockPadding"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/classDeclaration.blockPadding"
             },
             "classExpression.blockPadding": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/classExpression.blockPadding"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/classExpression.blockPadding"
             },
             "enumDeclaration.blockPadding": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/enumDeclaration.blockPadding"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/enumDeclaration.blockPadding"
             },
             "interfaceDeclaration.blockPadding": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/interfaceDeclaration.blockPadding"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/interfaceDeclaration.blockPadding"
             },
             "moduleDeclaration.blockPadding": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/moduleDeclaration.blockPadding"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/moduleDeclaration.blockPadding"
             },
             "arrowFunction.blockPadding": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/arrowFunction.blockPadding"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/arrowFunction.blockPadding"
             },
             "constructor.blockPadding": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/constructor.blockPadding"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/constructor.blockPadding"
             },
             "doWhileStatement.blockPadding": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/doWhileStatement.blockPadding"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/doWhileStatement.blockPadding"
             },
             "forInStatement.blockPadding": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/forInStatement.blockPadding"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/forInStatement.blockPadding"
             },
             "forOfStatement.blockPadding": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/forOfStatement.blockPadding"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/forOfStatement.blockPadding"
             },
             "forStatement.blockPadding": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/forStatement.blockPadding"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/forStatement.blockPadding"
             },
             "functionDeclaration.blockPadding": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/functionDeclaration.blockPadding"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/functionDeclaration.blockPadding"
             },
             "functionExpression.blockPadding": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/functionExpression.blockPadding"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/functionExpression.blockPadding"
             },
             "getAccessor.blockPadding": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/getAccessor.blockPadding"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/getAccessor.blockPadding"
             },
             "ifStatement.blockPadding": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/ifStatement.blockPadding"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/ifStatement.blockPadding"
             },
             "method.blockPadding": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/method.blockPadding"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/method.blockPadding"
             },
             "setAccessor.blockPadding": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/setAccessor.blockPadding"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/setAccessor.blockPadding"
             },
             "staticBlock.blockPadding": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/staticBlock.blockPadding"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/staticBlock.blockPadding"
             },
             "switchCase.blockPadding": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/switchCase.blockPadding"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/switchCase.blockPadding"
             },
             "switchStatement.blockPadding": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/switchStatement.blockPadding"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/switchStatement.blockPadding"
             },
             "tryStatement.blockPadding": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/tryStatement.blockPadding"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/tryStatement.blockPadding"
             },
             "whileStatement.blockPadding": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/whileStatement.blockPadding"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/whileStatement.blockPadding"
             },
             "withStatement.blockPadding": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/withStatement.blockPadding"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/withStatement.blockPadding"
             },
             "classDeclaration.bracePosition": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/classDeclaration.bracePosition"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/classDeclaration.bracePosition"
             },
             "classExpression.bracePosition": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/classExpression.bracePosition"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/classExpression.bracePosition"
             },
             "constructor.bracePosition": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/constructor.bracePosition"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/constructor.bracePosition"
             },
             "doWhileStatement.bracePosition": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/doWhileStatement.bracePosition"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/doWhileStatement.bracePosition"
             },
             "enumDeclaration.bracePosition": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/enumDeclaration.bracePosition"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/enumDeclaration.bracePosition"
             },
             "forInStatement.bracePosition": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/forInStatement.bracePosition"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/forInStatement.bracePosition"
             },
             "forOfStatement.bracePosition": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/forOfStatement.bracePosition"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/forOfStatement.bracePosition"
             },
             "forStatement.bracePosition": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/forStatement.bracePosition"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/forStatement.bracePosition"
             },
             "functionDeclaration.bracePosition": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/functionDeclaration.bracePosition"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/functionDeclaration.bracePosition"
             },
             "functionExpression.bracePosition": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/functionExpression.bracePosition"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/functionExpression.bracePosition"
             },
             "getAccessor.bracePosition": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/getAccessor.bracePosition"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/getAccessor.bracePosition"
             },
             "ifStatement.bracePosition": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/ifStatement.bracePosition"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/ifStatement.bracePosition"
             },
             "interfaceDeclaration.bracePosition": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/interfaceDeclaration.bracePosition"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/interfaceDeclaration.bracePosition"
             },
             "moduleDeclaration.bracePosition": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/moduleDeclaration.bracePosition"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/moduleDeclaration.bracePosition"
             },
             "method.bracePosition": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/method.bracePosition"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/method.bracePosition"
             },
             "setAccessor.bracePosition": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/setAccessor.bracePosition"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/setAccessor.bracePosition"
             },
             "staticBlock.bracePosition": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/staticBlock.bracePosition"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/staticBlock.bracePosition"
             },
             "switchStatement.bracePosition": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/switchStatement.bracePosition"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/switchStatement.bracePosition"
             },
             "switchCase.bracePosition": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/switchCase.bracePosition"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/switchCase.bracePosition"
             },
             "tryStatement.bracePosition": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/tryStatement.bracePosition"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/tryStatement.bracePosition"
             },
             "whileStatement.bracePosition": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/whileStatement.bracePosition"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/whileStatement.bracePosition"
             },
             "withStatement.bracePosition": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/withStatement.bracePosition"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/withStatement.bracePosition"
             },
             "forInStatement.singleBodyPosition": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/forInStatement.singleBodyPosition"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/forInStatement.singleBodyPosition"
             },
             "forOfStatement.singleBodyPosition": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/forOfStatement.singleBodyPosition"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/forOfStatement.singleBodyPosition"
             },
             "forStatement.singleBodyPosition": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/forStatement.singleBodyPosition"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/forStatement.singleBodyPosition"
             },
             "ifStatement.singleBodyPosition": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/ifStatement.singleBodyPosition"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/ifStatement.singleBodyPosition"
             },
             "whileStatement.singleBodyPosition": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/whileStatement.singleBodyPosition"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/whileStatement.singleBodyPosition"
             },
             "withStatement.singleBodyPosition": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/withStatement.singleBodyPosition"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/withStatement.singleBodyPosition"
             },
             "ifStatement.nextControlFlowPosition": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/ifStatement.nextControlFlowPosition"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/ifStatement.nextControlFlowPosition"
             },
             "tryStatement.nextControlFlowPosition": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/tryStatement.nextControlFlowPosition"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/tryStatement.nextControlFlowPosition"
             },
             "doWhileStatement.nextControlFlowPosition": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/doWhileStatement.nextControlFlowPosition"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/doWhileStatement.nextControlFlowPosition"
             },
             "arguments.trailingCommas": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/arguments.trailingCommas"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/arguments.trailingCommas"
             },
             "parameters.trailingCommas": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/parameters.trailingCommas"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/parameters.trailingCommas"
             },
             "arrayExpression.trailingCommas": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/arrayExpression.trailingCommas"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/arrayExpression.trailingCommas"
             },
             "arrayPattern.trailingCommas": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/arrayPattern.trailingCommas"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/arrayPattern.trailingCommas"
             },
             "enumDeclaration.trailingCommas": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/enumDeclaration.trailingCommas"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/enumDeclaration.trailingCommas"
             },
             "exportDeclaration.trailingCommas": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/exportDeclaration.trailingCommas"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/exportDeclaration.trailingCommas"
             },
             "importDeclaration.trailingCommas": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/importDeclaration.trailingCommas"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/importDeclaration.trailingCommas"
             },
             "objectExpression.trailingCommas": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/objectExpression.trailingCommas"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/objectExpression.trailingCommas"
             },
             "objectPattern.trailingCommas": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/objectPattern.trailingCommas"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/objectPattern.trailingCommas"
             },
             "tupleType.trailingCommas": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/tupleType.trailingCommas"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/tupleType.trailingCommas"
             },
             "typeLiteral.trailingCommas": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/typeLiteral.trailingCommas"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/typeLiteral.trailingCommas"
             },
             "typeParameters.trailingCommas": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/typeParameters.trailingCommas"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/typeParameters.trailingCommas"
             },
             "binaryExpression.operatorPosition": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/binaryExpression.operatorPosition"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/binaryExpression.operatorPosition"
             },
             "conditionalExpression.operatorPosition": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/conditionalExpression.operatorPosition"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/conditionalExpression.operatorPosition"
             },
             "conditionalType.operatorPosition": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/conditionalType.operatorPosition"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/conditionalType.operatorPosition"
             },
             "unionAndIntersectionType.operatorPosition": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/unionAndIntersectionType.operatorPosition"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/unionAndIntersectionType.operatorPosition"
             },
             "arguments.preferHanging": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/arguments.preferHanging"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/arguments.preferHanging"
             },
             "arrayExpression.preferHanging": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/arrayExpression.preferHanging"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/arrayExpression.preferHanging"
             },
             "arrayPattern.preferHanging": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/arrayPattern.preferHanging"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/arrayPattern.preferHanging"
             },
             "doWhileStatement.preferHanging": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/doWhileStatement.preferHanging"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/doWhileStatement.preferHanging"
             },
             "exportDeclaration.preferHanging": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/exportDeclaration.preferHanging"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/exportDeclaration.preferHanging"
             },
             "extendsClause.preferHanging": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/extendsClause.preferHanging"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/extendsClause.preferHanging"
             },
             "forInStatement.preferHanging": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/forInStatement.preferHanging"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/forInStatement.preferHanging"
             },
             "forOfStatement.preferHanging": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/forOfStatement.preferHanging"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/forOfStatement.preferHanging"
             },
             "forStatement.preferHanging": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/forStatement.preferHanging"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/forStatement.preferHanging"
             },
             "ifStatement.preferHanging": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/ifStatement.preferHanging"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/ifStatement.preferHanging"
             },
             "implementsClause.preferHanging": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/implementsClause.preferHanging"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/implementsClause.preferHanging"
             },
             "importDeclaration.preferHanging": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/importDeclaration.preferHanging"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/importDeclaration.preferHanging"
             },
             "jsxAttributes.preferHanging": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/jsxAttributes.preferHanging"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/jsxAttributes.preferHanging"
             },
             "objectExpression.preferHanging": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/objectExpression.preferHanging"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/objectExpression.preferHanging"
             },
             "objectPattern.preferHanging": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/objectPattern.preferHanging"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/objectPattern.preferHanging"
             },
             "parameters.preferHanging": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/parameters.preferHanging"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/parameters.preferHanging"
             },
             "sequenceExpression.preferHanging": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/sequenceExpression.preferHanging"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/sequenceExpression.preferHanging"
             },
             "switchStatement.preferHanging": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/switchStatement.preferHanging"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/switchStatement.preferHanging"
             },
             "tupleType.preferHanging": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/tupleType.preferHanging"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/tupleType.preferHanging"
             },
             "typeLiteral.preferHanging": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/typeLiteral.preferHanging"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/typeLiteral.preferHanging"
             },
             "typeParameters.preferHanging": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/typeParameters.preferHanging"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/typeParameters.preferHanging"
             },
             "unionAndIntersectionType.preferHanging": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/unionAndIntersectionType.preferHanging"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/unionAndIntersectionType.preferHanging"
             },
             "variableStatement.preferHanging": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/variableStatement.preferHanging"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/variableStatement.preferHanging"
             },
             "whileStatement.preferHanging": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/whileStatement.preferHanging"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/whileStatement.preferHanging"
             },
             "withStatement.preferHanging": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/withStatement.preferHanging"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/withStatement.preferHanging"
             },
             "arrayExpression.preferSingleLine": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/arrayExpression.preferSingleLine"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/arrayExpression.preferSingleLine"
             },
             "arrayPattern.preferSingleLine": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/arrayPattern.preferSingleLine"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/arrayPattern.preferSingleLine"
             },
             "arguments.preferSingleLine": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/arguments.preferSingleLine"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/arguments.preferSingleLine"
             },
             "binaryExpression.preferSingleLine": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/binaryExpression.preferSingleLine"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/binaryExpression.preferSingleLine"
             },
             "computed.preferSingleLine": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/computed.preferSingleLine"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/computed.preferSingleLine"
             },
             "conditionalExpression.preferSingleLine": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/conditionalExpression.preferSingleLine"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/conditionalExpression.preferSingleLine"
             },
             "conditionalType.preferSingleLine": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/conditionalType.preferSingleLine"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/conditionalType.preferSingleLine"
             },
             "decorators.preferSingleLine": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/decorators.preferSingleLine"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/decorators.preferSingleLine"
             },
             "exportDeclaration.preferSingleLine": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/exportDeclaration.preferSingleLine"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/exportDeclaration.preferSingleLine"
             },
             "forStatement.preferSingleLine": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/forStatement.preferSingleLine"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/forStatement.preferSingleLine"
             },
             "importDeclaration.preferSingleLine": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/importDeclaration.preferSingleLine"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/importDeclaration.preferSingleLine"
             },
             "jsxAttributes.preferSingleLine": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/jsxAttributes.preferSingleLine"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/jsxAttributes.preferSingleLine"
             },
             "jsxElement.preferSingleLine": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/jsxElement.preferSingleLine"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/jsxElement.preferSingleLine"
             },
             "jsxExpressionContainer.preferSingleLine": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/jsxExpressionContainer.preferSingleLine"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/jsxExpressionContainer.preferSingleLine"
             },
             "mappedType.preferSingleLine": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/mappedType.preferSingleLine"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/mappedType.preferSingleLine"
             },
             "memberExpression.preferSingleLine": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/memberExpression.preferSingleLine"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/memberExpression.preferSingleLine"
             },
             "objectExpression.preferSingleLine": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/objectExpression.preferSingleLine"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/objectExpression.preferSingleLine"
             },
             "objectPattern.preferSingleLine": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/objectPattern.preferSingleLine"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/objectPattern.preferSingleLine"
             },
             "parameters.preferSingleLine": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/parameters.preferSingleLine"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/parameters.preferSingleLine"
             },
             "parentheses.preferSingleLine": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/parentheses.preferSingleLine"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/parentheses.preferSingleLine"
             },
             "tupleType.preferSingleLine": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/tupleType.preferSingleLine"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/tupleType.preferSingleLine"
             },
             "typeLiteral.preferSingleLine": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/typeLiteral.preferSingleLine"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/typeLiteral.preferSingleLine"
             },
             "typeParameters.preferSingleLine": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/typeParameters.preferSingleLine"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/typeParameters.preferSingleLine"
             },
             "unionAndIntersectionType.preferSingleLine": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/unionAndIntersectionType.preferSingleLine"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/unionAndIntersectionType.preferSingleLine"
             },
             "variableStatement.preferSingleLine": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/variableStatement.preferSingleLine"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/variableStatement.preferSingleLine"
             },
             "exportDeclaration.forceSingleLine": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/exportDeclaration.forceSingleLine"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/exportDeclaration.forceSingleLine"
             },
             "importDeclaration.forceSingleLine": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/importDeclaration.forceSingleLine"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/importDeclaration.forceSingleLine"
             },
             "exportDeclaration.forceMultiLine": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/exportDeclaration.forceMultiLine"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/exportDeclaration.forceMultiLine"
             },
             "importDeclaration.forceMultiLine": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/properties/importDeclaration.forceMultiLine"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/properties/importDeclaration.forceMultiLine"
             }
           }
         }
@@ -4271,6 +4295,21 @@
             {
               "description": "Forces a blank line at the start and end of a block that isn't empty.",
               "const": "always"
+            }
+          ]
+        },
+        "singleLineBody": {
+          "description": "Whether to keep a function body that's written on one line on one line when it fits. Includes methods, getters, setters, and arrow functions with a block body. A multi-line body stays multi-line, as does a body whose open brace goes on the next line. With `semicolons: asi`, only a body with one statement stays on one line.",
+          "default": "never",
+          "type": "string",
+          "oneOf": [
+            {
+              "description": "Puts the statements of a body on their own lines.",
+              "const": "never"
+            },
+            {
+              "description": "Maintains a body written on one line when it fits.",
+              "const": "maintain"
             }
           ]
         },
@@ -5606,6 +5645,22 @@
         "forStatement.spaceAfterSemicolons": {
           "$ref": "#/definitions/forStatement.spaceAfterSemicolons"
         },
+        "singleLineBody": {
+          "$ref": "#/definitions/singleLineBody",
+          "x-example": {
+            "extension": "ts",
+            "input": [
+              "class Counter {",
+              "  get count() { return this.value; }",
+              "  set count(value: number) { this.value = value; }",
+              "}"
+            ],
+            "outputs": {
+              "maintain": "class Counter {\n  get count() { return this.value; }\n  set count(value: number) { this.value = value; }\n}\n",
+              "never": "class Counter {\n  get count() {\n    return this.value;\n  }\n  set count(value: number) {\n    this.value = value;\n  }\n}\n"
+            }
+          }
+        },
         "functionDeclaration.spaceBeforeParentheses": {
           "$ref": "#/definitions/functionDeclaration.spaceBeforeParentheses"
         },
@@ -5900,6 +5955,34 @@
         "arrowFunction.bracePosition": {
           "$ref": "#/definitions/bracePosition",
           "x-overrides": "bracePosition"
+        },
+        "arrowFunction.singleLineBody": {
+          "$ref": "#/definitions/singleLineBody",
+          "x-overrides": "singleLineBody"
+        },
+        "constructor.singleLineBody": {
+          "$ref": "#/definitions/singleLineBody",
+          "x-overrides": "singleLineBody"
+        },
+        "functionDeclaration.singleLineBody": {
+          "$ref": "#/definitions/singleLineBody",
+          "x-overrides": "singleLineBody"
+        },
+        "functionExpression.singleLineBody": {
+          "$ref": "#/definitions/singleLineBody",
+          "x-overrides": "singleLineBody"
+        },
+        "getAccessor.singleLineBody": {
+          "$ref": "#/definitions/singleLineBody",
+          "x-overrides": "singleLineBody"
+        },
+        "method.singleLineBody": {
+          "$ref": "#/definitions/singleLineBody",
+          "x-overrides": "singleLineBody"
+        },
+        "setAccessor.singleLineBody": {
+          "$ref": "#/definitions/singleLineBody",
+          "x-overrides": "singleLineBody"
         },
         "classDeclaration.blockPadding": {
           "$ref": "#/definitions/blockPadding",
@@ -6479,12 +6562,12 @@
               "description": "Overrides of a plugin's configuration, one or more.",
               "anyOf": [
                 {
-                  "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/$defs/dprint-override"
+                  "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/$defs/dprint-override"
                 },
                 {
                   "type": "array",
                   "items": {
-                    "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/$defs/dprint-override"
+                    "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/$defs/dprint-override"
                   }
                 }
               ]
@@ -6508,6 +6591,7 @@
           }
         }
       },
+      "x-overview": "Formats TypeScript and JavaScript code, including JSX, with all the JavaScript syntax that the TypeScript compiler supports.\n\nFormats .ts, .tsx, .mts, .cts, .js, .jsx, .cjs, and .mjs files.\n\n## Install and setup\n\nIn your project's directory with a dprint.json file, run:\n\n```shellsession\ndprint add typescript\n```\n\nThis will update your config file to have an entry for the plugin. Then optionally specify a `\"typescript\"` property to add configuration:\n\n```jsonc\n{\n  \"typescript\": {\n    // typescript config goes here\n  },\n  \"plugins\": [\n    \"npm:@dprint/typescript@0.104.2\"\n  ]\n}\n```\n\n## Ignoring files\n\nAdd an ignore file comment as the **first** comment in the file:\n\n```ts\n// dprint-ignore-file\n```\n\n## Ignore comments\n\nAdd an ignore comment before the code:\n\n```ts\n// dprint-ignore\nconst identity = [\n    1, 0, 0,\n    0, 1, 0,\n    0, 0, 1,\n];\n\n// or even...\n\nconst identity = /* dprint-ignore */ [\n    1, 0, 0,\n    0, 1, 0,\n    0, 0, 1,\n];\n```\n",
       "x-playground": {
         "extension": "ts",
         "input": [
@@ -6527,6 +6611,31 @@
           "",
           "const names=users.filter(u=>u.email!=null).map(u=>u.name.toUpperCase())",
           "console.log(`found ${names.length} users`,names)"
+        ]
+      },
+      "x-plugin": {
+        "description": "TypeScript/JavaScript code formatter.",
+        "configExcludes": [
+          "**/node_modules"
+        ],
+        "configKey": "typescript",
+        "displayName": "typescript",
+        "fileExtensions": [
+          "ts",
+          "tsx",
+          "mts",
+          "cts",
+          "js",
+          "jsx",
+          "cjs",
+          "mjs"
+        ],
+        "keywords": [
+          "javascript",
+          "typescript",
+          "node",
+          "deno",
+          "ecmascript"
         ]
       },
       "x-sections": [
@@ -6550,6 +6659,7 @@
             "singleBodyPosition",
             "nextControlFlowPosition",
             "blockPadding",
+            "singleLineBody",
             "memberSpacing"
           ]
         },
@@ -6678,7 +6788,7 @@
       ]
     },
     "plugin:json": {
-      "$id": "https://plugins.dprint.dev/dprint/dprint-plugin-json/0.26.0/schema.json",
+      "$id": "https://plugins.dprint.dev/dprint/dprint-plugin-json/0.28.3/schema.json",
       "$defs": {
         "dprint-override": {
           "type": "object",
@@ -6716,49 +6826,55 @@
               }
             },
             "lineWidth": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-json/0.26.0/schema.json#/properties/lineWidth"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-json/0.28.3/schema.json#/properties/lineWidth"
             },
             "indentWidth": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-json/0.26.0/schema.json#/properties/indentWidth"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-json/0.28.3/schema.json#/properties/indentWidth"
             },
             "useTabs": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-json/0.26.0/schema.json#/properties/useTabs"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-json/0.28.3/schema.json#/properties/useTabs"
             },
             "newLineKind": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-json/0.26.0/schema.json#/properties/newLineKind"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-json/0.28.3/schema.json#/properties/newLineKind"
             },
             "eofNewLine": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-json/0.26.0/schema.json#/properties/eofNewLine"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-json/0.28.3/schema.json#/properties/eofNewLine"
             },
             "commentLine.forceSpaceAfterSlashes": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-json/0.26.0/schema.json#/properties/commentLine.forceSpaceAfterSlashes"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-json/0.28.3/schema.json#/properties/commentLine.forceSpaceAfterSlashes"
             },
             "preferSingleLine": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-json/0.26.0/schema.json#/properties/preferSingleLine"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-json/0.28.3/schema.json#/properties/preferSingleLine"
             },
             "array.preferSingleLine": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-json/0.26.0/schema.json#/properties/array.preferSingleLine"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-json/0.28.3/schema.json#/properties/array.preferSingleLine"
             },
             "object.preferSingleLine": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-json/0.26.0/schema.json#/properties/object.preferSingleLine"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-json/0.28.3/schema.json#/properties/object.preferSingleLine"
             },
             "spaceSurroundingProperties": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-json/0.26.0/schema.json#/properties/spaceSurroundingProperties"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-json/0.28.3/schema.json#/properties/spaceSurroundingProperties"
+            },
+            "json5.quoteProps": {
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-json/0.28.3/schema.json#/properties/json5.quoteProps"
+            },
+            "json5.quoteStyle": {
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-json/0.28.3/schema.json#/properties/json5.quoteStyle"
             },
             "packageJson.applyConventions": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-json/0.26.0/schema.json#/properties/packageJson.applyConventions"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-json/0.28.3/schema.json#/properties/packageJson.applyConventions"
             },
             "trailingCommas": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-json/0.26.0/schema.json#/properties/trailingCommas"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-json/0.28.3/schema.json#/properties/trailingCommas"
             },
             "jsonTrailingCommaFiles": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-json/0.26.0/schema.json#/properties/jsonTrailingCommaFiles"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-json/0.28.3/schema.json#/properties/jsonTrailingCommaFiles"
             },
             "deno": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-json/0.26.0/schema.json#/properties/deno"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-json/0.28.3/schema.json#/properties/deno"
             },
             "ignoreNodeCommentText": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-json/0.26.0/schema.json#/properties/ignoreNodeCommentText"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-json/0.28.3/schema.json#/properties/ignoreNodeCommentText"
             }
           }
         }
@@ -6972,6 +7088,84 @@
             }
           }
         },
+        "json5.quoteProps": {
+          "description": "How to write the names of properties in `.json5` files. Names in other files are always in double quotes.",
+          "default": "preserve",
+          "type": "string",
+          "oneOf": [
+            {
+              "description": "Keeps the names as written.",
+              "const": "preserve"
+            },
+            {
+              "description": "Removes the quotes of names that don't need them. Ex. `{ \"a\": 1, \"b-c\": 2 }` becomes `{ a: 1, \"b-c\": 2 }`.",
+              "const": "asNeeded"
+            },
+            {
+              "description": "Quotes every name in an object when one of them needs quotes, and otherwise removes them. Ex. `{ a: 1, \"b-c\": 2 }` becomes `{ \"a\": 1, \"b-c\": 2 }`.",
+              "const": "consistent"
+            }
+          ],
+          "x-example": {
+            "extension": "json5",
+            "input": [
+              "{",
+              "  \"name\": \"inventory-service\",",
+              "  'port': 8080,",
+              "  headers: { \"content-type\": \"application/json\", accept: \"*/*\" }",
+              "}"
+            ],
+            "outputs": {
+              "asNeeded": "{\n  name: \"inventory-service\",\n  port: 8080,\n  headers: { \"content-type\": \"application/json\", accept: \"*/*\" }\n}\n",
+              "consistent": "{\n  name: \"inventory-service\",\n  port: 8080,\n  headers: { \"content-type\": \"application/json\", \"accept\": \"*/*\" }\n}\n",
+              "preserve": "{\n  \"name\": \"inventory-service\",\n  'port': 8080,\n  headers: { \"content-type\": \"application/json\", accept: \"*/*\" }\n}\n"
+            }
+          }
+        },
+        "json5.quoteStyle": {
+          "description": "The quotes of strings, and of property names in quotes, in `.json5` files. Only the escapes of the quotes change. Strings in other files are always in double quotes.",
+          "default": "preserve",
+          "type": "string",
+          "oneOf": [
+            {
+              "description": "Keeps the quotes as written.",
+              "const": "preserve"
+            },
+            {
+              "description": "Always uses double quotes.",
+              "const": "alwaysDouble"
+            },
+            {
+              "description": "Always uses single quotes.",
+              "const": "alwaysSingle"
+            },
+            {
+              "description": "Prefers double quotes, except where single quotes need fewer escapes.",
+              "const": "preferDouble"
+            },
+            {
+              "description": "Prefers single quotes, except where double quotes need fewer escapes.",
+              "const": "preferSingle"
+            }
+          ],
+          "x-example": {
+            "extension": "json5",
+            "input": [
+              "{",
+              "  name: 'inventory-service',",
+              "  \"description\": \"The service's API\",",
+              "  greeting: 'Say \"hi\"'",
+              "}"
+            ],
+            "outputs": {
+              "alwaysDouble": "{\n  name: \"inventory-service\",\n  \"description\": \"The service's API\",\n  greeting: \"Say \\\"hi\\\"\"\n}\n",
+              "alwaysSingle": "{\n  name: 'inventory-service',\n  'description': 'The service\\'s API',\n  greeting: 'Say \"hi\"'\n}\n",
+              "preferDouble": "{\n  name: \"inventory-service\",\n  \"description\": \"The service's API\",\n  greeting: 'Say \"hi\"'\n}\n",
+              "preferSingle": "{\n  name: 'inventory-service',\n  'description': \"The service's API\",\n  greeting: 'Say \"hi\"'\n}\n",
+              "preserve": "{\n  name: 'inventory-service',\n  \"description\": \"The service's API\",\n  greeting: 'Say \"hi\"'\n}\n"
+            }
+          }
+        },
         "packageJson.applyConventions": {
           "description": "Whether to write a `package.json` file's properties in the conventional order, alphabetizing the dependency sections. A comment set off by a blank line in a dependency section heads a run, and each run is alphabetized on its own.",
           "default": true,
@@ -6997,7 +7191,7 @@
               "const": "always"
             },
             {
-              "description": "Use trailing commas in JSONC files and do not use trailing commas in JSON files. Beware: trailing commas can cause some JSONC parsers to fail.",
+              "description": "Use trailing commas in JSONC and JSON5 files and do not use trailing commas in JSON files. Beware: trailing commas can cause some JSONC parsers to fail.",
               "const": "jsonc"
             },
             {
@@ -7073,12 +7267,12 @@
               "description": "Overrides of a plugin's configuration, one or more.",
               "anyOf": [
                 {
-                  "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-json/0.26.0/schema.json#/$defs/dprint-override"
+                  "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-json/0.28.3/schema.json#/$defs/dprint-override"
                 },
                 {
                   "type": "array",
                   "items": {
-                    "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-json/0.26.0/schema.json#/$defs/dprint-override"
+                    "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-json/0.28.3/schema.json#/$defs/dprint-override"
                   }
                 }
               ]
@@ -7158,12 +7352,160 @@
           "properties": [
             "packageJson.applyConventions"
           ]
+        },
+        {
+          "title": "JSON5",
+          "description": "How `.json5` files are written, beyond the JSON syntax.",
+          "properties": [
+            "json5.quoteProps",
+            "json5.quoteStyle"
+          ]
         }
       ]
     },
     "plugin:markdown": {
-      "$id": "https://plugins.dprint.dev/dprint/dprint-plugin-markdown/0.29.0/schema.json",
+      "$id": "dprint-built-in:/markdown/schema.json",
       "$defs": {
+        "TextWrap": {
+          "description": "Text wrapping possibilities.",
+          "oneOf": [
+            {
+              "description": "Always wraps text.",
+              "type": "string",
+              "const": "always"
+            },
+            {
+              "description": "Maintains line breaks (default).",
+              "type": "string",
+              "const": "maintain"
+            },
+            {
+              "description": "Maintains line breaks, but wraps a line that runs past the line width.\n\nThis is `Maintain` with the wrapping of `Always` layered on top: no line\nis ever drawn up into the one above it, so the breaks that were written\nstay where they are, while a line too long to fit is broken up.",
+              "type": "string",
+              "const": "maintainAndWrap"
+            },
+            {
+              "description": "Never wraps text.",
+              "type": "string",
+              "const": "never"
+            },
+            {
+              "description": "Writes one sentence per line, ignoring the line width.\n\nThis is the part of [semantic line breaks](https://sembr.org/) that can be\napplied without knowing what the text means: a line break is written where\na sentence ends and nowhere else, which keeps a diff to the sentences that\nwere edited.",
+              "type": "string",
+              "const": "sentence"
+            }
+          ]
+        },
+        "EmphasisKind": {
+          "description": "The character to use for emphasis/italics.",
+          "oneOf": [
+            {
+              "description": "Uses asterisks (*) for emphasis.",
+              "type": "string",
+              "const": "asterisks"
+            },
+            {
+              "description": "Uses underscores (_) for emphasis (default).",
+              "type": "string",
+              "const": "underscores"
+            }
+          ]
+        },
+        "StrongKind": {
+          "description": "The character to use for strong emphasis/bold.",
+          "oneOf": [
+            {
+              "description": "Uses asterisks (**) for strong emphasis (default).",
+              "type": "string",
+              "const": "asterisks"
+            },
+            {
+              "description": "Uses underscores (__) for strong emphasis.",
+              "type": "string",
+              "const": "underscores"
+            }
+          ]
+        },
+        "HardBreakKind": {
+          "description": "The style of [hard line break](https://spec.commonmark.org/0.31.2/#hard-line-breaks)\nto use.",
+          "oneOf": [
+            {
+              "description": "Uses a trailing backslash (default).",
+              "type": "string",
+              "const": "backslash"
+            },
+            {
+              "description": "Uses two trailing spaces.\n\nNote that some tools strip trailing whitespace, which would\nsilently remove these hard line breaks.",
+              "type": "string",
+              "const": "doubleSpace"
+            }
+          ]
+        },
+        "HeadingKind": {
+          "description": "The style of heading to use for level 1 and level 2 headings:\n[setext](https://spec.commonmark.org/0.31.2/#setext-headings) or\n[ATX](https://spec.commonmark.org/0.31.2/#atx-headings). Level 3 and\nhigher headings always use ATX headings, since Markdown only supports\nsetext headers for levels 1 and 2.",
+          "oneOf": [
+            {
+              "description": "Uses an underline of `=` or `-` beneath the heading text for level 1 and\n2 headings.",
+              "type": "string",
+              "const": "setext"
+            },
+            {
+              "description": "Uses `#` or `##` before the heading text for level 1 and 2 headings.",
+              "type": "string",
+              "const": "atx"
+            }
+          ]
+        },
+        "ListUnorderedMarker": {
+          "description": "The character to use primarily for lists.\n\nUnnumbered lists will be formatted to use a common list character, i.e., the primary list\ncharacter. Additionally, an alternate list character is used to separate lists which are not\nseparated by other paragraphs. This parameter defines which character should be used as primary\nlist character, i.e., either '-' (default) or '*'. The alternate list character will be the one\nwhich is _not_ primary.",
+          "oneOf": [
+            {
+              "description": "Uses dashes (-) as primary character for lists (default).\n\nIn this case, asterisks are used as alternate list characters.",
+              "type": "string",
+              "const": "dashes"
+            },
+            {
+              "description": "Uses asterisks (*) as primary character for lists.\n\nIn this case, dashes are used as alternate list characters.",
+              "type": "string",
+              "const": "asterisks"
+            }
+          ]
+        },
+        "ListIndentKind": {
+          "description": "The style of indentation to use for list items.\n\nCommonMark aligns continuation lines to the content column after the marker\n(e.g. 3 spaces for `1. `, 4 spaces for `10. `). PythonMarkdown uses at least\nfour spaces, which is required by tools like\nmkdocs-material.",
+          "oneOf": [
+            {
+              "description": "Indents continuation lines to align with the content after the list marker (default).",
+              "type": "string",
+              "const": "commonMark"
+            },
+            {
+              "description": "Indents continuation lines by at least four spaces.",
+              "type": "string",
+              "const": "pythonMarkdown"
+            }
+          ]
+        },
+        "TableCellPadding": {
+          "description": "The padding to write around the text of a table's cells.",
+          "oneOf": [
+            {
+              "description": "Pads a cell out to the width of its column, which aligns the cells of a\ncolumn with each other (default).\n\nThe width of one cell then decides how every row of the table is written,\nso editing a single cell can rewrite all of them.",
+              "type": "string",
+              "const": "align"
+            },
+            {
+              "description": "Writes a single space on either side of a cell's text.",
+              "type": "string",
+              "const": "space"
+            },
+            {
+              "description": "Writes no space around a cell's text.",
+              "type": "string",
+              "const": "none"
+            }
+          ]
+        },
         "dprint-override": {
           "type": "object",
           "minProperties": 2,
@@ -7200,859 +7542,333 @@
               }
             },
             "lineWidth": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-markdown/0.29.0/schema.json#/properties/lineWidth"
+              "$ref": "dprint-built-in:/markdown/schema.json#/properties/lineWidth"
             },
             "newLineKind": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-markdown/0.29.0/schema.json#/properties/newLineKind"
+              "$ref": "dprint-built-in:/markdown/schema.json#/properties/newLineKind"
             },
             "textWrap": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-markdown/0.29.0/schema.json#/properties/textWrap"
+              "$ref": "dprint-built-in:/markdown/schema.json#/properties/textWrap"
             },
             "wrapUnspacedScripts": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-markdown/0.29.0/schema.json#/properties/wrapUnspacedScripts"
+              "$ref": "dprint-built-in:/markdown/schema.json#/properties/wrapUnspacedScripts"
             },
             "wrapCodeSpans": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-markdown/0.29.0/schema.json#/properties/wrapCodeSpans"
+              "$ref": "dprint-built-in:/markdown/schema.json#/properties/wrapCodeSpans"
             },
             "emphasisKind": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-markdown/0.29.0/schema.json#/properties/emphasisKind"
+              "$ref": "dprint-built-in:/markdown/schema.json#/properties/emphasisKind"
             },
             "strongKind": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-markdown/0.29.0/schema.json#/properties/strongKind"
+              "$ref": "dprint-built-in:/markdown/schema.json#/properties/strongKind"
             },
             "hardBreakKind": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-markdown/0.29.0/schema.json#/properties/hardBreakKind"
+              "$ref": "dprint-built-in:/markdown/schema.json#/properties/hardBreakKind"
             },
             "maxBlankLines": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-markdown/0.29.0/schema.json#/properties/maxBlankLines"
+              "$ref": "dprint-built-in:/markdown/schema.json#/properties/maxBlankLines"
             },
             "heading.kind": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-markdown/0.29.0/schema.json#/properties/heading.kind"
+              "$ref": "dprint-built-in:/markdown/schema.json#/properties/heading.kind"
             },
             "heading.blankLinesAbove": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-markdown/0.29.0/schema.json#/properties/heading.blankLinesAbove"
+              "$ref": "dprint-built-in:/markdown/schema.json#/properties/heading.blankLinesAbove"
             },
             "list.unorderedMarker": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-markdown/0.29.0/schema.json#/properties/list.unorderedMarker"
+              "$ref": "dprint-built-in:/markdown/schema.json#/properties/list.unorderedMarker"
             },
             "list.indentKind": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-markdown/0.29.0/schema.json#/properties/list.indentKind"
+              "$ref": "dprint-built-in:/markdown/schema.json#/properties/list.indentKind"
             },
             "codeBlock.skipFormat": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-markdown/0.29.0/schema.json#/properties/codeBlock.skipFormat"
+              "$ref": "dprint-built-in:/markdown/schema.json#/properties/codeBlock.skipFormat"
             },
             "codeBlock.raiseSyntaxErrors": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-markdown/0.29.0/schema.json#/properties/codeBlock.raiseSyntaxErrors"
+              "$ref": "dprint-built-in:/markdown/schema.json#/properties/codeBlock.raiseSyntaxErrors"
             },
             "codeBlock.preserveIndentation": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-markdown/0.29.0/schema.json#/properties/codeBlock.preserveIndentation"
+              "$ref": "dprint-built-in:/markdown/schema.json#/properties/codeBlock.preserveIndentation"
             },
             "codeBlock.preserveBlankLines": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-markdown/0.29.0/schema.json#/properties/codeBlock.preserveBlankLines"
+              "$ref": "dprint-built-in:/markdown/schema.json#/properties/codeBlock.preserveBlankLines"
             },
             "codeBlock.useTabs": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-markdown/0.29.0/schema.json#/properties/codeBlock.useTabs"
+              "$ref": "dprint-built-in:/markdown/schema.json#/properties/codeBlock.useTabs"
             },
             "codeBlock.indentWidth": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-markdown/0.29.0/schema.json#/properties/codeBlock.indentWidth"
+              "$ref": "dprint-built-in:/markdown/schema.json#/properties/codeBlock.indentWidth"
             },
             "html.skipFormat": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-markdown/0.29.0/schema.json#/properties/html.skipFormat"
+              "$ref": "dprint-built-in:/markdown/schema.json#/properties/html.skipFormat"
             },
             "html.useTabs": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-markdown/0.29.0/schema.json#/properties/html.useTabs"
+              "$ref": "dprint-built-in:/markdown/schema.json#/properties/html.useTabs"
             },
             "html.indentWidth": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-markdown/0.29.0/schema.json#/properties/html.indentWidth"
+              "$ref": "dprint-built-in:/markdown/schema.json#/properties/html.indentWidth"
             },
             "html.selfClosingSpace": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-markdown/0.29.0/schema.json#/properties/html.selfClosingSpace"
+              "$ref": "dprint-built-in:/markdown/schema.json#/properties/html.selfClosingSpace"
             },
             "html.preferSingleLine": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-markdown/0.29.0/schema.json#/properties/html.preferSingleLine"
+              "$ref": "dprint-built-in:/markdown/schema.json#/properties/html.preferSingleLine"
             },
             "table.skipFormat": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-markdown/0.29.0/schema.json#/properties/table.skipFormat"
+              "$ref": "dprint-built-in:/markdown/schema.json#/properties/table.skipFormat"
             },
             "table.cellPadding": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-markdown/0.29.0/schema.json#/properties/table.cellPadding"
+              "$ref": "dprint-built-in:/markdown/schema.json#/properties/table.cellPadding"
             },
             "table.minColumnWidth": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-markdown/0.29.0/schema.json#/properties/table.minColumnWidth"
-            },
-            "deno": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-markdown/0.29.0/schema.json#/properties/deno"
+              "$ref": "dprint-built-in:/markdown/schema.json#/properties/table.minColumnWidth"
             },
             "ignoreDirective": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-markdown/0.29.0/schema.json#/properties/ignoreDirective"
+              "$ref": "dprint-built-in:/markdown/schema.json#/properties/ignoreDirective"
             },
             "ignoreFileDirective": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-markdown/0.29.0/schema.json#/properties/ignoreFileDirective"
+              "$ref": "dprint-built-in:/markdown/schema.json#/properties/ignoreFileDirective"
             },
             "ignoreStartDirective": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-markdown/0.29.0/schema.json#/properties/ignoreStartDirective"
+              "$ref": "dprint-built-in:/markdown/schema.json#/properties/ignoreStartDirective"
             },
             "ignoreEndDirective": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-markdown/0.29.0/schema.json#/properties/ignoreEndDirective"
-            },
-            "headingKind": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-markdown/0.29.0/schema.json#/properties/headingKind"
-            },
-            "unorderedListKind": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-markdown/0.29.0/schema.json#/properties/unorderedListKind"
-            },
-            "listIndentKind": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-markdown/0.29.0/schema.json#/properties/listIndentKind"
+              "$ref": "dprint-built-in:/markdown/schema.json#/properties/ignoreEndDirective"
             },
             "tags": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-markdown/0.29.0/schema.json#/properties/tags"
+              "$ref": "dprint-built-in:/markdown/schema.json#/properties/tags"
+            },
+            "deno": {
+              "$ref": "dprint-built-in:/markdown/schema.json#/properties/deno"
+            },
+            "headingKind": {
+              "$ref": "dprint-built-in:/markdown/schema.json#/properties/headingKind"
+            },
+            "unorderedListKind": {
+              "$ref": "dprint-built-in:/markdown/schema.json#/properties/unorderedListKind"
+            },
+            "listIndentKind": {
+              "$ref": "dprint-built-in:/markdown/schema.json#/properties/listIndentKind"
             }
           }
         }
       },
-      "definitions": {
+      "title": "MarkdownConfigSchema",
+      "description": "Resolved markdown configuration.",
+      "type": "object",
+      "properties": {
+        "lineWidth": {
+          "default": 80,
+          "type": "integer",
+          "minimum": 0,
+          "format": "uint32"
+        },
         "newLineKind": {
-          "description": "The kind of newline to use.",
           "default": "lf",
-          "type": "string",
-          "oneOf": [
-            {
-              "description": "For each file, uses the newline kind found at the end of the last line.",
-              "const": "auto"
-            },
-            {
-              "description": "Uses carriage return, line feed.",
-              "const": "crlf"
-            },
-            {
-              "description": "Uses line feed.",
-              "const": "lf"
-            }
+          "enum": [
+            "auto",
+            "lf",
+            "crlf"
           ]
         },
         "textWrap": {
-          "description": "Text wrapping possibilities.",
-          "default": "maintain",
-          "type": "string",
-          "oneOf": [
-            {
-              "description": "Always wraps text.",
-              "const": "always"
-            },
-            {
-              "description": "Maintains line breaks.",
-              "const": "maintain"
-            },
-            {
-              "description": "Maintains line breaks, but wraps a line that runs past the line width.",
-              "const": "maintainAndWrap"
-            },
-            {
-              "description": "Never wraps text.",
-              "const": "never"
-            },
-            {
-              "description": "Writes one sentence per line, ignoring the line width.",
-              "const": "sentence"
-            }
-          ]
+          "$ref": "#/$defs/TextWrap",
+          "default": "maintain"
         },
         "wrapUnspacedScripts": {
-          "description": "Whether to break a line between the characters of a script written without spaces between its words, such as Chinese or Japanese, when wrapping text. Chromium and WebKit render such a break as a space, unlike Firefox, so it's off by default.",
+          "description": "Whether to break a line between the characters of a script written\nwithout spaces between its words, such as Chinese or Japanese, when\nwrapping text. Off by default, since Chromium and WebKit render such a\nbreak as a space, unlike Firefox, so a break the formatter wrote would\nshow up in the rendered text for most readers.",
           "default": false,
-          "type": "boolean",
-          "oneOf": [
-            {
-              "description": "Breaks a line between the characters of a script written without spaces between its words.",
-              "const": true
-            },
-            {
-              "description": "Leaves a run of a script written without spaces between its words on one line, however long it runs, and keeps any line break written within one where it was.",
-              "const": false
-            }
-          ]
+          "type": "boolean"
         },
         "wrapCodeSpans": {
-          "description": "Whether to break a line within a code span when wrapping text. Off leaves the command or path a span holds whole in the source, where it is searched for and copied out of.",
+          "description": "Whether to break a line within a code span when wrapping text. On by\ndefault. When off, a code span is left on one line, however long it runs,\nso that the command or path it holds reads whole in the source, where it\nis searched for and copied out of, and the text around it is broken\nbefore or after it instead. A line break written within a span is still\nkept where `text_wrap` keeps line breaks.",
           "default": true,
-          "type": "boolean",
-          "oneOf": [
-            {
-              "description": "Breaks a line within a code span at a space between its words, the same as within any other text.",
-              "const": true
-            },
-            {
-              "description": "Leaves a code span on one line, however long it runs, and breaks the text around it before or after it instead. A line break written within one is still kept where `textWrap` keeps line breaks.",
-              "const": false
-            }
-          ]
+          "type": "boolean"
         },
         "emphasisKind": {
-          "description": "The character to use for emphasis/italics.",
-          "default": "underscores",
-          "type": "string",
-          "oneOf": [
-            {
-              "description": "Uses asterisks (`*`) for emphasis.",
-              "const": "asterisks"
-            },
-            {
-              "description": "Uses underscores (`_`) for emphasis.",
-              "const": "underscores"
-            }
-          ]
+          "$ref": "#/$defs/EmphasisKind",
+          "default": "underscores"
         },
         "strongKind": {
-          "description": "The character to use for strong emphasis/bold.",
-          "default": "asterisks",
-          "type": "string",
-          "oneOf": [
-            {
-              "description": "Uses asterisks (`**`) for strong emphasis.",
-              "const": "asterisks"
-            },
-            {
-              "description": "Uses underscores (`__`) for strong emphasis.",
-              "const": "underscores"
-            }
-          ]
-        },
-        "heading.kind": {
-          "description": "The style of heading to use for level 1 and level 2 headings. Level 3 and higher always use ATX headings.",
-          "default": "atx",
-          "type": "string",
-          "oneOf": [
-            {
-              "description": "Uses `#` or `##` before the heading text (ATX headings).",
-              "const": "atx"
-            },
-            {
-              "description": "Uses an underline of `=` or `-` beneath the heading text (setext headings). Only applies to level 1 and 2 headings.",
-              "const": "setext"
-            }
-          ]
+          "$ref": "#/$defs/StrongKind",
+          "default": "asterisks"
         },
         "hardBreakKind": {
-          "description": "The style of hard line break to use.",
-          "default": "backslash",
-          "type": "string",
-          "oneOf": [
-            {
-              "description": "Uses a trailing backslash for hard line breaks.",
-              "const": "backslash"
-            },
-            {
-              "description": "Uses two trailing spaces for hard line breaks. Note that some tools strip trailing whitespace, which would silently remove these hard line breaks.",
-              "const": "doubleSpace"
-            }
-          ]
+          "$ref": "#/$defs/HardBreakKind",
+          "default": "backslash"
+        },
+        "maxBlankLines": {
+          "description": "The maximum number of consecutive blank lines to keep between blocks.",
+          "default": 1,
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 255,
+          "format": "uint32"
+        },
+        "heading.kind": {
+          "$ref": "#/$defs/HeadingKind",
+          "default": "atx"
+        },
+        "heading.blankLinesAbove": {
+          "description": "The number of blank lines to write above a heading. That many are written\neven where `max_blank_lines` is lower, though a heading drawn up against\nthe block above it within a list is left there, which keeps the list\ntight. `None` keeps the blank lines that were written, the same as any\nother block.",
+          "default": null,
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1,
+          "maximum": 255,
+          "format": "uint32"
         },
         "list.unorderedMarker": {
+          "$ref": "#/$defs/ListUnorderedMarker",
           "description": "The character to write the marker of an unordered list's items with.",
-          "default": "dashes",
-          "type": "string",
-          "oneOf": [
-            {
-              "description": "Uses dashes (`-`) as primary character for lists.",
-              "const": "dashes"
-            },
-            {
-              "description": "Uses asterisks (`*`) as primary character for lists.",
-              "const": "asterisks"
-            }
-          ]
+          "default": "dashes"
         },
         "list.indentKind": {
-          "description": "The style of indentation to use for list items. CommonMark aligns to the content column after the marker. PythonMarkdown uses a fixed 4-space indent, required by tools like mkdocs-material.",
-          "default": "commonMark",
-          "type": "string",
-          "oneOf": [
-            {
-              "description": "Indents continuation lines to align with the content after the list marker (ex. 3 spaces for `1. ` and 4 for `10. `).",
-              "const": "commonMark"
-            },
-            {
-              "description": "Always indents by 4 spaces, regardless of marker width.",
-              "const": "pythonMarkdown"
-            }
-          ]
+          "$ref": "#/$defs/ListIndentKind",
+          "default": "commonMark"
         },
         "codeBlock.skipFormat": {
-          "description": "Whether to leave the code within a code block as it was written rather than formatting it with the plugin that handles the code's language.",
           "default": false,
-          "type": "boolean",
-          "oneOf": [
-            {
-              "description": "Leaves the code within a code block as it was written.",
-              "const": true
-            },
-            {
-              "description": "Formats the code within a code block.",
-              "const": false
-            }
-          ]
+          "type": "boolean"
         },
         "codeBlock.raiseSyntaxErrors": {
-          "description": "Whether to fail the file when the plugin that formats the code within a code block reports an error, which is what it does when the code doesn't parse, rather than leaving that code as it was written.",
+          "description": "Whether to fail the file when the plugin that formats the code within a\ncode block reports an error, which is what it does when the code doesn't\nparse, rather than leaving that code as it was written.",
           "default": false,
-          "type": "boolean",
-          "oneOf": [
-            {
-              "description": "Fails the file when the code within a code block can't be formatted.",
-              "const": true
-            },
-            {
-              "description": "Leaves the code within a code block as it was written when it can't be formatted.",
-              "const": false
-            }
-          ]
+          "type": "boolean"
         },
         "codeBlock.preserveIndentation": {
-          "description": "Whether to keep the indentation the code within a code block was written with, rather than unindenting it.",
           "default": false,
-          "type": "boolean",
-          "oneOf": [
-            {
-              "description": "Keeps the original indentation of code block contents.",
-              "const": true
-            },
-            {
-              "description": "Removes common leading whitespace from code block contents.",
-              "const": false
-            }
-          ]
+          "type": "boolean"
         },
         "codeBlock.preserveBlankLines": {
-          "description": "Whether to keep the blank lines at the start and end of a fenced code block, rather than trimming them.",
           "default": false,
-          "type": "boolean",
-          "oneOf": [
-            {
-              "description": "Keeps the blank lines at the start and end of a fenced code block.",
-              "const": true
-            },
-            {
-              "description": "Removes the blank lines at the start and end of a fenced code block.",
-              "const": false
-            }
-          ]
+          "type": "boolean"
         },
         "codeBlock.useTabs": {
-          "description": "Whether the plugin that formats the code within a code block should use tabs, overriding that plugin's own `useTabs` configuration. When not specified, that plugin's configuration is left alone.",
-          "type": "boolean",
-          "oneOf": [
-            {
-              "description": "Formats the code within a code block using tabs.",
-              "const": true
-            },
-            {
-              "description": "Formats the code within a code block using spaces.",
-              "const": false
-            }
+          "description": "Whether to override the `useTabs` configuration of the plugin that\nformats the code within a code block. `None` leaves it to that plugin.",
+          "default": null,
+          "type": [
+            "boolean",
+            "null"
           ]
         },
         "codeBlock.indentWidth": {
-          "description": "The indentation width the plugin that formats the code within a code block should use, overriding that plugin's own `indentWidth` configuration. When not specified, that plugin's configuration is left alone.",
-          "type": "integer",
+          "description": "Whether to override the `indentWidth` configuration of the plugin that\nformats the code within a code block. `None` leaves it to that plugin.",
+          "default": null,
+          "type": [
+            "integer",
+            "null"
+          ],
           "minimum": 0,
-          "maximum": 255
+          "maximum": 255,
+          "format": "uint8"
         },
         "html.skipFormat": {
-          "description": "Whether to leave the html written within the file as it was rather than laying out its tags and their content. Html that the formatter can't take apart and put back together -- a block that a blank line has split from its closing tag, for one -- is left as it was written either way.",
+          "description": "Whether to leave the html written within the file as it was rather than\nlaying out its tags and their content.",
           "default": false,
-          "type": "boolean",
-          "oneOf": [
-            {
-              "description": "Leaves the html as it was written.",
-              "const": true
-            },
-            {
-              "description": "Lays out the tags of the html and their content.",
-              "const": false
-            }
-          ]
+          "type": "boolean"
         },
         "html.useTabs": {
           "description": "Whether to indent the html written within the file with tabs.",
           "default": false,
-          "type": "boolean",
-          "oneOf": [
-            {
-              "description": "Indents the html with tabs.",
-              "const": true
-            },
-            {
-              "description": "Indents the html with spaces.",
-              "const": false
-            }
-          ]
+          "type": "boolean"
         },
         "html.indentWidth": {
           "description": "The number of spaces to indent the html written within the file with.",
           "default": 2,
           "type": "integer",
           "minimum": 0,
-          "maximum": 255
+          "maximum": 255,
+          "format": "uint8"
         },
         "html.selfClosingSpace": {
-          "description": "Whether to write a space before the `/>` that closes a self-closing tag, so that a tag is written as `<br />` rather than as `<br/>`.",
+          "description": "Whether to write a space before the `/>` that closes a self-closing tag,\nso that a tag is written as `<br />` rather than as `<br/>`.",
           "default": true,
-          "type": "boolean",
-          "oneOf": [
-            {
-              "description": "Writes a self-closing tag as `<br />`.",
-              "const": true
-            },
-            {
-              "description": "Writes a self-closing tag as `<br/>`.",
-              "const": false
-            }
-          ]
+          "type": "boolean"
         },
         "html.preferSingleLine": {
-          "description": "Whether to write an element's content, or a tag's attributes, on the one line when they fit even where they were written across lines. Off by default, so that content and attributes written across lines are kept that way and only reindented.",
+          "description": "Whether to write an element's content, or a tag's attributes, on the one\nline when they fit even where they were written across lines. Off by\ndefault, so that content and attributes written across lines are kept\nthat way and only reindented.",
           "default": false,
-          "type": "boolean",
-          "oneOf": [
-            {
-              "description": "Writes content and attributes on one line whenever they fit.",
-              "const": true
-            },
-            {
-              "description": "Keeps content and attributes that were written across lines on lines of their own.",
-              "const": false
-            }
-          ]
+          "type": "boolean"
         },
         "table.skipFormat": {
-          "description": "Whether to leave a table's rows as they were written rather than aligning their cells into columns.",
+          "description": "Whether to leave a table's rows as they were written rather than\naligning their cells into columns.",
           "default": false,
-          "type": "boolean",
-          "oneOf": [
-            {
-              "description": "Leaves a table's rows as they were written.",
-              "const": true
-            },
-            {
-              "description": "Aligns the cells of a table into columns.",
-              "const": false
-            }
-          ]
+          "type": "boolean"
         },
         "table.cellPadding": {
-          "description": "The padding to write around the text of a table's cells. Has no effect on a table left as it was written by `table.skipFormat`.",
-          "default": "align",
-          "type": "string",
-          "oneOf": [
-            {
-              "description": "Pads a cell out to the width of its column, which aligns the cells of a column with each other.",
-              "const": "align"
-            },
-            {
-              "description": "Writes a single space on either side of a cell's text.",
-              "const": "space"
-            },
-            {
-              "description": "Writes no space around a cell's text.",
-              "const": "none"
-            }
-          ]
+          "$ref": "#/$defs/TableCellPadding",
+          "description": "The padding to write around the text of a table's cells. Has no effect on\na table left as it was written by `table.skipFormat`.",
+          "default": "align"
         },
         "table.minColumnWidth": {
-          "description": "The least number of characters to write a table's column out to, which counts the colons of its delimiter. A column is never narrower than its delimiter needs, which is a dash and any colons. Only has an effect when `table.cellPadding` is `align`, since no other padding writes a column out to a width.",
+          "description": "The least number of characters to write a table's column out to, which\ncounts the colons of its delimiter. A column is never narrower than its\ndelimiter needs, which is a dash and any colons. Only has an effect when\n`table.cellPadding` is `align`, since no other padding writes a column\nout to a width.",
           "default": 1,
           "type": "integer",
-          "minimum": 1,
-          "maximum": 255
-        },
-        "deno": {
-          "description": "Top level configuration that sets the configuration to what is used in Deno.",
-          "default": false,
-          "type": "boolean",
-          "oneOf": [
-            {
-              "description": "Uses the configuration Deno uses.",
-              "const": true
-            },
-            {
-              "description": "Uses the configuration of this plugin.",
-              "const": false
-            }
-          ]
-        }
-      },
-      "type": "object",
-      "properties": {
-        "lineWidth": {
-          "description": "The width of a line the printer will try to stay under. Note that the printer may exceed this width in certain cases.",
-          "default": 80,
-          "type": "integer",
-          "minimum": 0
-        },
-        "newLineKind": {
-          "$ref": "#/definitions/newLineKind"
-        },
-        "textWrap": {
-          "$ref": "#/definitions/textWrap",
-          "x-example": {
-            "config": {
-              "lineWidth": 40
-            },
-            "extension": "md",
-            "input": [
-              "The parser reads the file.",
-              "Then the printer writes it back out within the line width. Short lines are joined."
-            ],
-            "outputs": {
-              "always": "The parser reads the file. Then the\nprinter writes it back out within the\nline width. Short lines are joined.\n",
-              "maintain": "The parser reads the file.\nThen the printer writes it back out within the line width. Short lines are joined.\n",
-              "maintainAndWrap": "The parser reads the file.\nThen the printer writes it back out\nwithin the line width. Short lines are\njoined.\n",
-              "never": "The parser reads the file. Then the printer writes it back out within the line width. Short lines are joined.\n",
-              "sentence": "The parser reads the file.\nThen the printer writes it back out within the line width.\nShort lines are joined.\n"
-            }
-          }
-        },
-        "wrapUnspacedScripts": {
-          "$ref": "#/definitions/wrapUnspacedScripts",
-          "x-example": {
-            "config": {
-              "lineWidth": 20,
-              "textWrap": "always"
-            },
-            "extension": "md",
-            "input": [
-              "東京都の天気は晴れのち曇りで、午後から雨が降るでしょう。"
-            ],
-            "outputs": {
-              "false": "東京都の天気は晴れのち曇りで、午後から雨が降るでしょう。\n",
-              "true": "東京都の天気は晴れの\nち曇りで、午後から雨\nが降るでしょう。\n"
-            }
-          }
-        },
-        "wrapCodeSpans": {
-          "$ref": "#/definitions/wrapCodeSpans",
-          "x-example": {
-            "config": {
-              "lineWidth": 40,
-              "textWrap": "always"
-            },
-            "extension": "md",
-            "input": [
-              "Install it by running `cargo install --locked my-tool` in a terminal."
-            ],
-            "outputs": {
-              "false": "Install it by running\n`cargo install --locked my-tool` in a\nterminal.\n",
-              "true": "Install it by running `cargo install\n--locked my-tool` in a terminal.\n"
-            }
-          }
-        },
-        "emphasisKind": {
-          "$ref": "#/definitions/emphasisKind",
-          "x-example": {
-            "extension": "md",
-            "input": [
-              "This is *important* and _urgent_."
-            ],
-            "outputs": {
-              "asterisks": "This is *important* and *urgent*.\n",
-              "underscores": "This is _important_ and _urgent_.\n"
-            }
-          }
-        },
-        "strongKind": {
-          "$ref": "#/definitions/strongKind",
-          "x-example": {
-            "extension": "md",
-            "input": [
-              "This is **important** and __urgent__."
-            ],
-            "outputs": {
-              "asterisks": "This is **important** and **urgent**.\n",
-              "underscores": "This is __important__ and __urgent__.\n"
-            }
-          }
-        },
-        "hardBreakKind": {
-          "$ref": "#/definitions/hardBreakKind",
-          "x-example": {
-            "extension": "md",
-            "input": [
-              "First line\\",
-              "Second line  ",
-              "Third line"
-            ],
-            "outputs": {
-              "backslash": "First line\\\nSecond line\\\nThird line\n",
-              "doubleSpace": "First line  \nSecond line  \nThird line\n"
-            }
-          }
-        },
-        "maxBlankLines": {
-          "description": "The maximum number of consecutive blank lines to keep between blocks.",
-          "default": 1,
-          "type": "integer",
-          "minimum": 1
-        },
-        "heading.kind": {
-          "$ref": "#/definitions/heading.kind",
-          "x-example": {
-            "extension": "md",
-            "input": [
-              "# Title",
-              "",
-              "Overview",
-              "--------",
-              "",
-              "### Details"
-            ],
-            "outputs": {
-              "atx": "# Title\n\n## Overview\n\n### Details\n",
-              "setext": "Title\n=====\n\nOverview\n--------\n\n### Details\n"
-            }
-          }
-        },
-        "heading.blankLinesAbove": {
-          "description": "The number of blank lines to write above a heading. That many are written even where `maxBlankLines` is lower, though a heading drawn up against the block above it within a list is left there, which keeps the list tight. When not specified, the blank lines that were written above a heading are kept, up to `maxBlankLines`.",
-          "type": "integer",
-          "minimum": 1
-        },
-        "list.unorderedMarker": {
-          "$ref": "#/definitions/list.unorderedMarker",
-          "x-example": {
-            "extension": "md",
-            "input": [
-              "* Apples",
-              "* Oranges",
-              "  * Navel",
-              "  * Blood"
-            ],
-            "outputs": {
-              "asterisks": "* Apples\n* Oranges\n  * Navel\n  * Blood\n",
-              "dashes": "- Apples\n- Oranges\n  - Navel\n  - Blood\n"
-            }
-          }
-        },
-        "list.indentKind": {
-          "$ref": "#/definitions/list.indentKind",
-          "x-example": {
-            "extension": "md",
-            "input": [
-              "1. Install",
-              "   - Download the file",
-              "   - Run it",
-              "2. Configure"
-            ],
-            "outputs": {
-              "commonMark": "1. Install\n   - Download the file\n   - Run it\n2. Configure\n",
-              "pythonMarkdown": "1. Install\n    - Download the file\n    - Run it\n2. Configure\n"
-            }
-          }
-        },
-        "codeBlock.skipFormat": {
-          "$ref": "#/definitions/codeBlock.skipFormat"
-        },
-        "codeBlock.raiseSyntaxErrors": {
-          "$ref": "#/definitions/codeBlock.raiseSyntaxErrors"
-        },
-        "codeBlock.preserveIndentation": {
-          "$ref": "#/definitions/codeBlock.preserveIndentation",
-          "x-example": {
-            "extension": "md",
-            "input": [
-              "```sh",
-              "    cd project",
-              "    cargo build",
-              "```"
-            ],
-            "outputs": {
-              "false": "```sh\ncd project\ncargo build\n```\n",
-              "true": "```sh\n    cd project\n    cargo build\n```\n"
-            }
-          }
-        },
-        "codeBlock.preserveBlankLines": {
-          "$ref": "#/definitions/codeBlock.preserveBlankLines",
-          "x-example": {
-            "extension": "md",
-            "input": [
-              "```sh",
-              "",
-              "cargo build",
-              "",
-              "```"
-            ],
-            "outputs": {
-              "false": "```sh\ncargo build\n```\n",
-              "true": "```sh\n\ncargo build\n\n```\n"
-            }
-          }
-        },
-        "codeBlock.useTabs": {
-          "$ref": "#/definitions/codeBlock.useTabs"
-        },
-        "codeBlock.indentWidth": {
-          "$ref": "#/definitions/codeBlock.indentWidth"
-        },
-        "html.skipFormat": {
-          "$ref": "#/definitions/html.skipFormat",
-          "x-example": {
-            "extension": "md",
-            "input": [
-              "<div align=\"center\">",
-              "<img src=\"logo.png\" alt=\"Logo\">",
-              "  <p>A <b>fast</b> tool</p>",
-              "</div>"
-            ],
-            "outputs": {
-              "false": "<div align=\"center\">\n  <img src=\"logo.png\" alt=\"Logo\">\n  <p>A <b>fast</b> tool</p>\n</div>\n",
-              "true": "<div align=\"center\">\n<img src=\"logo.png\" alt=\"Logo\">\n  <p>A <b>fast</b> tool</p>\n</div>\n"
-            }
-          }
-        },
-        "html.useTabs": {
-          "$ref": "#/definitions/html.useTabs",
-          "x-example": {
-            "extension": "md",
-            "input": [
-              "<div align=\"center\">",
-              "<img src=\"logo.png\" alt=\"Logo\">",
-              "<p>A fast tool</p>",
-              "</div>"
-            ],
-            "outputs": {
-              "false": "<div align=\"center\">\n  <img src=\"logo.png\" alt=\"Logo\">\n  <p>A fast tool</p>\n</div>\n",
-              "true": "<div align=\"center\">\n\t<img src=\"logo.png\" alt=\"Logo\">\n\t<p>A fast tool</p>\n</div>\n"
-            }
-          }
-        },
-        "html.indentWidth": {
-          "$ref": "#/definitions/html.indentWidth"
-        },
-        "html.selfClosingSpace": {
-          "$ref": "#/definitions/html.selfClosingSpace",
-          "x-example": {
-            "extension": "md",
-            "input": [
-              "<p>Line one<br/>Line two<br />Line three</p>"
-            ],
-            "outputs": {
-              "false": "<p>Line one<br/>Line two<br/>Line three</p>\n",
-              "true": "<p>Line one<br />Line two<br />Line three</p>\n"
-            }
-          }
-        },
-        "html.preferSingleLine": {
-          "$ref": "#/definitions/html.preferSingleLine",
-          "x-example": {
-            "extension": "md",
-            "input": [
-              "<p",
-              "  align=\"center\">",
-              "  A fast tool",
-              "</p>"
-            ],
-            "outputs": {
-              "false": "<p\n  align=\"center\"\n>\n  A fast tool\n</p>\n",
-              "true": "<p align=\"center\">A fast tool</p>\n"
-            }
-          }
-        },
-        "table.skipFormat": {
-          "$ref": "#/definitions/table.skipFormat",
-          "x-example": {
-            "extension": "md",
-            "input": [
-              "| Name | Size |",
-              "|---|--:|",
-              "| logo.png | 12 KB |",
-              "| readme.md | 3 KB |"
-            ],
-            "outputs": {
-              "false": "| Name      |  Size |\n| --------- | ----: |\n| logo.png  | 12 KB |\n| readme.md |  3 KB |\n",
-              "true": "| Name | Size |\n|---|--:|\n| logo.png | 12 KB |\n| readme.md | 3 KB |\n"
-            }
-          }
-        },
-        "table.cellPadding": {
-          "$ref": "#/definitions/table.cellPadding",
-          "x-example": {
-            "extension": "md",
-            "input": [
-              "| Name | Size |",
-              "|---|--:|",
-              "| logo.png | 12 KB |",
-              "|readme.md|3 KB|"
-            ],
-            "outputs": {
-              "align": "| Name      |  Size |\n| --------- | ----: |\n| logo.png  | 12 KB |\n| readme.md |  3 KB |\n",
-              "none": "|Name|Size|\n|-|-:|\n|logo.png|12 KB|\n|readme.md|3 KB|\n",
-              "space": "| Name | Size |\n| - | -: |\n| logo.png | 12 KB |\n| readme.md | 3 KB |\n"
-            }
-          }
-        },
-        "table.minColumnWidth": {
-          "$ref": "#/definitions/table.minColumnWidth"
-        },
-        "deno": {
-          "$ref": "#/definitions/deno"
+          "minimum": 0,
+          "maximum": 255,
+          "format": "uint8"
         },
         "ignoreDirective": {
-          "description": "The text to use for an ignore directive (ex. `<!-- dprint-ignore -->`).",
           "default": "dprint-ignore",
           "type": "string"
         },
         "ignoreFileDirective": {
-          "description": "The text to use for an ignore file directive (ex. `<!-- dprint-ignore-file -->`).",
           "default": "dprint-ignore-file",
           "type": "string"
         },
         "ignoreStartDirective": {
-          "description": "The text to use for an ignore start directive (ex. `<!-- dprint-ignore-start -->`).",
           "default": "dprint-ignore-start",
           "type": "string"
         },
         "ignoreEndDirective": {
-          "description": "The text to use for an ignore end directive (ex. `<!-- dprint-ignore-end -->`).",
           "default": "dprint-ignore-end",
           "type": "string"
         },
-        "headingKind": {
-          "description": "Deprecated: renamed to `heading.kind`.",
-          "deprecated": true,
-          "allOf": [
-            {
-              "$ref": "#/definitions/heading.kind"
-            }
-          ],
-          "deprecationMessage": "Renamed to `heading.kind`."
-        },
-        "unorderedListKind": {
-          "description": "Deprecated: renamed to `list.unorderedMarker`.",
-          "deprecated": true,
-          "allOf": [
-            {
-              "$ref": "#/definitions/list.unorderedMarker"
-            }
-          ],
-          "deprecationMessage": "Renamed to `list.unorderedMarker`."
-        },
-        "listIndentKind": {
-          "description": "Deprecated: renamed to `list.indentKind`.",
-          "deprecated": true,
-          "allOf": [
-            {
-              "$ref": "#/definitions/list.indentKind"
-            }
-          ],
-          "deprecationMessage": "Renamed to `list.indentKind`."
-        },
         "tags": {
-          "description": "Custom tag to file extension mappings for formatting code blocks (ex. `{ \"markdown\": \"md\" }`).",
+          "description": "Custom tag to file extension mappings for formatting code blocks.\nFor example: { \"custom-tag\": \"md\" }",
+          "default": {},
           "type": "object",
           "additionalProperties": {
-            "description": "The file extension to use when formatting code blocks with this tag.",
             "type": "string"
           }
+        },
+        "deno": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "headingKind": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/HeadingKind"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "unorderedListKind": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ListUnorderedMarker"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "listIndentKind": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ListIndentKind"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "locked": {
           "description": "Whether this plugin configuration is locked against overrides from extending configurations.",
@@ -8090,12 +7906,12 @@
               "description": "Overrides of a plugin's configuration, one or more.",
               "anyOf": [
                 {
-                  "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-markdown/0.29.0/schema.json#/$defs/dprint-override"
+                  "$ref": "dprint-built-in:/markdown/schema.json#/$defs/dprint-override"
                 },
                 {
                   "type": "array",
                   "items": {
-                    "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-markdown/0.29.0/schema.json#/$defs/dprint-override"
+                    "$ref": "dprint-built-in:/markdown/schema.json#/$defs/dprint-override"
                   }
                 }
               ]
@@ -8118,136 +7934,10 @@
             }
           }
         }
-      },
-      "x-playground": {
-        "extension": "md",
-        "input": [
-          "Trail Notes",
-          "===========",
-          "A small command line tool for planning *day hikes*, with __offline maps__ and weather forecasts.",
-          "It keeps your routes in plain text files so they're easy to share and keep under version control.",
-          "",
-          "Features",
-          "--------",
-          "* Plan a route from a list of waypoints",
-          "* Estimate the time it takes based on distance and elevation gain",
-          "   * Adjusts for the pace you set",
-          "* Export to GPX",
-          "",
-          "",
-          "## Getting started",
-          "1. Install the tool",
-          "2.  Create a route:",
-          "",
-          "    ```sh",
-          "    trail new --name \"Lake Loop\" --start 47.61,-122.33",
-          "    ```",
-          "",
-          "| Command | What it does |",
-          "|---|---|",
-          "| `trail new` | Creates a route |",
-          "| `trail estimate` | Prints the time a route takes |",
-          "",
-          "See the [guide](docs/guide.md) for more.",
-          "<details><summary>Changelog</summary>",
-          "Added GPX export.",
-          "</details>"
-        ]
-      },
-      "x-sections": [
-        {
-          "title": "General",
-          "description": "The width and newlines of the file and the blank lines between its blocks.",
-          "properties": [
-            "lineWidth",
-            "newLineKind",
-            "maxBlankLines"
-          ]
-        },
-        {
-          "title": "Text wrapping",
-          "description": "How the text of paragraphs is split across lines.",
-          "properties": [
-            "textWrap",
-            "wrapUnspacedScripts",
-            "wrapCodeSpans"
-          ]
-        },
-        {
-          "title": "Emphasis and line breaks",
-          "description": "The characters written for emphasis, strong emphasis, and hard line breaks.",
-          "properties": [
-            "emphasisKind",
-            "strongKind",
-            "hardBreakKind"
-          ]
-        },
-        {
-          "title": "Headings",
-          "description": "The style of headings and the blank lines above them.",
-          "properties": [
-            "heading.kind",
-            "heading.blankLinesAbove",
-            "headingKind"
-          ]
-        },
-        {
-          "title": "Lists",
-          "description": "The markers and indentation of list items.",
-          "properties": [
-            "list.unorderedMarker",
-            "list.indentKind",
-            "unorderedListKind",
-            "listIndentKind"
-          ]
-        },
-        {
-          "title": "Code blocks",
-          "description": "The code within code blocks and the plugins that format it.",
-          "properties": [
-            "codeBlock.skipFormat",
-            "codeBlock.raiseSyntaxErrors",
-            "codeBlock.preserveIndentation",
-            "codeBlock.preserveBlankLines",
-            "codeBlock.useTabs",
-            "codeBlock.indentWidth",
-            "tags"
-          ]
-        },
-        {
-          "title": "HTML",
-          "description": "The layout of the html written within the file.",
-          "properties": [
-            "html.skipFormat",
-            "html.useTabs",
-            "html.indentWidth",
-            "html.selfClosingSpace",
-            "html.preferSingleLine"
-          ]
-        },
-        {
-          "title": "Tables",
-          "description": "The alignment and padding of table cells.",
-          "properties": [
-            "table.skipFormat",
-            "table.cellPadding",
-            "table.minColumnWidth"
-          ]
-        },
-        {
-          "title": "Ignore comments",
-          "description": "The comments that make the formatter leave Markdown as is.",
-          "properties": [
-            "ignoreDirective",
-            "ignoreFileDirective",
-            "ignoreStartDirective",
-            "ignoreEndDirective"
-          ]
-        }
-      ]
+      }
     },
     "plugin:malva": {
-      "$id": "https://plugins.dprint.dev/g-plane/malva/v0.16.1/schema.json",
+      "$id": "https://plugins.dprint.dev/g-plane/malva/v0.16.2/schema.json",
       "$defs": {
         "dprint-override": {
           "type": "object",
@@ -8285,115 +7975,115 @@
               }
             },
             "printWidth": {
-              "$ref": "https://plugins.dprint.dev/g-plane/malva/v0.16.1/schema.json#/properties/printWidth"
+              "$ref": "https://plugins.dprint.dev/g-plane/malva/v0.16.2/schema.json#/properties/printWidth"
             },
             "useTabs": {
-              "$ref": "https://plugins.dprint.dev/g-plane/malva/v0.16.1/schema.json#/properties/useTabs"
+              "$ref": "https://plugins.dprint.dev/g-plane/malva/v0.16.2/schema.json#/properties/useTabs"
             },
             "indentWidth": {
-              "$ref": "https://plugins.dprint.dev/g-plane/malva/v0.16.1/schema.json#/properties/indentWidth"
+              "$ref": "https://plugins.dprint.dev/g-plane/malva/v0.16.2/schema.json#/properties/indentWidth"
             },
             "lineBreak": {
-              "$ref": "https://plugins.dprint.dev/g-plane/malva/v0.16.1/schema.json#/properties/lineBreak"
+              "$ref": "https://plugins.dprint.dev/g-plane/malva/v0.16.2/schema.json#/properties/lineBreak"
             },
             "hexCase": {
-              "$ref": "https://plugins.dprint.dev/g-plane/malva/v0.16.1/schema.json#/properties/hexCase"
+              "$ref": "https://plugins.dprint.dev/g-plane/malva/v0.16.2/schema.json#/properties/hexCase"
             },
             "hexColorLength": {
-              "$ref": "https://plugins.dprint.dev/g-plane/malva/v0.16.1/schema.json#/properties/hexColorLength"
+              "$ref": "https://plugins.dprint.dev/g-plane/malva/v0.16.2/schema.json#/properties/hexColorLength"
             },
             "quotes": {
-              "$ref": "https://plugins.dprint.dev/g-plane/malva/v0.16.1/schema.json#/properties/quotes"
+              "$ref": "https://plugins.dprint.dev/g-plane/malva/v0.16.2/schema.json#/properties/quotes"
             },
             "attrSelector.quotes": {
-              "$ref": "https://plugins.dprint.dev/g-plane/malva/v0.16.1/schema.json#/properties/attrSelector.quotes"
+              "$ref": "https://plugins.dprint.dev/g-plane/malva/v0.16.2/schema.json#/properties/attrSelector.quotes"
             },
             "operatorLinebreak": {
-              "$ref": "https://plugins.dprint.dev/g-plane/malva/v0.16.1/schema.json#/properties/operatorLinebreak"
+              "$ref": "https://plugins.dprint.dev/g-plane/malva/v0.16.2/schema.json#/properties/operatorLinebreak"
             },
             "blockSelectorLinebreak": {
-              "$ref": "https://plugins.dprint.dev/g-plane/malva/v0.16.1/schema.json#/properties/blockSelectorLinebreak"
+              "$ref": "https://plugins.dprint.dev/g-plane/malva/v0.16.2/schema.json#/properties/blockSelectorLinebreak"
             },
             "omitNumberLeadingZero": {
-              "$ref": "https://plugins.dprint.dev/g-plane/malva/v0.16.1/schema.json#/properties/omitNumberLeadingZero"
+              "$ref": "https://plugins.dprint.dev/g-plane/malva/v0.16.2/schema.json#/properties/omitNumberLeadingZero"
             },
             "trailingComma": {
-              "$ref": "https://plugins.dprint.dev/g-plane/malva/v0.16.1/schema.json#/properties/trailingComma"
+              "$ref": "https://plugins.dprint.dev/g-plane/malva/v0.16.2/schema.json#/properties/trailingComma"
             },
             "formatComments": {
-              "$ref": "https://plugins.dprint.dev/g-plane/malva/v0.16.1/schema.json#/properties/formatComments"
+              "$ref": "https://plugins.dprint.dev/g-plane/malva/v0.16.2/schema.json#/properties/formatComments"
             },
             "alignComments": {
-              "$ref": "https://plugins.dprint.dev/g-plane/malva/v0.16.1/schema.json#/properties/alignComments"
+              "$ref": "https://plugins.dprint.dev/g-plane/malva/v0.16.2/schema.json#/properties/alignComments"
             },
             "linebreakInPseudoParens": {
-              "$ref": "https://plugins.dprint.dev/g-plane/malva/v0.16.1/schema.json#/properties/linebreakInPseudoParens"
+              "$ref": "https://plugins.dprint.dev/g-plane/malva/v0.16.2/schema.json#/properties/linebreakInPseudoParens"
             },
             "declarationOrder": {
-              "$ref": "https://plugins.dprint.dev/g-plane/malva/v0.16.1/schema.json#/properties/declarationOrder"
+              "$ref": "https://plugins.dprint.dev/g-plane/malva/v0.16.2/schema.json#/properties/declarationOrder"
             },
             "declarationOrderGroupBy": {
-              "$ref": "https://plugins.dprint.dev/g-plane/malva/v0.16.1/schema.json#/properties/declarationOrderGroupBy"
+              "$ref": "https://plugins.dprint.dev/g-plane/malva/v0.16.2/schema.json#/properties/declarationOrderGroupBy"
             },
             "singleLineBlockThreshold": {
-              "$ref": "https://plugins.dprint.dev/g-plane/malva/v0.16.1/schema.json#/properties/singleLineBlockThreshold"
+              "$ref": "https://plugins.dprint.dev/g-plane/malva/v0.16.2/schema.json#/properties/singleLineBlockThreshold"
             },
             "keyframeSelectorNotation": {
-              "$ref": "https://plugins.dprint.dev/g-plane/malva/v0.16.1/schema.json#/properties/keyframeSelectorNotation"
+              "$ref": "https://plugins.dprint.dev/g-plane/malva/v0.16.2/schema.json#/properties/keyframeSelectorNotation"
             },
             "attrValueQuotes": {
-              "$ref": "https://plugins.dprint.dev/g-plane/malva/v0.16.1/schema.json#/properties/attrValueQuotes"
+              "$ref": "https://plugins.dprint.dev/g-plane/malva/v0.16.2/schema.json#/properties/attrValueQuotes"
             },
             "preferSingleLine": {
-              "$ref": "https://plugins.dprint.dev/g-plane/malva/v0.16.1/schema.json#/properties/preferSingleLine"
+              "$ref": "https://plugins.dprint.dev/g-plane/malva/v0.16.2/schema.json#/properties/preferSingleLine"
             },
             "selectors.preferSingleLine": {
-              "$ref": "https://plugins.dprint.dev/g-plane/malva/v0.16.1/schema.json#/properties/selectors.preferSingleLine"
+              "$ref": "https://plugins.dprint.dev/g-plane/malva/v0.16.2/schema.json#/properties/selectors.preferSingleLine"
             },
             "functionArgs.preferSingleLine": {
-              "$ref": "https://plugins.dprint.dev/g-plane/malva/v0.16.1/schema.json#/properties/functionArgs.preferSingleLine"
+              "$ref": "https://plugins.dprint.dev/g-plane/malva/v0.16.2/schema.json#/properties/functionArgs.preferSingleLine"
             },
             "sassContentAtRule.preferSingleLine": {
-              "$ref": "https://plugins.dprint.dev/g-plane/malva/v0.16.1/schema.json#/properties/sassContentAtRule.preferSingleLine"
+              "$ref": "https://plugins.dprint.dev/g-plane/malva/v0.16.2/schema.json#/properties/sassContentAtRule.preferSingleLine"
             },
             "sassIncludeAtRule.preferSingleLine": {
-              "$ref": "https://plugins.dprint.dev/g-plane/malva/v0.16.1/schema.json#/properties/sassIncludeAtRule.preferSingleLine"
+              "$ref": "https://plugins.dprint.dev/g-plane/malva/v0.16.2/schema.json#/properties/sassIncludeAtRule.preferSingleLine"
             },
             "sassMap.preferSingleLine": {
-              "$ref": "https://plugins.dprint.dev/g-plane/malva/v0.16.1/schema.json#/properties/sassMap.preferSingleLine"
+              "$ref": "https://plugins.dprint.dev/g-plane/malva/v0.16.2/schema.json#/properties/sassMap.preferSingleLine"
             },
             "sassModuleConfig.preferSingleLine": {
-              "$ref": "https://plugins.dprint.dev/g-plane/malva/v0.16.1/schema.json#/properties/sassModuleConfig.preferSingleLine"
+              "$ref": "https://plugins.dprint.dev/g-plane/malva/v0.16.2/schema.json#/properties/sassModuleConfig.preferSingleLine"
             },
             "sassParams.preferSingleLine": {
-              "$ref": "https://plugins.dprint.dev/g-plane/malva/v0.16.1/schema.json#/properties/sassParams.preferSingleLine"
+              "$ref": "https://plugins.dprint.dev/g-plane/malva/v0.16.2/schema.json#/properties/sassParams.preferSingleLine"
             },
             "lessImportOptions.preferSingleLine": {
-              "$ref": "https://plugins.dprint.dev/g-plane/malva/v0.16.1/schema.json#/properties/lessImportOptions.preferSingleLine"
+              "$ref": "https://plugins.dprint.dev/g-plane/malva/v0.16.2/schema.json#/properties/lessImportOptions.preferSingleLine"
             },
             "lessMixinArgs.preferSingleLine": {
-              "$ref": "https://plugins.dprint.dev/g-plane/malva/v0.16.1/schema.json#/properties/lessMixinArgs.preferSingleLine"
+              "$ref": "https://plugins.dprint.dev/g-plane/malva/v0.16.2/schema.json#/properties/lessMixinArgs.preferSingleLine"
             },
             "lessMixinParams.preferSingleLine": {
-              "$ref": "https://plugins.dprint.dev/g-plane/malva/v0.16.1/schema.json#/properties/lessMixinParams.preferSingleLine"
+              "$ref": "https://plugins.dprint.dev/g-plane/malva/v0.16.2/schema.json#/properties/lessMixinParams.preferSingleLine"
             },
             "singleLineTopLevelDeclarations": {
-              "$ref": "https://plugins.dprint.dev/g-plane/malva/v0.16.1/schema.json#/properties/singleLineTopLevelDeclarations"
+              "$ref": "https://plugins.dprint.dev/g-plane/malva/v0.16.2/schema.json#/properties/singleLineTopLevelDeclarations"
             },
             "fontFamilyNames": {
-              "$ref": "https://plugins.dprint.dev/g-plane/malva/v0.16.1/schema.json#/properties/fontFamilyNames"
+              "$ref": "https://plugins.dprint.dev/g-plane/malva/v0.16.2/schema.json#/properties/fontFamilyNames"
             },
             "nthPlusSpacing": {
-              "$ref": "https://plugins.dprint.dev/g-plane/malva/v0.16.1/schema.json#/properties/nthPlusSpacing"
+              "$ref": "https://plugins.dprint.dev/g-plane/malva/v0.16.2/schema.json#/properties/nthPlusSpacing"
             },
             "selectorOverrideCommentDirective": {
-              "$ref": "https://plugins.dprint.dev/g-plane/malva/v0.16.1/schema.json#/properties/selectorOverrideCommentDirective"
+              "$ref": "https://plugins.dprint.dev/g-plane/malva/v0.16.2/schema.json#/properties/selectorOverrideCommentDirective"
             },
             "ignoreCommentDirective": {
-              "$ref": "https://plugins.dprint.dev/g-plane/malva/v0.16.1/schema.json#/properties/ignoreCommentDirective"
+              "$ref": "https://plugins.dprint.dev/g-plane/malva/v0.16.2/schema.json#/properties/ignoreCommentDirective"
             },
             "ignoreFileCommentDirective": {
-              "$ref": "https://plugins.dprint.dev/g-plane/malva/v0.16.1/schema.json#/properties/ignoreFileCommentDirective"
+              "$ref": "https://plugins.dprint.dev/g-plane/malva/v0.16.2/schema.json#/properties/ignoreFileCommentDirective"
             }
           }
         }
@@ -8760,12 +8450,12 @@
               "description": "Overrides of a plugin's configuration, one or more.",
               "anyOf": [
                 {
-                  "$ref": "https://plugins.dprint.dev/g-plane/malva/v0.16.1/schema.json#/$defs/dprint-override"
+                  "$ref": "https://plugins.dprint.dev/g-plane/malva/v0.16.2/schema.json#/$defs/dprint-override"
                 },
                 {
                   "type": "array",
                   "items": {
-                    "$ref": "https://plugins.dprint.dev/g-plane/malva/v0.16.1/schema.json#/$defs/dprint-override"
+                    "$ref": "https://plugins.dprint.dev/g-plane/malva/v0.16.2/schema.json#/$defs/dprint-override"
                   }
                 }
               ]
@@ -9852,7 +9542,7 @@
       }
     },
     "plugin:dockerfile": {
-      "$id": "https://plugins.dprint.dev/dprint/dprint-plugin-dockerfile/0.8.0/schema.json",
+      "$id": "https://plugins.dprint.dev/dprint/dprint-plugin-dockerfile/0.11.0/schema.json",
       "$defs": {
         "dprint-override": {
           "type": "object",
@@ -9890,19 +9580,22 @@
               }
             },
             "lineWidth": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-dockerfile/0.8.0/schema.json#/properties/lineWidth"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-dockerfile/0.11.0/schema.json#/properties/lineWidth"
             },
             "newLineKind": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-dockerfile/0.8.0/schema.json#/properties/newLineKind"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-dockerfile/0.11.0/schema.json#/properties/newLineKind"
             },
             "healthcheckCmdNewLine": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-dockerfile/0.8.0/schema.json#/properties/healthcheckCmdNewLine"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-dockerfile/0.11.0/schema.json#/properties/healthcheckCmdNewLine"
+            },
+            "preferSingleLine": {
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-dockerfile/0.11.0/schema.json#/properties/preferSingleLine"
             },
             "indentStages": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-dockerfile/0.8.0/schema.json#/properties/indentStages"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-dockerfile/0.11.0/schema.json#/properties/indentStages"
             },
             "indentWidth": {
-              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-dockerfile/0.8.0/schema.json#/properties/indentWidth"
+              "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-dockerfile/0.11.0/schema.json#/properties/indentWidth"
             }
           }
         }
@@ -9951,6 +9644,22 @@
             "outputs": {
               "false": "HEALTHCHECK --interval=30s --timeout=3s CMD curl -f http://localhost/ || exit 1\n",
               "true": "HEALTHCHECK --interval=30s --timeout=3s \\\n  CMD curl -f http://localhost/ || exit 1\n"
+            }
+          }
+        },
+        "preferSingleLine": {
+          "description": "Whether to collapse an `ENV` or `LABEL` instruction written across multiple lines onto a single line when it fits within the line width.",
+          "default": false,
+          "type": "boolean",
+          "x-example": {
+            "extension": "dockerfile",
+            "input": [
+              "ENV NODE_ENV=production \\",
+              "    PORT=8080"
+            ],
+            "outputs": {
+              "false": "ENV NODE_ENV=production \\\n    PORT=8080\n",
+              "true": "ENV NODE_ENV=production PORT=8080\n"
             }
           }
         },
@@ -10018,12 +9727,12 @@
               "description": "Overrides of a plugin's configuration, one or more.",
               "anyOf": [
                 {
-                  "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-dockerfile/0.8.0/schema.json#/$defs/dprint-override"
+                  "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-dockerfile/0.11.0/schema.json#/$defs/dprint-override"
                 },
                 {
                   "type": "array",
                   "items": {
-                    "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-dockerfile/0.8.0/schema.json#/$defs/dprint-override"
+                    "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-dockerfile/0.11.0/schema.json#/$defs/dprint-override"
                   }
                 }
               ]
@@ -11250,12 +10959,12 @@
               "description": "Overrides of a plugin's configuration, one or more.",
               "anyOf": [
                 {
-                  "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/$defs/dprint-override"
+                  "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/$defs/dprint-override"
                 },
                 {
                   "type": "array",
                   "items": {
-                    "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json#/$defs/dprint-override"
+                    "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json#/$defs/dprint-override"
                   }
                 }
               ]
@@ -11281,7 +10990,7 @@
       },
       "allOf": [
         {
-          "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.101.0/schema.json"
+          "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/0.104.2/schema.json"
         }
       ]
     },
@@ -11325,12 +11034,12 @@
               "description": "Overrides of a plugin's configuration, one or more.",
               "anyOf": [
                 {
-                  "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-json/0.26.0/schema.json#/$defs/dprint-override"
+                  "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-json/0.28.3/schema.json#/$defs/dprint-override"
                 },
                 {
                   "type": "array",
                   "items": {
-                    "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-json/0.26.0/schema.json#/$defs/dprint-override"
+                    "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-json/0.28.3/schema.json#/$defs/dprint-override"
                   }
                 }
               ]
@@ -11356,7 +11065,7 @@
       },
       "allOf": [
         {
-          "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-json/0.26.0/schema.json"
+          "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-json/0.28.3/schema.json"
         }
       ]
     },
@@ -11400,12 +11109,12 @@
               "description": "Overrides of a plugin's configuration, one or more.",
               "anyOf": [
                 {
-                  "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-markdown/0.29.0/schema.json#/$defs/dprint-override"
+                  "$ref": "dprint-built-in:/markdown/schema.json#/$defs/dprint-override"
                 },
                 {
                   "type": "array",
                   "items": {
-                    "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-markdown/0.29.0/schema.json#/$defs/dprint-override"
+                    "$ref": "dprint-built-in:/markdown/schema.json#/$defs/dprint-override"
                   }
                 }
               ]
@@ -11431,7 +11140,7 @@
       },
       "allOf": [
         {
-          "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-markdown/0.29.0/schema.json"
+          "$ref": "dprint-built-in:/markdown/schema.json"
         }
       ]
     },
@@ -11475,12 +11184,12 @@
               "description": "Overrides of a plugin's configuration, one or more.",
               "anyOf": [
                 {
-                  "$ref": "https://plugins.dprint.dev/g-plane/malva/v0.16.1/schema.json#/$defs/dprint-override"
+                  "$ref": "https://plugins.dprint.dev/g-plane/malva/v0.16.2/schema.json#/$defs/dprint-override"
                 },
                 {
                   "type": "array",
                   "items": {
-                    "$ref": "https://plugins.dprint.dev/g-plane/malva/v0.16.1/schema.json#/$defs/dprint-override"
+                    "$ref": "https://plugins.dprint.dev/g-plane/malva/v0.16.2/schema.json#/$defs/dprint-override"
                   }
                 }
               ]
@@ -11506,7 +11215,7 @@
       },
       "allOf": [
         {
-          "$ref": "https://plugins.dprint.dev/g-plane/malva/v0.16.1/schema.json"
+          "$ref": "https://plugins.dprint.dev/g-plane/malva/v0.16.2/schema.json"
         }
       ]
     },
@@ -11700,12 +11409,12 @@
               "description": "Overrides of a plugin's configuration, one or more.",
               "anyOf": [
                 {
-                  "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-dockerfile/0.8.0/schema.json#/$defs/dprint-override"
+                  "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-dockerfile/0.11.0/schema.json#/$defs/dprint-override"
                 },
                 {
                   "type": "array",
                   "items": {
-                    "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-dockerfile/0.8.0/schema.json#/$defs/dprint-override"
+                    "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-dockerfile/0.11.0/schema.json#/$defs/dprint-override"
                   }
                 }
               ]
@@ -11731,7 +11440,7 @@
       },
       "allOf": [
         {
-          "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-dockerfile/0.8.0/schema.json"
+          "$ref": "https://plugins.dprint.dev/dprint/dprint-plugin-dockerfile/0.11.0/schema.json"
         }
       ]
     },
