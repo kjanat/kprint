@@ -13,7 +13,12 @@ fn cli() -> Command {
 fn version_aliases_keep_the_release_script_contract() {
   let version = env!("CARGO_PKG_VERSION").trim_end_matches("-kjanat");
   for arg in ["version", "-v", "-V", "--version"] {
-    let output = cli().env("KPRINT_CONFIG_DISCOVERY", "invalid").arg(arg).output().unwrap();
+    let output = cli()
+      .env("KPRINT_CONFIG_DISCOVERY", "invalid")
+      .env("KPRINT_CACHE_DIR", "relative")
+      .arg(arg)
+      .output()
+      .unwrap();
     assert!(output.status.success(), "{output:?}");
     assert_eq!(String::from_utf8(output.stdout).unwrap().trim(), format!("kprint {version}"));
   }
@@ -91,6 +96,22 @@ fn root_help_includes_configured_plugin_links() {
     assert!(output.status.success(), "{output:?}");
     let help = String::from_utf8(output.stdout).unwrap();
     assert_eq!(help.matches("Usage: kprint").count(), 1);
-    assert!(help.contains("PLUGINS HELP:") && help.contains("https://dprint.dev/plugins/test"), "{help}");
+    let (_, links) = help.split_once("PLUGINS HELP:").expect("missing plugin links");
+    assert!(
+      links
+        .lines()
+        .any(|line| line.split_whitespace().next() == Some("test-plugin") && line.contains("https://")),
+      "{help}"
+    );
+  }
+}
+
+#[test]
+fn version_does_not_mask_invalid_arguments() {
+  for args in [["--version", "--definitely-invalid"], ["--unknown", "-V"], ["fmt", "--version"]] {
+    let output = cli().args(args).output().unwrap();
+    assert_eq!(output.status.code(), Some(10), "{output:?}");
+    assert!(output.stdout.is_empty());
+    assert!(!output.stderr.is_empty());
   }
 }

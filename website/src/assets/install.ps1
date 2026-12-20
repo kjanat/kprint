@@ -6,7 +6,7 @@ $ErrorActionPreference = 'Stop'
 
 $Version = $args.Length -gt 0 ? $args.Get(0) : $null;
 $InstallDir = $env:KPRINT_INSTALL ? $env:KPRINT_INSTALL : $env:DPRINT_INSTALL
-$BinDir = $InstallDir ? (Join-Path $InstallDir "bin") : (Join-Path $Home ".dprint" "bin")
+$BinDir = $InstallDir ? (Join-Path $InstallDir "bin") : (Join-Path $Home ".kprint" "bin")
 $KprintZip = Join-Path $BinDir "kprint.zip"
 $KprintExe = Join-Path $BinDir "kprint.exe"
 $AliasExe = Join-Path $BinDir "dprint.exe"

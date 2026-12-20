@@ -1,261 +1,664 @@
+use super::*;
+use fujo::Arg;
 use fujo::Builtins;
 use fujo::Cli;
 use fujo::Command;
+use fujo::Flag;
+use fujo::InputSet;
+use fujo::Optional;
+use fujo::Required;
 use fujo::arg;
 use fujo::command::Constraint;
 use fujo::flag;
 use fujo::schema::InputRef;
 use fujo::value;
+use std::sync::Arc;
+use std::sync::OnceLock;
 
-use super::ConfigDiscovery;
-use super::FileLineRanges;
-use super::ReloadArg;
+pub(super) const DISCOVERY_ENV: &str = "KPRINT_CONFIG_DISCOVERY";
+pub(super) fn version() -> &'static str {
+  env!("CARGO_PKG_VERSION").trim_end_matches("-kjanat")
+}
 
-fn command(name: &str) -> Command {
-  Command::new(name).action_async(super::execute)
+#[derive(Clone, Copy)]
+pub(super) enum ConfigInput {
+  Any,
+  WritableFile,
+  Protocol,
 }
 
 fn conflicts(left: &str, right: &str) -> Constraint {
   Constraint::conflicts(InputRef::flag(left), InputRef::flag(right))
 }
 
-fn global(command: Command) -> Command {
-  command.flag(flag::boolean("global").hide_default().alias("g").describe("Use the global configuration."))
+fujo::inputs! {
+  struct Globals => GlobalsValues {
+    config: Flag<PathBuf>,
+    config_discovery: Flag<ConfigDiscovery>,
+    plugins: Flag<Vec<PathBuf>, Required>,
+    reload: Flag<ReloadArg>,
+    log_level: Flag<String>,
+    verbose: Flag<bool, Required>,
+  }
 }
 
-fn age(command: Command) -> Command {
-  command.flag(
-    flag::string("minimum-dependency-age")
-      .hidden_alias("minimum-release-age")
-      .value_hint("age")
-      .describe("Minimum npm release age in minutes, an ISO 8601 duration, a date or a timestamp. Use 0 to disable."),
-  )
-}
-
-fn init() -> Command {
-  age(global(command("init").describe("Create a configuration or add plugins to an existing one.")))
-    .flag(
-      flag::boolean("preferences")
+impl Default for Globals {
+  fn default() -> Self {
+    Self {
+      config: flag::path("config")
+        .alias("c")
+        .value_hint("config")
+        .describe("Use a path, URL, inline JSON or TOML, or - for stdin. A bare -c also reads stdin."),
+      config_discovery: flag::parse::<ConfigDiscovery>("config-discovery")
+        .env(DISCOVERY_ENV)
+        .env_absolute()
+        .env_empty_as_missing()
+        .optional_value(ConfigDiscovery::Default)
+        .suggestions(["true", "false", "global", "ignore-descendants"])
+        .describe("Choose true, false, global or ignore-descendants."),
+      plugins: flag::array("plugins", value::path())
+        .variadic()
         .hide_default()
-        .describe("Choose formatting preferences interactively."),
-    )
-    .flag(flag::boolean("yes").hide_default().alias("y").describe("Accept defaults without prompting."))
-    .constrain(conflicts("preferences", "yes"))
-    .constrain(conflicts("preferences", "global"))
-    .constrain(conflicts("preferences", "config"))
+        .describe("Override plugins with URLs or paths. Use -- before file patterns."),
+      reload: flag::parse::<ReloadArg>("reload")
+        .optional_value(ReloadArg { config: true, plugins: true })
+        .suggestions(["config", "plugins", "all"])
+        .describe("Refresh cached remote config, plugins or both."),
+      log_level: flag::enumeration("log-level", ["debug", "info", "warn", "error", "silent"])
+        .alias("L")
+        .describe("Set logging verbosity (default info)."),
+      verbose: flag::boolean("verbose").hide_default().hidden(),
+    }
+  }
 }
 
-fn add() -> Command {
-  age(global(command("add").describe("Add plugins to the configuration.")))
-    .arg(arg::path("plugin").variadic().optional().describe("Plugin name, URL or npm specifier."))
-    .flag(flag::boolean("no-version").hide_default().describe("Leave npm versions unpinned."))
-    .flag(
-      flag::boolean("package-json")
+fujo::inputs! {
+  struct Files => FilesValues {
+    files: Arg<Vec<PathBuf>, Optional>,
+    stdin_files: Flag<bool, Required>,
+    includes_override: Flag<Vec<PathBuf>, Required>,
+    excludes: Flag<Vec<PathBuf>, Required>,
+    excludes_override: Flag<Vec<PathBuf>, Required>,
+    allow_node_modules: Flag<bool, Required>,
+    no_gitignore: Flag<bool, Required>,
+    staged: Flag<bool, Required>,
+    dirty: Flag<bool, Required>,
+  }
+}
+
+impl Default for Files {
+  fn default() -> Self {
+    Self {
+      files: arg::path("files").variadic().optional().describe("Files, directories or glob patterns."),
+      stdin_files: flag::boolean("stdin-files")
         .hide_default()
-        .describe("Add npm plugins to devDependencies and leave their specifiers unpinned."),
-    )
-    .flag(flag::boolean("checksum").hide_default().describe("Include a checksum even for Wasm plugins."))
-    .constrain(conflicts("checksum", "no-version"))
-    .constrain(conflicts("checksum", "package-json"))
+        .describe("Read one file pattern per line from stdin."),
+      includes_override: flag::array("includes-override", value::path())
+        .variadic()
+        .hide_default()
+        .describe("Replace configured include patterns."),
+      excludes: flag::array("excludes", value::path())
+        .variadic()
+        .hide_default()
+        .describe("Exclude additional patterns."),
+      excludes_override: flag::array("excludes-override", value::path())
+        .variadic()
+        .hide_default()
+        .describe("Replace configured exclude patterns."),
+      allow_node_modules: flag::boolean("allow-node-modules").hide_default().describe("Search inside node_modules."),
+      no_gitignore: flag::boolean("no-gitignore").hide_default().describe("Ignore .gitignore rules."),
+      staged: flag::boolean("staged").hide_default().describe("Select only staged files."),
+      dirty: flag::boolean("dirty").hide_default().describe("Select only changed files."),
+    }
+  }
 }
 
-fn install() -> Command {
-  global(command("install").describe("Download configured plugins without formatting files."))
-    .arg(arg::path("plugin").variadic().optional())
-    .flag(flag::boolean("recursive").hide_default().alias("r").describe("Include nested configurations."))
+fujo::inputs! {
+  struct Format => FormatValues {
+    allow_no_files: Flag<bool, Required>,
+    incremental: Flag<String>,
+    diff_format: Flag<String>,
+  }
 }
 
-fn config() -> Command {
-  let update = age(global(
-    command("update").alias("upgrade").describe("Update plugins and versioned npm configurations."),
-  ))
-  .flag(flag::boolean("yes").hide_default().alias("y").describe("Apply all updates without prompting."))
-  .flag(flag::boolean("dry-run").hide_default().describe("Preview updates without writing changes."))
-  .flag(flag::boolean("recursive").hide_default().alias("r").describe("Include nested configurations."))
-  .constrain(conflicts("recursive", "global"));
-  Command::new("config")
-    .describe("Manage configuration files and plugins.")
-    .command(init())
-    .command(add())
-    .command(install())
-    .command(update)
-    .command(global(command("edit").describe("Open the configuration in an editor.")))
+impl Default for Format {
+  fn default() -> Self {
+    Self {
+      allow_no_files: allow_no_files(),
+      incremental: flag::enumeration("incremental", ["true", "false"])
+        .optional_value("true".into())
+        .describe("Reuse results for unchanged files."),
+      diff_format: flag::enumeration("diff-format", ["pretty", "unified"]).describe("Choose how to display changes."),
+    }
+  }
+}
+
+fujo::inputs! {
+  struct Write => WriteValues {
+    stdin: Flag<PathBuf>,
+    diff: Flag<bool, Required>,
+    lines: Flag<Vec<FileLineRanges>, Required>,
+    skip_stable_format: Flag<bool, Required>,
+    fail_on_change: Flag<bool, Required>,
+  }
+}
+
+impl Default for Write {
+  fn default() -> Self {
+    Self {
+      stdin: flag::path("stdin")
+        .value_hint("extension-or-path")
+        .describe("Format stdin and write to stdout. Use an absolute path to apply file filters."),
+      diff: flag::boolean("diff").hide_default().describe("Show the changes made to each file."),
+      lines: flag::array("lines", value::parse::<FileLineRanges>())
+        .hide_default()
+        .value_hint("range")
+        .describe("Format inclusive line ranges, e.g. src/main.ts:10-20,35-40 or 10-20 for stdin. Repeat for more files."),
+      skip_stable_format: flag::boolean("skip-stable-format")
+        .hide_default()
+        .describe("Skip repeated passes and disable incremental formatting."),
+      fail_on_change: flag::boolean("fail-on-change").hide_default().describe("Exit with code 20 if files changed."),
+    }
+  }
+}
+
+fujo::inputs! {
+  struct Check => CheckValues {
+    list_different: Flag<bool, Required>,
+    json: Flag<bool, Required>,
+    fail_fast: Flag<String>,
+  }
+}
+
+impl Default for Check {
+  fn default() -> Self {
+    Self {
+      list_different: flag::boolean("list-different")
+        .hide_default()
+        .describe("Print only the paths of unformatted files."),
+      json: flag::boolean("json").hide_default().describe("Print one JSON object per unformatted file."),
+      fail_fast: flag::enumeration("fail-fast", ["true", "false"])
+        .optional_value("true".into())
+        .describe("Stop at the first unformatted file."),
+    }
+  }
+}
+
+#[derive(Clone)]
+struct Settings {
+  config: Option<PathBuf>,
+  discovery: Option<ConfigDiscovery>,
+  explicit: bool,
+  plugins: Vec<String>,
+  reload: ReloadArg,
+  level: LogLevel,
+}
+
+impl Settings {
+  fn global(&mut self, global: bool) -> Result<()> {
+    if global {
+      if self.explicit {
+        bail!("--global conflicts with --config-discovery");
+      }
+      self.discovery = Some(ConfigDiscovery::Global);
+    }
+    Ok(())
+  }
+}
+
+impl FilesValues<'_> {
+  fn patterns(&self, settings: &Settings, reader: &impl StdInReader) -> Result<FilePatternArgs> {
+    let patterns = if *self.stdin_files {
+      Some(reader.read_non_empty_lines()?)
+    } else {
+      self.files.cloned().map(path_strings)
+    };
+    if patterns.as_ref().is_none_or(Vec::is_empty) {
+      validate_plugin_args_when_no_files(&settings.plugins)?;
+    }
+    let overrides = |paths: &Vec<PathBuf>| (!paths.is_empty()).then(|| path_strings(paths.clone()));
+    Ok(FilePatternArgs {
+      only_staged: *self.staged,
+      only_dirty: *self.dirty,
+      allow_node_modules: *self.allow_node_modules,
+      no_gitignore: *self.no_gitignore,
+      include_patterns: patterns,
+      include_pattern_overrides: overrides(self.includes_override),
+      exclude_patterns: path_strings(self.excludes.clone()),
+      exclude_pattern_overrides: overrides(self.excludes_override),
+    })
+  }
+}
+
+impl FormatValues<'_> {
+  fn diff(&self, default: DiffFormat) -> DiffFormat {
+    match self.diff_format.map(String::as_str) {
+      Some("pretty") => DiffFormat::Pretty,
+      Some("unified") => DiffFormat::Unified,
+      _ => default,
+    }
+  }
+  fn incremental(&self) -> Option<bool> {
+    self.incremental.map(|v| v != "false")
+  }
 }
 
 fn files(command: Command) -> Command {
   command
-    .arg(arg::path("files").variadic().optional().describe("Files, directories or glob patterns."))
-    .flag(
-      flag::boolean("stdin-files")
-        .hide_default()
-        .describe("Read one file pattern per line from stdin."),
-    )
-    .flag(
-      flag::array("includes-override", value::path())
-        .variadic()
-        .hide_default()
-        .describe("Replace configured include patterns."),
-    )
-    .flag(
-      flag::array("excludes", value::path())
-        .variadic()
-        .hide_default()
-        .describe("Exclude additional patterns."),
-    )
-    .flag(
-      flag::array("excludes-override", value::path())
-        .variadic()
-        .hide_default()
-        .describe("Replace configured exclude patterns."),
-    )
-    .flag(flag::boolean("allow-node-modules").hide_default().describe("Search inside node_modules."))
-    .flag(flag::boolean("no-gitignore").hide_default().describe("Ignore .gitignore rules."))
-    .flag(flag::boolean("staged").hide_default().describe("Select only staged files."))
-    .flag(flag::boolean("dirty").hide_default().describe("Select only changed files."))
     .constrain(Constraint::conflicts(InputRef::flag("stdin-files"), InputRef::arg("files")))
     .constrain(conflicts("stdin-files", "staged"))
     .constrain(conflicts("stdin-files", "dirty"))
     .constrain(conflicts("staged", "dirty"))
 }
 
-fn allow_empty(command: Command) -> Command {
-  files(command).flag(flag::boolean("allow-no-files").hide_default().describe("Succeed if no files match."))
+fn allow_no_files() -> Flag<bool, Required> {
+  flag::boolean("allow-no-files").hide_default().describe("Succeed if no files match.")
 }
 
-fn format_options(command: Command) -> Command {
-  allow_empty(command)
-    .flag(
-      flag::enumeration("incremental", ["true", "false"])
-        .optional_value("true".into())
-        .describe("Reuse results for unchanged files."),
-    )
-    .flag(flag::enumeration("diff-format", ["pretty", "unified"]).describe("Choose how to display changes."))
+fn global() -> Flag<bool, Required> {
+  flag::boolean("global").hide_default().alias("g").describe("Use the global configuration.")
 }
 
-fn fmt() -> Command {
-  format_options(command("fmt").describe("Format files in place."))
-    .flag(
-      flag::path("stdin")
-        .value_hint("extension-or-path")
-        .describe("Format stdin and write to stdout. Use an absolute path to apply file filters."),
-    )
-    .constrain(conflicts("stdin", "stdin-files"))
-    .flag(flag::boolean("diff").hide_default().describe("Show the changes made to each file."))
-    .flag(
-      flag::array("lines", value::parse::<FileLineRanges>())
-        .hide_default()
-        .value_hint("range")
-        .describe("Format inclusive line ranges, e.g. src/main.ts:10-20,35-40 or 10-20 for stdin. Repeat for more files."),
-    )
-    .flag(
-      flag::boolean("skip-stable-format")
-        .hide_default()
-        .describe("Skip repeated passes and disable incremental formatting."),
-    )
-    .flag(flag::boolean("fail-on-change").hide_default().describe("Exit with code 20 if files changed."))
-    .example("kprint fmt src", "Format a directory.")
-    .example("kprint fmt -c ./kprint.toml", "Use a specific configuration.")
-    .example("kprint fmt --stdin ts", "Format TypeScript from stdin.")
+fn age() -> Flag<String> {
+  flag::string("minimum-dependency-age")
+    .hidden_alias("minimum-release-age")
+    .value_hint("age")
+    .describe("Minimum npm release age in minutes, an ISO 8601 duration, a date or a timestamp. Use 0 to disable.")
 }
 
-fn check() -> Command {
-  format_options(command("check").describe("Check formatting without writing files."))
-    .flag(
-      flag::boolean("list-different")
-        .hide_default()
-        .describe("Print only the paths of unformatted files."),
-    )
-    .flag(flag::boolean("json").hide_default().describe("Print one JSON object per unformatted file."))
-    .flag(
-      flag::enumeration("fail-fast", ["true", "false"])
-        .optional_value("true".into())
-        .describe("Stop at the first unformatted file."),
-    )
-    .constrain(conflicts("list-different", "json"))
+fn recursive() -> Flag<bool, Required> {
+  flag::boolean("recursive").hide_default().alias("r").describe("Include nested configurations.")
 }
 
-pub(super) fn cli() -> Cli {
+fn plugin() -> Arg<Vec<PathBuf>, Optional> {
+  arg::path("plugin").variadic().optional().describe("Plugin name, URL or npm specifier.")
+}
+
+fn minimum_age(value: Option<&String>) -> Result<Option<MinimumDependencyAgeArg>> {
+  value.map(|v| MinimumDependencyAgeArg::from_str(v)).transpose()
+}
+
+type Request = Arc<OnceLock<Result<CliArgs>>>;
+
+// Fujo actions return (). Hand one typed request back to the async host,
+// which owns the environment and plugin lifecycle.
+struct Routes<R> {
+  globals: fujo::Pipeline<Globals, Settings>,
+  reader: R,
+  request: Request,
+}
+
+impl<R: StdInReader + 'static> Routes<R> {
+  #[allow(clippy::result_large_err, reason = "Fujo's typed handler signature requires CliError")]
+  fn bind<I: InputSet>(
+    &self,
+    policy: ConfigInput,
+    command: Command,
+    inputs: I,
+    build: impl for<'a> Fn(I::Values<'a>, &mut Settings, &R) -> Result<SubCommand> + Send + Sync + 'static,
+  ) -> Command {
+    let reader = self.reader.clone();
+    let request = self.request.clone();
+    command.inputs(inputs).shared(&self.globals).action(move |ctx, values, settings| {
+      let mut settings = settings.clone();
+      let result = (|| -> Result<CliArgs> {
+        let config = settings
+          .config
+          .as_ref()
+          .map(|path| parse_config_arg(&path.to_string_lossy(), policy, ctx.sources, &reader))
+          .transpose()?;
+        let sub_command = build(values, &mut settings, &reader)?;
+        Ok(CliArgs {
+          config,
+          sub_command,
+          config_discovery: settings.discovery,
+          plugins: settings.plugins,
+          log_level: settings.level,
+          reload: settings.reload,
+        })
+      })();
+      request
+        .set(result)
+        .map_err(|_| fujo::CliError::new("DUPLICATE_COMMAND", "Command already selected"))
+    })
+  }
+
+  fn fmt(&self) -> Command {
+    self.bind(
+      ConfigInput::Any,
+      files(Command::new("fmt").describe("Format files in place."))
+        .constrain(conflicts("stdin", "stdin-files"))
+        .example("kprint fmt src", "Format a directory.")
+        .example("kprint fmt -c ./kprint.toml", "Use a specific configuration.")
+        .example("kprint fmt --stdin ts", "Format TypeScript from stdin."),
+      (Files::default(), Format::default(), Write::default()),
+      |(files, format, write), settings, reader| {
+        let lines = write.lines.clone();
+        if let Some(path) = write.stdin {
+          let path = path.to_string_lossy().into_owned();
+          let file_name_or_path = if path.contains('.') || path.chars().any(std::path::is_separator) {
+            path
+          } else {
+            format!("file.{path}")
+          };
+          return Ok(SubCommand::StdInFmt(StdInFmtSubCommand {
+            line_ranges: parse_stdin_fmt_line_ranges(lines)?,
+            file_name_or_path,
+            file_bytes: reader.read()?,
+            patterns: files.patterns(settings, reader)?,
+          }));
+        }
+        let mut patterns = files.patterns(settings, reader)?;
+        let line_ranges = parse_fmt_line_ranges(lines, *files.stdin_files, &mut patterns);
+        let enable_stable_format = !*write.skip_stable_format;
+        Ok(SubCommand::Fmt(FmtSubCommand {
+          line_ranges,
+          diff: *write.diff,
+          diff_format: format.diff(DiffFormat::Pretty),
+          incremental: if enable_stable_format { format.incremental() } else { Some(false) },
+          enable_stable_format,
+          allow_no_files: patterns.only_staged || patterns.only_dirty || *format.allow_no_files,
+          fail_on_change: *write.fail_on_change,
+          only_staged: patterns.only_staged,
+          only_dirty: patterns.only_dirty,
+          patterns,
+        }))
+      },
+    )
+  }
+
+  fn check(&self) -> Command {
+    self.bind(
+      ConfigInput::Any,
+      files(Command::new("check").describe("Check formatting without writing files.")).constrain(conflicts("list-different", "json")),
+      (Files::default(), Format::default(), Check::default()),
+      |(files, format, check), settings, reader| {
+        let patterns = files.patterns(settings, reader)?;
+        let json = *check.json;
+        Ok(SubCommand::Check(CheckSubCommand {
+          only_staged: patterns.only_staged,
+          only_dirty: patterns.only_dirty,
+          patterns,
+          incremental: format.incremental(),
+          list_different: *check.list_different,
+          json,
+          diff_format: format.diff(if json { DiffFormat::Unified } else { DiffFormat::Pretty }),
+          allow_no_files: *format.allow_no_files,
+          fail_fast: check.fail_fast.map_or(settings.level == LogLevel::Silent && !json, |v| v != "false"),
+        }))
+      },
+    )
+  }
+
+  fn init(&self) -> Command {
+    self.bind(
+      ConfigInput::WritableFile,
+      Command::new("init")
+        .describe("Create a configuration or add plugins to an existing one.")
+        .constrain(conflicts("preferences", "yes"))
+        .constrain(conflicts("preferences", "global"))
+        .constrain(conflicts("preferences", "config")),
+      (
+        global(),
+        age(),
+        flag::boolean("preferences")
+          .hide_default()
+          .describe("Choose formatting preferences interactively."),
+        flag::boolean("yes").hide_default().alias("y").describe("Accept defaults without prompting."),
+      ),
+      |(global, age, preferences, yes), settings, _| {
+        if *global && settings.explicit {
+          bail!("--global conflicts with --config-discovery");
+        }
+        Ok(SubCommand::Config(ConfigSubCommand::Init {
+          preferences: *preferences,
+          global: *global,
+          yes: *yes,
+          minimum_dependency_age: minimum_age(age)?,
+        }))
+      },
+    )
+  }
+
+  fn add(&self) -> Command {
+    self.bind(
+      ConfigInput::WritableFile,
+      Command::new("add")
+        .describe("Add plugins to the configuration.")
+        .constrain(conflicts("checksum", "no-version"))
+        .constrain(conflicts("checksum", "package-json")),
+      (
+        global(),
+        age(),
+        plugin(),
+        flag::boolean("no-version").hide_default().describe("Leave npm versions unpinned."),
+        flag::boolean("package-json")
+          .hide_default()
+          .describe("Add npm plugins to devDependencies and leave their specifiers unpinned."),
+        flag::boolean("checksum").hide_default().describe("Include a checksum even for Wasm plugins."),
+      ),
+      |(global, age, names, no_version, package_json, checksum), settings, _| {
+        settings.global(*global)?;
+        Ok(SubCommand::Config(ConfigSubCommand::Add {
+          names: path_strings(names.cloned().unwrap_or_default()),
+          no_version: *no_version || *package_json,
+          package_json: *package_json,
+          checksum: *checksum,
+          minimum_dependency_age: minimum_age(age)?,
+        }))
+      },
+    )
+  }
+
+  fn install(&self, policy: ConfigInput) -> Command {
+    self.bind(
+      policy,
+      Command::new("install").describe("Download configured plugins without formatting files."),
+      (global(), plugin(), recursive()),
+      |(global, names, recursive), settings, _| {
+        settings.global(*global)?;
+        Ok(SubCommand::Config(ConfigSubCommand::Install(InstallSubCommand {
+          names: path_strings(names.cloned().unwrap_or_default()),
+          recursive: *recursive,
+        })))
+      },
+    )
+  }
+
+  fn config(&self) -> Command {
+    let update = self.bind(
+      ConfigInput::WritableFile,
+      Command::new("update")
+        .alias("upgrade")
+        .describe("Update plugins and versioned npm configurations.")
+        .constrain(conflicts("recursive", "global")),
+      (
+        global(),
+        age(),
+        flag::boolean("yes").hide_default().alias("y").describe("Apply all updates without prompting."),
+        flag::boolean("dry-run").hide_default().describe("Preview updates without writing changes."),
+        recursive(),
+      ),
+      |(global, age, yes, dry_run, recursive), settings, _| {
+        settings.global(*global)?;
+        if *recursive && settings.explicit {
+          bail!("--recursive conflicts with --config-discovery");
+        }
+        if !*recursive && !*global && !settings.explicit {
+          settings.discovery = Some(ConfigDiscovery::IgnoreDescendants);
+        }
+        Ok(SubCommand::Config(ConfigSubCommand::Update {
+          yes: *yes,
+          dry_run: *dry_run,
+          minimum_dependency_age: minimum_age(age)?,
+        }))
+      },
+    );
+    let edit = self.bind(
+      ConfigInput::WritableFile,
+      Command::new("edit").describe("Open the configuration in an editor."),
+      global(),
+      |global, settings, _| {
+        settings.global(*global)?;
+        Ok(SubCommand::Config(ConfigSubCommand::Edit))
+      },
+    );
+    Command::new("config")
+      .describe("Manage configuration files and plugins.")
+      .command(self.init())
+      .command(self.add())
+      .command(self.install(ConfigInput::WritableFile))
+      .command(update)
+      .command(edit)
+  }
+}
+
+#[allow(clippy::result_large_err, reason = "Fujo's pipeline signature requires CliError")]
+pub(super) fn cli(reader: impl StdInReader + 'static, request: Request) -> Cli {
+  let globals = fujo::pipeline(Globals::default()).derive(|ctx, g, ()| {
+    let level = match (*g.verbose, g.log_level.map(String::as_str)) {
+      (true, Some(_)) => return Err(fujo::CliError::parse("CONFLICT", "--verbose conflicts with --log-level")),
+      (true, _) | (_, Some("debug")) => LogLevel::Debug,
+      (_, Some("warn")) => LogLevel::Warn,
+      (_, Some("error")) => LogLevel::Error,
+      (_, Some("silent")) => LogLevel::Silent,
+      _ => LogLevel::Info,
+    };
+    Ok(Settings {
+      config: g.config.cloned(),
+      discovery: g.config_discovery.copied(),
+      explicit: ctx.sources.flags.get("config-discovery").is_some_and(|s| s.stage == fujo::Stage::Cli),
+      plugins: path_strings(g.plugins.clone()),
+      reload: g.reload.copied().unwrap_or_default(),
+      level,
+    })
+  });
+  let r = Routes { reader, request, globals };
   let cli = Cli::new("kprint")
-    .env_prefix()
-    .version(env!("CARGO_PKG_VERSION").trim_end_matches("-kjanat"))
+    .version(version())
     .describe("Format source code with plugins.")
     .builtins(Builtins {
       help: true,
       ..Builtins::none()
     })
-    .flag(
-      flag::path("config")
-        .alias("c")
-        .value_hint("config")
-        .describe("Use a path, URL, inline JSON or TOML, or - for stdin. A bare -c also reads stdin."),
-    )
-    .flag(
-      flag::parse::<ConfigDiscovery>("config-discovery")
-        .env("KPRINT_CONFIG_DISCOVERY")
-        .env_absolute()
-        .env_empty_as_missing()
-        .optional_value(ConfigDiscovery::Default)
-        .suggestions(["true", "false", "global", "ignore-descendants"])
-        .describe("Choose true, false, global or ignore-descendants."),
-    )
-    .flag(
-      flag::array("plugins", value::path())
-        .variadic()
-        .hide_default()
-        .describe("Override plugins with URLs or paths. Use -- before file patterns."),
-    )
-    .flag(
-      flag::parse::<ReloadArg>("reload")
-        .optional_value(ReloadArg { config: true, plugins: true })
-        .suggestions(["config", "plugins", "all"])
-        .describe("Refresh cached remote config, plugins or both."),
-    )
-    .flag(
-      flag::enumeration("log-level", ["debug", "info", "warn", "error", "silent"])
-        .alias("L")
-        .describe("Set logging verbosity (default info)."),
-    )
-    .flag(flag::boolean("verbose").hide_default().hidden())
-    .command(fmt())
-    .command(check())
-    .command(init())
-    .command(add())
-    .command(install())
-    .command(config())
-    .command(files(
-      command("file-paths").alias("output-file-paths").describe("List files selected for formatting."),
-    ))
+    .share(&r.globals)
+    .command(r.fmt())
+    .command(r.check())
+    .command(r.init())
+    .command(r.add())
+    .command(r.install(ConfigInput::Any))
+    .command(r.config())
     .command(
-      command("resolved-config")
-        .alias("output-resolved-config")
-        .describe("Print resolved plugin settings.")
-        .flag(flag::path("file").describe("Resolve settings for a specific file.")),
+      r.bind(
+        ConfigInput::Any,
+        files(
+          Command::new("file-paths")
+            .alias("output-file-paths")
+            .describe("List files selected for formatting."),
+        ),
+        Files::default(),
+        |files, s, reader| {
+          Ok(SubCommand::OutputFilePaths(OutputFilePathsSubCommand {
+            patterns: files.patterns(s, reader)?,
+          }))
+        },
+      ),
     )
     .command(
-      command("schema")
-        .alias("output-schema")
-        .describe("Print the JSON schema including plugin settings.")
-        .flag(flag::boolean("allow-incomplete").hide_default().describe("Allow missing plugin schemas.")),
+      r.bind(
+        ConfigInput::Any,
+        Command::new("resolved-config")
+          .alias("output-resolved-config")
+          .describe("Print resolved plugin settings."),
+        flag::path("file").describe("Resolve settings for a specific file."),
+        |file, _, _| {
+          Ok(SubCommand::OutputResolvedConfig(OutputResolvedConfigSubCommand {
+            file_path: file.map(|p| p.to_string_lossy().into_owned()),
+          }))
+        },
+      ),
     )
-    .command(command("incremental-state").describe("Show the inputs to incremental cache invalidation."))
-    .command(allow_empty(
-      command("format-times")
-        .alias("output-format-times")
-        .describe("Measure formatting time per file."),
+    .command(
+      r.bind(
+        ConfigInput::Any,
+        Command::new("schema")
+          .alias("output-schema")
+          .describe("Print the JSON schema including plugin settings."),
+        flag::boolean("allow-incomplete").hide_default().describe("Allow missing plugin schemas."),
+        |allow, _, _| Ok(SubCommand::Schema(SchemaSubCommand { allow_incomplete: *allow })),
+      ),
+    )
+    .command(r.bind(
+      ConfigInput::Any,
+      Command::new("incremental-state").describe("Show the inputs to incremental cache invalidation."),
+      (),
+      |(), _, _| Ok(SubCommand::IncrementalState),
     ))
-    .command(command("clear-cache").describe("Delete cached plugins and formatting data."))
-    .command(command("upgrade").describe("Upgrade the kprint executable."))
+    .command(
+      r.bind(
+        ConfigInput::Any,
+        files(
+          Command::new("format-times")
+            .alias("output-format-times")
+            .describe("Measure formatting time per file."),
+        ),
+        (Files::default(), allow_no_files()),
+        |(files, allow), s, reader| {
+          Ok(SubCommand::OutputFormatTimes(OutputFormatTimesSubCommand {
+            patterns: files.patterns(s, reader)?,
+            allow_no_files: *allow,
+          }))
+        },
+      ),
+    )
+    .command(r.bind(
+      ConfigInput::Any,
+      Command::new("clear-cache").describe("Delete cached plugins and formatting data."),
+      (),
+      |(), _, _| Ok(SubCommand::ClearCache),
+    ))
+    .command(r.bind(
+      ConfigInput::Any,
+      Command::new("upgrade").describe("Upgrade the kprint executable."),
+      (),
+      |(), _, _| Ok(SubCommand::Upgrade),
+    ))
     .completions()
-    .command(command("license").describe("Print license information."))
-    .command(command("editor-info").hidden())
-    .command(command("editor-service").hidden().flag(flag::parse::<u32>("parent-pid").required()))
-    .command(command("lsp").describe("Start the formatting language server."));
+    .command(r.bind(
+      ConfigInput::Any,
+      Command::new("license").describe("Print license information."),
+      (),
+      |(), _, _| Ok(SubCommand::License),
+    ))
+    .command(r.bind(ConfigInput::Any, Command::new("editor-info").hidden(), (), |(), _, _| {
+      Ok(SubCommand::EditorInfo)
+    }))
+    .command(r.bind(
+      ConfigInput::Protocol,
+      Command::new("editor-service").hidden(),
+      flag::parse::<u32>("parent-pid").required(),
+      |pid, _, _| Ok(SubCommand::EditorService(EditorServiceSubCommand { parent_pid: *pid })),
+    ))
+    .command(r.bind(
+      ConfigInput::Protocol,
+      Command::new("lsp").describe("Start the formatting language server."),
+      (),
+      |(), _, _| Ok(SubCommand::Lsp),
+    ));
   #[cfg(target_os = "windows")]
   let cli = cli.command(
     Command::new("hidden")
       .hidden()
-      .command(command("windows-install").arg(arg::path("install-path")))
-      .command(command("windows-uninstall").arg(arg::path("install-path"))),
+      .command(
+        r.bind(ConfigInput::Any, Command::new("windows-install"), arg::path("install-path"), |path, _, _| {
+          Ok(SubCommand::Hidden(HiddenSubCommand::WindowsInstall(path.to_string_lossy().into_owned())))
+        }),
+      )
+      .command(
+        r.bind(ConfigInput::Any, Command::new("windows-uninstall"), arg::path("install-path"), |path, _, _| {
+          Ok(SubCommand::Hidden(HiddenSubCommand::WindowsUninstall(path.to_string_lossy().into_owned())))
+        }),
+      ),
   );
   cli
 }

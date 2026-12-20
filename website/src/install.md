@@ -9,6 +9,8 @@ layout: layouts/documentation.njk
 kprint is a fork of dprint. Every method below installs the `kprint` command,
 and `dprint` too, for the tools and editor extensions that call that.
 
+The shell and PowerShell installers put both commands in `~/.kprint/bin` by default. Set `KPRINT_INSTALL` to choose another installation directory. If it is unset or empty, both scripts honor the legacy override before using the default.
+
 Install using one of the methods below.
 
 - Shell (Mac, Linux, WSL, FreeBSD amd64):

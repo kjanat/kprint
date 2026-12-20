@@ -4,10 +4,7 @@ use std::str::FromStr;
 use anyhow::Context;
 use anyhow::Result;
 use anyhow::bail;
-use fujo::arg;
 use fujo::cli::Inspection;
-use fujo::flag;
-use fujo::value;
 use thiserror::Error;
 
 use crate::environment::Environment;
@@ -101,7 +98,7 @@ impl CliArgs {
     match self.config_discovery {
       Some(value) => value,
       None => env
-        .env_var("KPRINT_CONFIG_DISCOVERY")
+        .env_var(schema::DISCOVERY_ENV)
         .as_ref()
         .and_then(|value| value.to_str())
         .and_then(|value| ConfigDiscovery::from_str(value).ok())
@@ -374,8 +371,8 @@ pub enum HiddenSubCommand {
 #[error(transparent)]
 pub struct ParseArgsError(#[from] anyhow::Error);
 
-pub fn parse_args<TStdInReader: StdInReader>(args: Vec<String>, std_in_reader: TStdInReader) -> Result<CliArgs, ParseArgsError> {
-  inner_parse_args(args, std_in_reader).map_err(ParseArgsError)
+pub fn parse_args<TStdInReader: StdInReader + 'static>(args: Vec<String>, std_in_reader: TStdInReader) -> Result<CliArgs, ParseArgsError> {
+  parse_invocation(arguments(args.into_iter().skip(1).map(Into::into)), std_in_reader, Default::default()).map_err(ParseArgsError)
 }
 
 // A bare -c means stdin. Fujo optional values normally require an equals
@@ -405,36 +402,32 @@ pub async fn run(argv: impl IntoIterator<Item = std::ffi::OsString>) -> i32 {
   use fujo::runtime::Runtime;
   let runtime = fujo::runtime::NativeRuntime;
   let tokens = arguments(argv);
-  let cli = schema::cli();
-  let output = runtime.output(Default::default());
-  // Release scripts consume the named version. Never resolve project settings for it.
-  if tokens.len() == 1 && (tokens[0] == "--version" || tokens[0] == "-V") {
-    output.log(format!("kprint {}", cli.schema().version.as_deref().unwrap_or_default()));
-    return output.exit_code();
-  }
-  // Fujo renders the command list. The host adds links from the project's plugins.
-  if tokens.is_empty() || (tokens.len() == 1 && (tokens[0] == "--help" || tokens[0] == "-h" || tokens[0] == "help")) {
-    let text = fujo::help::root_help(cli.schema(), &Default::default());
-    run_command(CliArgs::new_with_sub_command(SubCommand::Help(text)), &output).await;
-    return output.exit_code();
-  }
   let mut options = fujo::RunOptions::default();
-  let key = "KPRINT_CONFIG_DISCOVERY";
+  let key = schema::DISCOVERY_ENV;
   if let Some(value) = kprint_platform::environment::read_env(key, |name| runtime.env(name)) {
     options.resolve.env.insert(key.into(), value);
   }
-  let result = cli.run_os_with_async(tokens, options, &runtime).await;
-  // kprint reserves 10 for invalid invocations. Actions report application
-  // failures through their own exit code, including 20 for check differences.
-  if result.error.is_some() { 10 } else { result.exit_code }
-}
-
-#[allow(clippy::result_large_err, reason = "Fujo requires its concrete CliError in command handlers")]
-async fn execute(ctx: &mut fujo::Context) -> fujo::Result<()> {
-  let args = from_inputs(&ctx.meta.command, &ctx.inputs, crate::utils::RealStdInReader)
-    .map_err(|err| fujo::CliError::parse("INVALID_ARGUMENT", format!("{err:#}")).exit_code(10))?;
-  run_command(args, &ctx.out).await;
-  Ok(())
+  let output = runtime.output(Default::default());
+  if tokens.first().is_some_and(|t| t == "__complete") {
+    let reply = complete(&tokens[1..]);
+    for item in reply.candidates {
+      output.raw_stdout(&format!("{item}\n"));
+    }
+    return reply.exit_code;
+  }
+  match parse_invocation(tokens, crate::utils::RealStdInReader, options) {
+    // Fujo validated the version invocation. It does not need a cache or plugins.
+    Ok(CliArgs {
+      sub_command: SubCommand::Version,
+      ..
+    }) => output.log(format!("kprint {}", schema::version())),
+    Ok(args) => run_command(args, &output).await,
+    Err(error) => {
+      output.raw_stderr(&format!("{error:#}\n"));
+      return 10;
+    }
+  }
+  output.exit_code()
 }
 
 async fn run_command(args: CliArgs, output: &fujo::Output) {
@@ -466,229 +459,60 @@ async fn run_command(args: CliArgs, output: &fujo::Output) {
   }
 }
 
-fn inner_parse_args<T: StdInReader>(args: Vec<String>, reader: T) -> Result<CliArgs> {
-  let cli = schema::cli();
-  let tokens = arguments(args.into_iter().skip(1).map(Into::into));
+fn parse_invocation(tokens: Vec<std::ffi::OsString>, reader: impl StdInReader + 'static, options: fujo::RunOptions) -> Result<CliArgs> {
+  use fujo::cli::HelpScope;
+  let request = std::sync::Arc::new(std::sync::OnceLock::new());
+  let cli = schema::cli(reader, request.clone());
   let program = cli.schema();
-  let found = match cli.inspect_os(tokens, Default::default()) {
-    Inspection::RootCompletions { shell } => return Ok(CliArgs::new_with_sub_command(SubCommand::Completions(shell))),
-    Inspection::RootVersion { .. } => return Ok(CliArgs::new_with_sub_command(SubCommand::Version)),
-    Inspection::RootHelp { .. } => {
-      let text = fujo::help::root_help(program, &Default::default());
-      return Ok(CliArgs::new_with_sub_command(SubCommand::Help(text)));
+  let count = tokens.len();
+  let sub_command = match cli.inspect_os(tokens, options) {
+    Inspection::RootVersion { .. } => {
+      if count != 1 {
+        bail!("Use --version on its own.");
+      }
+      SubCommand::Version
     }
-    Inspection::CommandHelp { path, schema, .. } => {
-      let bin = format!("kprint {}", path.join(" "));
-      let text = fujo::help::command_help(&schema, &bin, &Default::default(), Some(program));
-      return Ok(CliArgs::new_with_sub_command(SubCommand::SubcommandHelp(text)));
+    Inspection::RootCompletions { shell } => SubCommand::Completions(shell),
+    Inspection::RootHelp { scope } => {
+      let mut options = fujo::help::HelpOptions::default();
+      options.show_advanced = scope == HelpScope::All;
+      SubCommand::Help(fujo::help::root_help(program, &options))
     }
-    Inspection::Match(found) => found,
+    Inspection::CommandHelp { path, schema, scope } => {
+      let mut options = fujo::help::HelpOptions::default();
+      options.show_advanced = scope == HelpScope::All;
+      let text = if let HelpScope::Topic { group, .. } = scope {
+        fujo::help::topic_help(&schema, &group, &options, Some(program))
+      } else {
+        fujo::help::command_help(&schema, &format!("kprint {}", path.join(" ")), &options, Some(program))
+      };
+      SubCommand::SubcommandHelp(text)
+    }
+    Inspection::Match(found) => {
+      found.execute().into_result()?;
+      drop(cli);
+      return std::sync::Arc::into_inner(request)
+        .and_then(|r| r.into_inner())
+        .context("Missing command action")?;
+    }
     Inspection::DispatchError { error } | Inspection::CommandError { error, .. } => return Err(error.into()),
     _ => bail!("Unsupported invocation. Run kprint --help."),
   };
-
-  // Inspection resolves values without running an action. Check constraints
-  // before reading stdin, which may contain a config, source text or paths.
-  let mut commands = &program.commands;
-  let mut selected = None;
-  for name in &found.path {
-    let cmd = commands.iter().find(|cmd| cmd.name == *name).context("Unknown command")?;
-    commands = &cmd.commands;
-    selected = Some(cmd);
-  }
-  let command = selected.context("Missing command")?;
-  let inputs = found.resolved;
-  fujo::resolve::check_constraints(command, &inputs)?;
-  from_inputs(&found.path.join(" "), &inputs, reader)
+  Ok(CliArgs::new_with_sub_command(sub_command))
 }
 
-fn from_inputs<T: StdInReader>(path: &str, inputs: &fujo::Resolved, reader: T) -> Result<CliArgs> {
-  let (root, command) = path.split_once(' ').unwrap_or((path, path));
-  let enabled = |name| -> Result<bool> { Ok(inputs.get(&flag::boolean(name).optional())?.unwrap_or(false)) };
-  let verbose = enabled("verbose")?;
-  let level = inputs.get(&flag::string("log-level"))?;
-  let log_level = match (verbose, level.as_deref()) {
-    (true, Some(_)) => bail!("--verbose conflicts with --log-level"),
-    (true, _) | (_, Some("debug")) => LogLevel::Debug,
-    (_, Some("warn")) => LogLevel::Warn,
-    (_, Some("error")) => LogLevel::Error,
-    (_, Some("silent")) => LogLevel::Silent,
-    _ => LogLevel::Info,
-  };
-  // An environment default can be overridden by --global or --recursive.
-  // Fujo's conflicts constraint also treats environment bindings as explicit.
-  let discovery_from_cli = inputs
-    .sources
-    .flags
-    .get("config-discovery")
-    .is_some_and(|source| source.stage == fujo::Stage::Cli);
-  if discovery_from_cli {
-    if enabled("global")? {
-      bail!("--global conflicts with --config-discovery");
-    }
-    if command == "update" && enabled("recursive")? {
-      bail!("--recursive conflicts with --config-discovery");
-    }
-  }
-  let config = inputs
-    .get(&flag::path("config"))?
-    .map(|value| parse_config_arg(&value.to_string_lossy(), root, inputs, &reader))
-    .transpose()?;
-  let plugins = path_strings(inputs.get(&flag::array("plugins", value::path()))?);
-  let mut config_discovery = inputs.get(&flag::parse::<ConfigDiscovery>("config-discovery"))?;
-  let patterns = || parse_file_patterns(inputs, &plugins, &reader);
-  let incremental = || -> Result<_> { Ok(inputs.get(&flag::string("incremental"))?.map(|s| s != "false")) };
-  let diff_format = |default| -> Result<_> {
-    Ok(match inputs.get(&flag::string("diff-format"))?.as_deref() {
-      Some("pretty") => DiffFormat::Pretty,
-      Some("unified") => DiffFormat::Unified,
-      _ => default,
-    })
-  };
-  let age = || -> Result<_> {
-    inputs
-      .get(&flag::string("minimum-dependency-age"))?
-      .as_deref()
-      .map(MinimumDependencyAgeArg::from_str)
-      .transpose()
-  };
-  let names = || -> Result<_> { Ok(path_strings(inputs.get(&arg::path("plugin").variadic().optional())?.unwrap_or_default())) };
-  let global = enabled("global")?;
-  if global && command != "init" {
-    config_discovery = Some(ConfigDiscovery::Global);
-  }
-
-  let sub_command = match command {
-    "fmt" => {
-      let lines = inputs.get(&flag::array("lines", value::parse::<FileLineRanges>()))?;
-      if let Some(path) = inputs.get(&flag::path("stdin"))? {
-        let path = path.to_string_lossy().into_owned();
-        let file_name_or_path = if path.contains('.') || path.chars().any(std::path::is_separator) {
-          path
-        } else {
-          format!("file.{path}")
-        };
-        SubCommand::StdInFmt(StdInFmtSubCommand {
-          line_ranges: parse_stdin_fmt_line_ranges(lines)?,
-          file_name_or_path,
-          file_bytes: reader.read()?,
-          patterns: patterns()?,
-        })
-      } else {
-        let mut patterns = patterns()?;
-        let line_ranges = parse_fmt_line_ranges(lines, enabled("stdin-files")?, &mut patterns);
-        let enable_stable_format = !enabled("skip-stable-format")?;
-        SubCommand::Fmt(FmtSubCommand {
-          line_ranges,
-          diff: enabled("diff")?,
-          diff_format: diff_format(DiffFormat::Pretty)?,
-          incremental: if enable_stable_format { incremental()? } else { Some(false) },
-          enable_stable_format,
-          allow_no_files: patterns.only_staged || patterns.only_dirty || enabled("allow-no-files")?,
-          fail_on_change: enabled("fail-on-change")?,
-          only_staged: patterns.only_staged,
-          only_dirty: patterns.only_dirty,
-          patterns,
-        })
-      }
-    }
-    "check" => {
-      let json = enabled("json")?;
-      let patterns = patterns()?;
-      SubCommand::Check(CheckSubCommand {
-        only_staged: patterns.only_staged,
-        only_dirty: patterns.only_dirty,
-        patterns,
-        incremental: incremental()?,
-        list_different: enabled("list-different")?,
-        json,
-        diff_format: diff_format(if json { DiffFormat::Unified } else { DiffFormat::Pretty })?,
-        allow_no_files: enabled("allow-no-files")?,
-        fail_fast: inputs
-          .get(&flag::string("fail-fast"))?
-          .map_or(log_level == LogLevel::Silent && !json, |v| v != "false"),
-      })
-    }
-    "init" => SubCommand::Config(ConfigSubCommand::Init {
-      preferences: enabled("preferences")?,
-      global,
-      yes: enabled("yes")?,
-      minimum_dependency_age: age()?,
-    }),
-    "add" => {
-      let package_json = enabled("package-json")?;
-      SubCommand::Config(ConfigSubCommand::Add {
-        names: names()?,
-        no_version: package_json || enabled("no-version")?,
-        package_json,
-        checksum: enabled("checksum")?,
-        minimum_dependency_age: age()?,
-      })
-    }
-    "install" => SubCommand::Config(ConfigSubCommand::Install(InstallSubCommand {
-      names: names()?,
-      recursive: enabled("recursive")?,
-    })),
-    "update" => {
-      if !enabled("recursive")? && !global && !discovery_from_cli {
-        config_discovery = Some(ConfigDiscovery::IgnoreDescendants);
-      }
-      SubCommand::Config(ConfigSubCommand::Update {
-        yes: enabled("yes")?,
-        dry_run: enabled("dry-run")?,
-        minimum_dependency_age: age()?,
-      })
-    }
-    "edit" => SubCommand::Config(ConfigSubCommand::Edit),
-    "clear-cache" => SubCommand::ClearCache,
-    "file-paths" => SubCommand::OutputFilePaths(OutputFilePathsSubCommand { patterns: patterns()? }),
-    "resolved-config" => SubCommand::OutputResolvedConfig(OutputResolvedConfigSubCommand {
-      file_path: inputs.get(&flag::path("file"))?.map(|p| p.to_string_lossy().into_owned()),
-    }),
-    "schema" => SubCommand::Schema(SchemaSubCommand {
-      allow_incomplete: enabled("allow-incomplete")?,
-    }),
-    "incremental-state" => SubCommand::IncrementalState,
-    "format-times" => SubCommand::OutputFormatTimes(OutputFormatTimesSubCommand {
-      patterns: patterns()?,
-      allow_no_files: enabled("allow-no-files")?,
-    }),
-    "license" => SubCommand::License,
-    "editor-info" => SubCommand::EditorInfo,
-    "editor-service" => SubCommand::EditorService(EditorServiceSubCommand {
-      parent_pid: inputs.get(&flag::parse::<u32>("parent-pid").required())?,
-    }),
-    "lsp" => SubCommand::Lsp,
-    "upgrade" => SubCommand::Upgrade,
-    #[cfg(target_os = "windows")]
-    "windows-install" | "windows-uninstall" => {
-      let path = inputs.get(&arg::path("install-path"))?.to_string_lossy().into_owned();
-      SubCommand::Hidden(if command == "windows-install" {
-        HiddenSubCommand::WindowsInstall(path)
-      } else {
-        HiddenSubCommand::WindowsUninstall(path)
-      })
-    }
-    _ => bail!("Expected a subcommand for {}", command),
-  };
-  Ok(CliArgs {
-    reload: inputs.get(&flag::parse::<ReloadArg>("reload"))?.unwrap_or_default(),
-    sub_command,
-    log_level,
-    config,
-    config_discovery,
-    plugins,
-  })
+fn completion_cli() -> fujo::Cli {
+  schema::cli(crate::utils::RealStdInReader, Default::default())
 }
 
 /// Generated scripts query Fujo for context-sensitive suggestions before
 /// falling back to static candidates. This must not start a formatter or read stdin.
 pub fn complete(words: &[std::ffi::OsString]) -> fujo::CompletionReply {
-  schema::cli().complete(words, Default::default(), &Default::default())
+  completion_cli().complete(words, Default::default(), &Default::default())
 }
 
 pub fn shell_completions(shell: fujo::completion::Shell) -> String {
-  fujo::completion::generate(schema::cli().schema(), shell)
+  fujo::completion::generate(completion_cli().schema(), shell)
 }
 
 /// Resolves the `--config` value, which is either something to read the
@@ -712,8 +536,8 @@ pub fn shell_completions(shell: fujo::completion::Shell) -> String {
 /// draining it.
 fn parse_config_arg<TStdInReader: StdInReader>(
   value: &str,
-  sub_command_name: &str,
-  inputs: &fujo::Resolved,
+  policy: schema::ConfigInput,
+  sources: &fujo::InputSources,
   std_in_reader: &TStdInReader,
 ) -> Result<ConfigArg> {
   let reads_stdin = names_stdin(value, std_in_reader);
@@ -721,17 +545,17 @@ fn parse_config_arg<TStdInReader: StdInReader>(
     return Ok(ConfigArg::PathOrUrl(value.to_string()));
   }
 
-  match sub_command_name {
+  match policy {
     // these read and write the configuration file, so they need a path to it
-    "init" | "add" | "config" => bail!(concat!(
+    schema::ConfigInput::WritableFile => bail!(concat!(
       "Cannot provide the configuration text to this sub command because it reads and writes the configuration file. ",
       "Specify a file path instead (ex. --config kprint.toml)."
     )),
     // these speak a protocol over stdin and resolve the configuration from a path
-    "lsp" | "editor-service" => {
+    schema::ConfigInput::Protocol => {
       bail!("Cannot provide the configuration text to this sub command. Specify a file path instead (ex. --config kprint.toml).")
     }
-    _ => {}
+    schema::ConfigInput::Any => {}
   }
 
   if !reads_stdin {
@@ -742,10 +566,7 @@ fn parse_config_arg<TStdInReader: StdInReader>(
   }
 
   // reading the config from stdin means nothing else can be
-  if let Some(other) = ["stdin", "stdin-files"]
-    .into_iter()
-    .find(|name| fujo::was_explicit(inputs.sources.flags.get(*name)))
-  {
+  if let Some(other) = ["stdin", "stdin-files"].into_iter().find(|name| fujo::was_explicit(sources.flags.get(*name))) {
     bail!("Cannot read the configuration from stdin because --{} is already reading from it.", other);
   }
   if std_in_reader.is_terminal() {
@@ -807,35 +628,6 @@ fn is_inline_config(value: &str) -> bool {
 
 fn path_strings(paths: Vec<PathBuf>) -> Vec<String> {
   paths.into_iter().map(|p| p.to_string_lossy().into_owned()).collect()
-}
-
-fn parse_file_patterns(inputs: &fujo::Resolved, plugins: &[String], reader: &impl StdInReader) -> Result<FilePatternArgs> {
-  let paths = |name| -> Result<_> {
-    Ok(
-      inputs
-        .get(&flag::array(name, value::path()).optional())?
-        .filter(|p| !p.is_empty())
-        .map(path_strings),
-    )
-  };
-  let file_patterns = if inputs.get(&flag::boolean("stdin-files"))? {
-    Some(reader.read_non_empty_lines()?)
-  } else {
-    inputs.get(&arg::path("files").variadic().optional())?.map(path_strings)
-  };
-  if file_patterns.as_ref().is_none_or(Vec::is_empty) {
-    validate_plugin_args_when_no_files(plugins)?;
-  }
-  Ok(FilePatternArgs {
-    only_staged: inputs.get(&flag::boolean("staged"))?,
-    only_dirty: inputs.get(&flag::boolean("dirty"))?,
-    allow_node_modules: inputs.get(&flag::boolean("allow-node-modules"))?,
-    no_gitignore: inputs.get(&flag::boolean("no-gitignore"))?,
-    include_patterns: file_patterns,
-    include_pattern_overrides: paths("includes-override")?,
-    exclude_patterns: paths("excludes")?.unwrap_or_default(),
-    exclude_pattern_overrides: paths("excludes-override")?,
-  })
 }
 
 /// Parses the line ranges for `fmt`, which come from `--lines` and the lines
