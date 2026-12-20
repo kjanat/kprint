@@ -65,9 +65,9 @@ build() {
 	case "${BUILD}" in
 		cargo) cargo build -p kprint --locked --target "${TARGET}" ${release:+--release} ;;
 		zigbuild) cargo zigbuild -p kprint --locked --target "${cargo_target}" ${release:+--release} ;;
-		cross) cross build -p kprint --locked --target "${TARGET}" ${release:+--release} ;;
+		cross) CROSS_BUILD_ENV_PASSTHROUGH=KPRINT_BUILD_VERSION cross build -p kprint --locked --target "${TARGET}" ${release:+--release} ;;
 		musl-image)
-			docker run --rm --volume "${PWD}:/home/rust/src" --workdir /home/rust/src "${IMAGE:?}" \
+			docker run --rm --env KPRINT_BUILD_VERSION --volume "${PWD}:/home/rust/src" --workdir /home/rust/src "${IMAGE:?}" \
 				bash -c "rustup target add ${TARGET} && cargo build -p kprint --locked --target ${TARGET} ${release:+--release}"
 			sudo chown -R "$(id -u):$(id -g)" target
 			;;

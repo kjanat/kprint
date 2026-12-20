@@ -436,7 +436,7 @@ pub async fn run(argv: impl IntoIterator<Item = std::ffi::OsString>) -> i32 {
     Ok(CliArgs {
       sub_command: SubCommand::Version,
       ..
-    }) => output.log(format!("kprint {}", schema::version())),
+    }) => output.log(format!("kprint {}", crate::cli_version())),
     Ok(CliArgs {
       sub_command: SubCommand::Help(text),
       ..

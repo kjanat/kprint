@@ -25,9 +25,6 @@ pub(super) fn help_options(scope: &fujo::cli::HelpScope, width: usize) -> fujo::
 }
 
 pub(super) const DISCOVERY_ENV: &str = "KPRINT_CONFIG_DISCOVERY";
-pub(super) fn version() -> &'static str {
-  env!("CARGO_PKG_VERSION").trim_end_matches("-kjanat")
-}
 
 #[derive(Clone, Copy)]
 pub(super) enum ConfigInput {
@@ -625,7 +622,7 @@ pub(super) fn plugin_help(reader: impl StdInReader + 'static, request: Request, 
 pub(super) fn cli(reader: impl StdInReader + 'static, request: Request) -> Cli {
   let r = routes(reader, request);
   let cli = Cli::new("kprint")
-    .version(version())
+    .version(crate::cli_version())
     .describe("Format code or check it in CI. Use kprint --help=all for plugin links.")
     .builtins(Builtins {
       help: true,

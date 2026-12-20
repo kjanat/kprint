@@ -22,6 +22,13 @@ pub mod utils {
   pub use kprint_discovery::*;
   pub use kprint_platform::utils::*;
 }
+/// Version reported by the executable and editor protocols.
+pub fn cli_version() -> &'static str {
+  option_env!("KPRINT_BUILD_VERSION")
+    .filter(|version| !version.is_empty())
+    .unwrap_or_else(|| env!("CARGO_PKG_VERSION").trim_end_matches("-kjanat"))
+}
+
 mod get_init_config_file_text;
 mod init_plugin_options;
 mod init_preferences;

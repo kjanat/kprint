@@ -58,6 +58,8 @@ jobs:
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 26.x
+      - uses: dsherret/rust-toolchain-file@3551321aa44dd44a0393eb3b6bdfbc5d25ecf621 # v1
+        if: inputs.beepboop_execution_id != '' || github.event_name == 'schedule' || inputs.nightly
       - id: plan
         env:
           NIGHTLY: ${{ inputs.nightly || false }}
@@ -78,6 +80,11 @@ jobs:
             ' <<< "${RELEASE_CONTEXT}" > /dev/null || exit 1
             [[ "$(git rev-parse HEAD)" == "${sha}" ]]
             gh api "repos/${GITHUB_REPOSITORY}/commits/${sha}" --jq '.commit.verification.verified' | grep -qx true
+            cargo_version="$(cargo metadata --locked --no-deps --format-version 1 | jq -er '.packages[] | select(.name == "kprint") | .version')"
+            if [[ "${cargo_version}" != "${version}" ]]; then
+              echo "Cargo version '${cargo_version}' differs from Beepboop version '${version}'" >&2
+              exit 1
+            fi
             npm_tag=latest
             [[ "${version}" == *-* ]] && npm_tag=next
             {
@@ -90,11 +97,13 @@ jobs:
               echo "targets=$(jq -c . .github/build-matrix.json)"
             } >> "${GITHUB_OUTPUT}"
           elif [[ "${GITHUB_EVENT_NAME}" == schedule || "${NIGHTLY}" == true ]]; then
-            base="$(sed -nE '/^\[workspace\.package\]/,/^\[/s/^version[[:space:]]*=[[:space:]]*"([^"]+)".*/\1/p' Cargo.toml)"
+            base="$(cargo metadata --locked --no-deps --format-version 1 | jq -er '.packages[] | select(.name == "kprint") | .version')"
             sha="$(git rev-parse HEAD)"
-            # plain semver, without the fork's `-kjanat`, like the releases on
-            # npm and ghcr.io
-            version="${base%-kjanat}-nightly.$(date -u +%Y%m%d).g${sha:0:7}"
+            base="${base%%+*}"
+            separator=-
+            [[ "${base}" == *-* ]] && separator=.
+            date="$(date -u -d "@$(git show -s --format=%ct HEAD)" +%Y%m%d)"
+            version="${base}${separator}nightly.${date}.g${sha:0:7}"
             # @kjanat/fmt uploads last, so its nightly of this commit means
             # every package of it is on npm
             last="$(node deployment/npm/nightly.ts view @kjanat/fmt@nightly version)"
@@ -137,6 +146,7 @@ jobs:
       targets: ${{ needs.plan.outputs.targets }}
       profile: release
       ref: ${{ needs.plan.outputs.ref }}
+      version: ${{ needs.plan.outputs.version }}
   publish-cargo:
     if: github.repository_id == '1092062077' && false
     runs-on: ubuntu-latest
@@ -205,7 +215,6 @@ jobs:
     env:
       VERSION: ${{ needs.plan.outputs.version }}
       ZIPS: zips
-      EXACT_VERSION: ${{ needs.plan.outputs.channel == 'managed' && '1' || '' }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -219,7 +228,7 @@ jobs:
         if: needs.plan.outputs.channel == 'managed'
         run: deno run --allow-read deployment/npm/release.ts assets zips
       - name: Build npm packages
-        run: deno run -A deployment/npm/build.ts "${VERSION}" ${ZIPS:+--zips "${ZIPS}"} ${EXACT_VERSION:+--exact-version} --pack deployment/npm/tarballs
+        run: deno run -A deployment/npm/build.ts "${VERSION}" ${ZIPS:+--zips "${ZIPS}"} --exact-version --pack deployment/npm/tarballs
       - name: Upload the npm tarballs
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
@@ -269,34 +278,32 @@ jobs:
           npm config set registry http://localhost:4873/
           npm config set //localhost:4873/:_authToken dummy-token
       - name: Publish packages to Verdaccio
-        env: { CHANNEL: "${{ needs.plan.outputs.channel }}" }
+        env: { VERSION: "${{ needs.plan.outputs.version }}" }
         run: |
+          set -euo pipefail
           for tarball in deployment/npm/tarballs/*.tgz; do
+            tar -xOf "${tarball}" package/package.json |
+              jq -e --arg version "${VERSION}" '
+                .version == $version and
+                ([.dependencies, .optionalDependencies] | map(. // {}) | add | to_entries |
+                  all(.[]; .value == $version))
+              ' >/dev/null
             npm publish "${tarball}" --registry http://localhost:4873/ --tag ci
           done
-          version="$(npm view @kprint/kprint@ci version --registry http://localhost:4873/)"
-          binary_version="${version}"
-          if [[ "${CHANNEL}" == nightly ]]; then
-            binary_version="${version%-nightly.*}"
-          fi
-          {
-            echo "KPRINT_VERSION=${version}"
-            echo "KPRINT_BINARY_VERSION=${binary_version}"
-          } >> "${GITHUB_ENV}"
+          echo "KPRINT_VERSION=${VERSION}" >> "${GITHUB_ENV}"
       - name: Create the test projects
         run: mkdir -p "${RUNNER_TEMP}/npm-test" "${RUNNER_TEMP}/readonly-test"
       - name: Test npm install kprint
         working-directory: ${{ runner.temp }}/npm-test
         env:
-          EXPECTED_VERSION: "kprint ${{ env.KPRINT_BINARY_VERSION }}"
+          EXPECTED_VERSION: "kprint ${{ env.KPRINT_VERSION }}"
           PKG: "@kprint/kprint@${{ env.KPRINT_VERSION }}"
         run: |
           npm init -y && npm install "${PKG}"
           for command in kprint dprint; do
             ACTUAL="$(npx "${command}" -v)"
             echo "${command}: ${ACTUAL}"
-            [[ "${ACTUAL}" = "${EXPECTED_VERSION}" \
-              || "${ACTUAL}" = "${EXPECTED_VERSION}-kjanat" ]] \
+            [[ "${ACTUAL}" = "${EXPECTED_VERSION}" ]] \
               || { echo "Version mismatch: expected '${EXPECTED_VERSION}', got '${ACTUAL}'"; exit 1; }
           done
       - name: Test kprint via bin.cjs fallback
@@ -313,15 +320,14 @@ jobs:
           node node_modules/@kprint/kprint/bin.cjs -v
       - name: Test npm global install kprint
         env:
-          EXPECTED_VERSION: "kprint ${{ env.KPRINT_BINARY_VERSION }}"
+          EXPECTED_VERSION: "kprint ${{ env.KPRINT_VERSION }}"
           PKG: "@kprint/kprint@${{ env.KPRINT_VERSION }}"
         run: |
           npm install -g "${PKG}"
           for command in kprint dprint; do
             ACTUAL="$("${command}" -v)"
             echo "${command}: ${ACTUAL}"
-            [[ "${ACTUAL}" = "${EXPECTED_VERSION}" \
-              || "${ACTUAL}" = "${EXPECTED_VERSION}-kjanat" ]] \
+            [[ "${ACTUAL}" = "${EXPECTED_VERSION}" ]] \
               || { echo "Version mismatch: expected '${EXPECTED_VERSION}', got '${ACTUAL}'"; exit 1; }
             # verify the global bin entry points directly at the native binary, not bin.cjs
             if [[ "${RUNNER_OS}" = "Windows" ]]; then
@@ -339,15 +345,14 @@ jobs:
           npm uninstall -g @kprint/kprint
       - name: Test npm global install kprint (--ignore-scripts)
         env:
-          EXPECTED_VERSION: "kprint ${{ env.KPRINT_BINARY_VERSION }}"
+          EXPECTED_VERSION: "kprint ${{ env.KPRINT_VERSION }}"
           PKG: "@kprint/kprint@${{ env.KPRINT_VERSION }}"
         run: |
           npm install -g --ignore-scripts "${PKG}"
           for command in kprint dprint; do
             ACTUAL="$("${command}" -v)"
             echo "${command}: ${ACTUAL}"
-            [[ "${ACTUAL}" = "${EXPECTED_VERSION}" \
-              || "${ACTUAL}" = "${EXPECTED_VERSION}-kjanat" ]] \
+            [[ "${ACTUAL}" = "${EXPECTED_VERSION}" ]] \
               || { echo "Version mismatch: expected '${EXPECTED_VERSION}', got '${ACTUAL}'"; exit 1; }
           done
           npm uninstall -g @kprint/kprint
@@ -434,7 +439,8 @@ jobs:
     needs:
       - plan
       - release-binaries
-    if: always() && !cancelled() && needs.plan.outputs.channel == 'managed' && needs.release-binaries.result == 'success'
+      - test-npm
+    if: always() && !cancelled() && needs.plan.outputs.channel == 'managed' && needs.release-binaries.result == 'success' && needs.test-npm.result == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
