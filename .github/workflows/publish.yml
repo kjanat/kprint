@@ -38,6 +38,7 @@ jobs:
       channel: ${{ steps.plan.outputs.channel }}
       publish: ${{ steps.plan.outputs.publish }}
       version: ${{ steps.plan.outputs.version }}
+      version_suffix: ${{ steps.plan.outputs.version_suffix }}
       npm_tag: ${{ steps.plan.outputs.npm_tag }}
       docker_tags: ${{ steps.plan.outputs.docker_tags }}
       ref: ${{ steps.plan.outputs.ref }}
@@ -90,11 +91,8 @@ jobs:
               echo "targets=$(jq -c . .github/build-matrix.json)"
             } >> "${GITHUB_OUTPUT}"
           elif [[ "${GITHUB_EVENT_NAME}" == schedule || "${NIGHTLY}" == true ]]; then
-            base="$(sed -nE '/^\[workspace\.package\]/,/^\[/s/^version[[:space:]]*=[[:space:]]*"([^"]+)".*/\1/p' Cargo.toml)"
             sha="$(git rev-parse HEAD)"
-            # plain semver, without the fork's `-kjanat`, like the releases on
-            # npm and ghcr.io
-            version="${base%-kjanat}-nightly.$(date -u +%Y%m%d).g${sha:0:7}"
+            suffix="nightly.$(date -u +%Y%m%d).g${sha:0:7}"
             # @kjanat/fmt uploads last, so its nightly of this commit means
             # every package of it is on npm
             last="$(node deployment/npm/nightly.ts view @kjanat/fmt@nightly version)"
@@ -103,13 +101,13 @@ jobs:
             {
               echo channel=nightly
               echo "publish=${publish}"
-              echo "version=${version}"
+              echo "version_suffix=${suffix}"
               echo npm_tag=nightly
-              printf 'docker_tags<<EOF\nnightly\n%s\nEOF\n' "${version}"
+              echo docker_tags=nightly
               echo "ref=${sha}"
               echo "targets=$(jq -c . .github/build-matrix.json)"
             } >> "${GITHUB_OUTPUT}"
-            echo "Nightly ${version} (last: ${last:-none}, publish: ${publish})"
+            echo "Nightly ${suffix} (last: ${last:-none}, publish: ${publish})"
           else
             [[ "${GITHUB_EVENT_NAME}" == release && -n "${RELEASE_TAG}" ]] || { echo 'Start stable releases through Beepboop; manual dispatch supports nightlies only.' >&2; exit 1; }
             # Older release tags include the fork suffix, unlike image tags.
@@ -202,9 +200,12 @@ jobs:
     if: always() && !cancelled() && needs.plan.outputs.publish == 'true' && ((needs.plan.outputs.channel == 'managed' && needs.release-binaries.result == 'success') || (needs.plan.outputs.channel == 'nightly' && needs.nightly-build.result == 'success'))
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    outputs:
+      nightly_version: ${{ steps.package.outputs.nightly_version }}
     env:
       VERSION: ${{ needs.plan.outputs.version }}
       ZIPS: zips
+      VERSION_SUFFIX: ${{ needs.plan.outputs.version_suffix }}
       EXACT_VERSION: ${{ needs.plan.outputs.channel == 'managed' && '1' || '' }}
     steps:
       - name: Checkout
@@ -219,7 +220,19 @@ jobs:
         if: needs.plan.outputs.channel == 'managed'
         run: deno run --allow-read deployment/npm/release.ts assets zips
       - name: Build npm packages
-        run: deno run -A deployment/npm/build.ts "${VERSION}" ${ZIPS:+--zips "${ZIPS}"} ${EXACT_VERSION:+--exact-version} --pack deployment/npm/tarballs
+        id: package
+        run: |
+          set -euo pipefail
+          if [[ -n "${VERSION_SUFFIX}" ]]; then
+            binary="$(mktemp)"
+            unzip -p "${ZIPS}/kprint-x86_64-unknown-linux-musl.zip" kprint > "${binary}"
+            chmod +x "${binary}"
+            reported="$("${binary}" --version)"
+            [[ "${reported}" == 'kprint '?* ]]
+            VERSION="${reported#kprint }-${VERSION_SUFFIX}"
+            echo "nightly_version=${VERSION}" >> "${GITHUB_OUTPUT}"
+          fi
+          deno run -A deployment/npm/build.ts "${VERSION}" ${ZIPS:+--zips "${ZIPS}"} ${EXACT_VERSION:+--exact-version} --pack deployment/npm/tarballs
       - name: Upload the npm tarballs
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
@@ -409,12 +422,14 @@ jobs:
           retention-days: 30
   docker:
     name: Docker
-    needs: [plan, nightly-build]
-    if: always() && !cancelled() && !(inputs.dry_run || false) && needs.plan.outputs.publish == 'true' && contains(fromJSON('["success", "skipped"]'), needs.nightly-build.result) && needs.plan.outputs.channel != 'managed'
+    needs: [plan, build-npm]
+    if: always() && !cancelled() && !(inputs.dry_run || false) && needs.plan.outputs.publish == 'true' && (needs.plan.outputs.channel == 'distribution' || needs.build-npm.outputs.nightly_version != '')
     permissions: { contents: read, packages: write }
     uses: $/.github/workflows/docker.yml
     with:
-      tags: ${{ needs.plan.outputs.docker_tags }}
+      tags: |
+        ${{ needs.plan.outputs.docker_tags }}
+        ${{ needs.build-npm.outputs.nightly_version }}
       release_tag: ${{ case(needs.plan.outputs.channel == 'distribution', needs.plan.outputs.version, '') }}
   release-binaries:
     name: Release binaries

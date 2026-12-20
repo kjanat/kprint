@@ -47,7 +47,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
-      version: ${{ steps.plan.outputs.version }}
+      version_suffix: ${{ steps.plan.outputs.version_suffix }}
       docker_tags: ${{ steps.plan.outputs.docker_tags }}
       targets: ${{ steps.plan.outputs.targets }}
       ref: ${{ steps.plan.outputs.ref }}
@@ -59,7 +59,6 @@ jobs:
           PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
           set -euo pipefail
-          base="$(sed -nE '/^\[workspace\.package\]/,/^\[/s/^version[[:space:]]*=[[:space:]]*"([^"]+)".*/\1/p' Cargo.toml)"
           sha="$(git rev-parse HEAD)"
           if [[ -n "${PR_NUMBER}" ]]; then
             name="pr-${PR_NUMBER}"
@@ -67,7 +66,6 @@ jobs:
             # a tag can't have a slash, and the version only has [0-9A-Za-z-] identifiers
             name="branch-${GITHUB_REF_NAME//[^[:alnum:]-]/-}"
           fi
-          version="${base}-${name}.g${sha:0:7}"
           # the platforms npm and Docker previews are for, without their tests,
           # which CI runs
           targets="$(jq -c 'map(select(.target | IN(
@@ -75,12 +73,12 @@ jobs:
             "aarch64-apple-darwin"
           )) | .test = false)' .github/build-matrix.json)"
           {
-            echo "version=${version}"
+            echo "version_suffix=${name}.g${sha:0:7}"
             printf 'docker_tags<<EOF\n%s\nsha-%s\nEOF\n' "${name}" "${sha:0:7}"
             echo "targets=${targets}"
             echo "ref=${sha}"
           } >> "${GITHUB_OUTPUT}"
-          echo "Preview ${version}"
+          echo "Preview ${name}.g${sha:0:7}"
 
   build:
     needs: plan
@@ -96,7 +94,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
-      VERSION: ${{ needs.plan.outputs.version }}
+      VERSION_SUFFIX: ${{ needs.plan.outputs.version_suffix }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with: { ref: "${{ needs.plan.outputs.ref }}", persist-credentials: false }
@@ -108,7 +106,14 @@ jobs:
       - name: Install the build's dependencies
         run: deno install --entrypoint deployment/npm/build.ts
       - name: Build npm packages
-        run: deno run -A deployment/npm/build.ts "${VERSION}" --zips zips
+        run: |
+          set -euo pipefail
+          binary="$(mktemp)"
+          unzip -p zips/kprint-x86_64-unknown-linux-musl.zip kprint > "${binary}"
+          chmod +x "${binary}"
+          reported="$("${binary}" --version)"
+          [[ "${reported}" == 'kprint '?* ]]
+          deno run -A deployment/npm/build.ts "${reported#kprint }-${VERSION_SUFFIX}" --zips zips
       - name: Publish to pkg.pr.new
         env:
           PREVIEW_SHA: ${{ needs.plan.outputs.ref }}
