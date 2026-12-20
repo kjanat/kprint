@@ -156,6 +156,8 @@ fn fmt() -> Command {
         .describe("Skip repeated passes and disable incremental formatting."),
     )
     .flag(flag::boolean("fail-on-change").hide_default().describe("Exit with code 20 if files changed."))
+    .example("kprint fmt src", "Format a directory.")
+    .example("kprint fmt -c ./kprint.toml", "Use a specific configuration.")
     .example("kprint fmt --stdin ts", "Format TypeScript from stdin.")
 }
 

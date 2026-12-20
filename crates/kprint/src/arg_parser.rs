@@ -404,8 +404,7 @@ fn inner_parse_args<T: StdInReader>(args: Vec<String>, reader: T) -> Result<CliA
   let found = match cli.inspect(tokens, Default::default()) {
     Inspection::RootVersion { .. } => return Ok(CliArgs::new_with_sub_command(SubCommand::Version)),
     Inspection::RootHelp { .. } => {
-      let mut text = fujo::help::root_help(program, &Default::default());
-      text.push_str(include_str!("arg_parser/guide.txt"));
+      let text = fujo::help::root_help(program, &Default::default());
       return Ok(CliArgs::new_with_sub_command(SubCommand::Help(text)));
     }
     Inspection::CommandHelp { path, schema, .. } => {
