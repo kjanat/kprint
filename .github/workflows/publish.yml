@@ -234,7 +234,7 @@ jobs:
     timeout-minutes: 15
     defaults: { run: { shell: bash } }
     strategy:
-      matrix: { runner: [ubuntu-latest, macos-latest, windows-latest] }
+      matrix: { runner: [ubuntu-latest, macos-26, windows-latest] }
       fail-fast: false
     steps:
       - name: Checkout

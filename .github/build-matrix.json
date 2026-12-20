@@ -13,7 +13,7 @@
   },
   {
     "target": "aarch64-apple-darwin",
-    "runner": "macOS-latest",
+    "runner": "macos-26",
     "build": "cargo",
     "test": true
   },
