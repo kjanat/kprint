@@ -61,6 +61,7 @@ webpki-roots        = { workspace = true }
 [dev-dependencies]
 kprint-test-support = { workspace = true, features = ["plugins"] }
 pretty_assertions   = { workspace = true }
+tempfile            = { workspace = true }
 
 [target."cfg(unix)".dependencies]
 signal-hook = { workspace = true }

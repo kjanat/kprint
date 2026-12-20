@@ -70,11 +70,10 @@ kprint keeps compiled plugins and incremental formatting data in its own cache:
 - Windows: `%LOCALAPPDATA%/kprint/cache`.
 
 Set `KPRINT_CACHE_DIR` to an absolute path to override the location.
-An explicit override takes precedence over Cloudflare detection.
+If `KPRINT_CACHE_DIR` is unset or blank, kprint checks the legacy cache override. Both overrides take precedence over Cloudflare detection.
 `kprint clear-cache` removes the selected directory, so use a dedicated directory.
 The default cache is separate from dprint; existing dprint caches are left in place.
-An explicit `KPRINT_CACHE_DIR` can intentionally select a
-shared or symlinked directory; `clear-cache` then removes that selected target.
+Check both overrides before running `kprint clear-cache`. Either can point to a shared directory or a symlink, and the command removes the selected target.
 Automatically selected cache directories must be real directories. Their parent
 may be relocated through a symlink, but the final `cache` or `.kprint` directory
 may not itself be a symlink.

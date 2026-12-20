@@ -244,7 +244,6 @@ pub(super) fn cli() -> Cli {
     ))
     .command(command("clear-cache").describe("Delete cached plugins and formatting data."))
     .command(command("upgrade").describe("Upgrade the kprint executable."))
-    .command(command("version").hidden())
     .completions()
     .command(command("license").describe("Print license information."))
     .command(command("editor-info").hidden())

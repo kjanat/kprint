@@ -721,6 +721,10 @@ impl kprint_platform::environment::EnvironmentVariables for TestEnvironment {
   fn env_var(&self, name: &str) -> Option<OsString> {
     kprint_platform::environment::read_env(name, |key| self.sys.env_var_os(key))
   }
+
+  fn env_var_with_label(&self, name: &'static str) -> Option<(std::borrow::Cow<'static, str>, OsString)> {
+    kprint_platform::environment::read_env_with_label(name, |key| self.sys.env_var_os(key))
+  }
 }
 
 impl kprint_platform::environment::FileSystemEnvironment for TestEnvironment {

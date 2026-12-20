@@ -232,6 +232,11 @@ macro_rules! log_all {
 
 pub trait EnvironmentVariables {
   fn env_var(&self, name: &str) -> Option<OsString>;
+
+  /// Identify a fallback in diagnostics without advertising obsolete variable names.
+  fn env_var_with_label(&self, name: &'static str) -> Option<(std::borrow::Cow<'static, str>, OsString)> {
+    self.env_var(name).map(|value| (name.into(), value))
+  }
 }
 
 pub trait FileSystemEnvironment: Clone + Send + Sync + std::fmt::Debug + 'static {

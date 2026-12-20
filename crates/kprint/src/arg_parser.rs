@@ -404,17 +404,26 @@ fn arguments(args: impl IntoIterator<Item = std::ffi::OsString>) -> Vec<std::ffi
 pub async fn run(argv: impl IntoIterator<Item = std::ffi::OsString>) -> i32 {
   use fujo::runtime::Runtime;
   let runtime = fujo::runtime::NativeRuntime;
+  let tokens = arguments(argv);
+  let cli = schema::cli();
+  let output = runtime.output(Default::default());
+  // Release scripts consume the named version. Never resolve project settings for it.
+  if tokens.len() == 1 && (tokens[0] == "--version" || tokens[0] == "-V") {
+    output.log(format!("kprint {}", cli.schema().version.as_deref().unwrap_or_default()));
+    return output.exit_code();
+  }
+  // Fujo renders the command list. The host adds links from the project's plugins.
+  if tokens.is_empty() || (tokens.len() == 1 && (tokens[0] == "--help" || tokens[0] == "-h" || tokens[0] == "help")) {
+    let text = fujo::help::root_help(cli.schema(), &Default::default());
+    run_command(CliArgs::new_with_sub_command(SubCommand::Help(text)), &output).await;
+    return output.exit_code();
+  }
   let mut options = fujo::RunOptions::default();
   let key = "KPRINT_CONFIG_DISCOVERY";
   if let Some(value) = kprint_platform::environment::read_env(key, |name| runtime.env(name)) {
     options.resolve.env.insert(key.into(), value);
   }
-  let mut tokens = arguments(argv);
-  // Release scripts consume the named version, while Fujo's built-in prints only the number.
-  if tokens.len() == 1 && (tokens[0] == "--version" || tokens[0] == "-V") {
-    tokens[0] = "version".into();
-  }
-  let result = schema::cli().run_os_with_async(tokens, options, &runtime).await;
+  let result = cli.run_os_with_async(tokens, options, &runtime).await;
   // kprint reserves 10 for invalid invocations. Actions report application
   // failures through their own exit code, including 20 for check differences.
   if result.error.is_some() { 10 } else { result.exit_code }
@@ -422,6 +431,13 @@ pub async fn run(argv: impl IntoIterator<Item = std::ffi::OsString>) -> i32 {
 
 #[allow(clippy::result_large_err, reason = "Fujo requires its concrete CliError in command handlers")]
 async fn execute(ctx: &mut fujo::Context) -> fujo::Result<()> {
+  let args = from_inputs(&ctx.meta.command, &ctx.inputs, crate::utils::RealStdInReader)
+    .map_err(|err| fujo::CliError::parse("INVALID_ARGUMENT", format!("{err:#}")).exit_code(10))?;
+  run_command(args, &ctx.out).await;
+  Ok(())
+}
+
+async fn run_command(args: CliArgs, output: &fujo::Output) {
   use crate::environment::RealEnvironmentOptions;
   use crate::environment::create_real_environment;
   use crate::plugins::PluginCache;
@@ -429,12 +445,6 @@ async fn execute(ctx: &mut fujo::Context) -> fujo::Result<()> {
   use crate::run_cli::AppError;
   use crate::run_cli::run_cli;
   use std::rc::Rc;
-  if ctx.meta.command == "version" {
-    ctx.out.log(format!("kprint {}", ctx.meta.version.as_deref().unwrap_or_default()));
-    return Ok(());
-  }
-  let args = from_inputs(&ctx.meta.command, &ctx.inputs, crate::utils::RealStdInReader)
-    .map_err(|err| fujo::CliError::parse("INVALID_ARGUMENT", format!("{err:#}")).exit_code(10))?;
   let result: Result<(), AppError> = async {
     let environment = create_real_environment(RealEnvironmentOptions {
       log_level: args.log_level,
@@ -450,11 +460,10 @@ async fn execute(ctx: &mut fujo::Context) -> fujo::Result<()> {
   if let Err(error) = result {
     let message = format!("{:#}", error.inner);
     if args.log_level != LogLevel::Silent && !message.is_empty() {
-      ctx.out.raw_stderr(&format!("{message}\n"));
+      output.raw_stderr(&format!("{message}\n"));
     }
-    ctx.out.set_exit_code(error.exit_code);
+    output.set_exit_code(error.exit_code);
   }
-  Ok(())
 }
 
 fn inner_parse_args<T: StdInReader>(args: Vec<String>, reader: T) -> Result<CliArgs> {

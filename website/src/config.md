@@ -283,7 +283,7 @@ Resolved npm packages are extracted under `<kprint-cache>/npm/registry.npmjs.org
 kprint config edit
 ```
 
-Editing the configuration file will use the editor configured in the `KPRINT_EDITOR` environment variable, then `VISUAL`, then `EDITOR`. If none of these environment variables are set, it will launch `notepad` on Windows and `nano` elsewhere.
+`kprint config edit` checks `KPRINT_EDITOR` first. If it is unset, kprint checks the legacy editor override before `VISUAL` and then `EDITOR`. If none of these environment variables are set, it will launch `notepad` on Windows and `nano` elsewhere.
 
 ## Excludes
 

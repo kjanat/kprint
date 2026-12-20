@@ -148,7 +148,7 @@ fn compile_mode(environment: &impl Environment) -> CompileMode {
 /// The time [`TIMEOUT_ENV_VAR`] gives a compile in all, if it's set to a
 /// number of seconds.
 fn compile_timeout(environment: &impl Environment) -> Option<Duration> {
-  let value = environment.env_var(TIMEOUT_ENV_VAR)?;
+  let (label, value) = environment.env_var_with_label(TIMEOUT_ENV_VAR)?;
   let seconds = value.to_str().and_then(|value| value.trim().parse::<u64>().ok()).filter(|seconds| *seconds > 0);
   match seconds.map(Duration::from_secs) {
     // which has to make a deadline (see `TimeBudget::start`)
@@ -157,7 +157,7 @@ fn compile_timeout(environment: &impl Environment) -> Option<Duration> {
       log_warn!(
         environment,
         "Ignoring {}={}, as it's more seconds than can be waited for.",
-        TIMEOUT_ENV_VAR,
+        label,
         value.to_string_lossy()
       );
       None
@@ -166,7 +166,7 @@ fn compile_timeout(environment: &impl Environment) -> Option<Duration> {
       log_warn!(
         environment,
         "Ignoring {}={}, as it isn't a number of seconds above 0.",
-        TIMEOUT_ENV_VAR,
+        label,
         value.to_string_lossy()
       );
       None
@@ -1722,6 +1722,11 @@ mod test {
 
     let environment = TestEnvironment::new();
     assert_eq!(compile_timeout(&environment), None);
+    environment.set_env_var("DPRINT_WASM_COMPILE_TIMEOUT", Some("bad"));
+    assert_eq!(compile_timeout(&environment), None);
+    let warning = environment.take_stderr_messages().join("\n");
+    assert!(warning.contains("legacy fallback for KPRINT_WASM_COMPILE_TIMEOUT"));
+    assert!(!warning.contains("DPRINT_"));
     environment.set_env_var(TIMEOUT_ENV_VAR, Some("90"));
     assert_eq!(compile_timeout(&environment), Some(Duration::from_secs(90)));
     assert_eq!(environment.take_stderr_messages(), Vec::<String>::new());

@@ -40,7 +40,7 @@ To limit project commands and external process plugins to workspace files, put t
 }
 ```
 
-On Linux the usual path is `~/.config/dprint/settings.json`. On Windows it's `%APPDATA%\dprint\settings.json`. On macOS use the global configuration directory above. If you set `KPRINT_CONFIG_DIR`, kprint reads `settings.json` directly from that directory. The file is optional and accepts JSON with comments. kprint only reads it. Project and remote configurations cannot override these settings. They do not affect `kprint fmt`.
+On Linux the usual path is `~/.config/dprint/settings.json`. On Windows it's `%APPDATA%\dprint\settings.json`. On macOS use the global configuration directory above. If you set `KPRINT_CONFIG_DIR`, kprint reads `settings.json` directly from that directory. When it is unset, the legacy configuration directory override takes precedence over the platform default. If the selected directory has no settings file, the language server uses the defaults below. The file is optional and accepts JSON with comments. kprint only reads it. Project and remote configurations cannot override these settings. They do not affect `kprint fmt`.
 
 ### Defaults
 
