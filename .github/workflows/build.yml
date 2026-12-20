@@ -17,7 +17,7 @@ on:
         type: string
         default: ""
       version:
-        description: The version the binary reports (ex. a nightly's), instead of crates/kprint/Cargo.toml's.
+        description: The version the binary reports (ex. a nightly's), instead of the Cargo workspace version.
         required: false
         type: string
         default: ""
@@ -46,17 +46,12 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with: { ref: "${{ inputs.ref || github.sha }}", persist-credentials: false }
-      - name: Set the version
-        if: inputs.version != ''
-        env: { VERSION: "${{ inputs.version }}" }
-        run: |
-          perl -0pi -e 's/^(version\s*=\s*)"[^"]*"/$1"$ENV{VERSION}"/m' crates/kprint/Cargo.toml
-          perl -0pi -e 's/(\nname = "kprint"\r?\nversion = )"[^"]*"/$1"$ENV{VERSION}"/' Cargo.lock
-          grep -qF "\"${VERSION}\"" crates/kprint/Cargo.toml
-          grep -qF "\"${VERSION}\"" Cargo.lock
-
       - uses: dsherret/rust-toolchain-file@3551321aa44dd44a0393eb3b6bdfbc5d25ecf621 # v1
         if: matrix.build != 'freebsd-vm'
+      - name: Set the workspace version
+        if: inputs.version != '' && matrix.build != 'freebsd-vm'
+        env: { BUILD_VERSION: "${{ inputs.version }}" }
+        run: sh .github/scripts/workspace-version.sh "${BUILD_VERSION}"
       # a cache saved for a tag is only restored for that tag, so a release
       # would just push the caches branches restore out of the 10 GB limit
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
@@ -82,8 +77,9 @@ jobs:
       - name: Build and test in FreeBSD
         if: matrix.build == 'freebsd-vm'
         uses: vmactions/freebsd-vm@811efaaac0668df8bfb8308c3ec997b5ab50037b # v1.6.0
+        env: { BUILD_VERSION: "${{ inputs.version }}" }
         with:
-          envs: PROFILE
+          envs: PROFILE BUILD_VERSION
           release: "14.4"
           arch: x86_64
           mem: 8192
@@ -102,6 +98,9 @@ jobs:
             release=''
             [ "${PROFILE}" = release ] && release=--release
             rustup show active-toolchain
+            if [ -n "${BUILD_VERSION:-}" ]; then
+              sh .github/scripts/workspace-version.sh "${BUILD_VERSION}"
+            fi
             cargo build -p kprint -p test-process-plugin --locked --target "${target}" ${release}
             cargo test --locked --target "${target}" --all-features ${release}
             sh .github/scripts/freebsd-smoke.sh "target/${target}/${PROFILE}/kprint"

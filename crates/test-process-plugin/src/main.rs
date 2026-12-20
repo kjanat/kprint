@@ -71,7 +71,7 @@ impl AsyncPluginHandler for TestProcessPluginHandler {
         if exe_path.to_string_lossy().contains("temp-plugin-0.3.0") {
           "0.3.0".to_string()
         } else {
-          String::from(env!("CARGO_PKG_VERSION"))
+          String::from("0.1.0") // Protocol fixture version used by the host tests.
         }
       },
       config_key: "testProcessPlugin".to_string(),

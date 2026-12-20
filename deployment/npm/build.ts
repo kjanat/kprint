@@ -364,9 +364,10 @@ function resolveVersion() {
     return firstArg;
   }
   const version = rootDir
-    .join("crates/kprint/Cargo.toml")
+    .join("Cargo.toml")
     .readTextSync()
-    .match(/^version\s*=\s*"(.*?)"/m)?.[1];
+    .match(/^\[workspace\.package\][^\S\r\n]*\r?\n([^\[]*)/m)?.[1]
+    .match(/^version[ \t]*=[ \t]*"([^"]+)"/m)?.[1];
   if (version == null) {
     throw new Error("Could not resolve version.");
   }

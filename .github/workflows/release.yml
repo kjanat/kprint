@@ -36,7 +36,7 @@ jobs:
       - name: Regenerate the workspace lockfile
         run: cargo update --workspace
       - name: Validate the prepared manifests and lockfile
-        run: "cargo metadata --locked --format-version 1 --no-deps | jq '{workspace_members, workspace_root}'"
+        run: cargo metadata --locked --format-version 1 --filter-platform "$(rustc --print host-tuple)" >/dev/null
       - uses: kjanat/beepboop/actions/prepare@v1
         with:
           context: "${{ steps.beepboop.outputs.context }}"

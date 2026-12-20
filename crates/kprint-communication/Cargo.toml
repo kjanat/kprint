@@ -1,6 +1,6 @@
 [package]
 name        = "kprint-communication"
-version     = "0.1.0"
+version     = { workspace = true }
 authors     = { workspace = true }
 edition     = { workspace = true }
 description = "Framed message IO and communication primitives for dprint."

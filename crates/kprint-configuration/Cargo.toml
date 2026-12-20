@@ -1,6 +1,6 @@
 [package]
 name        = "kprint-configuration"
-version     = "0.1.0"
+version     = { workspace = true }
 authors     = { workspace = true }
 edition     = { workspace = true }
 description = "Shared configuration values and resolution helpers for dprint plugins."

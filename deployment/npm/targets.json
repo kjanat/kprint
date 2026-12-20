@@ -1,7 +1,7 @@
 {
   "$schema": "https://beepboop.kjanat.dev/schema/targets.v1.json",
   "scope": "@kprint",
-  "versionSource": "crates/kprint/Cargo.toml#package.version",
+  "versionSource": "Cargo.toml#workspace.package.version",
   "facades": [
     {
       "name": "@kprint/kprint",

@@ -1,6 +1,6 @@
 [package]
 name                 = "kprint-formatter-markdown"
-version              = "0.1.0"
+version              = { workspace = true }
 edition.workspace    = true
 repository.workspace = true
 license.workspace    = true
@@ -10,8 +10,8 @@ tracing = ["kprint-formatting/tracing"]
 
 [dependencies]
 kprint-configuration.workspace = true
-kprint-core                    = { path = "../kprint-core", version = "0.70.0" }
-kprint-core-macros             = { path = "../kprint-core-macros", version = "0.1.0" }
+kprint-core                    = { path = "../kprint-core" }
+kprint-core-macros             = { path = "../kprint-core-macros" }
 kprint-formatting.workspace    = true
 schemars.workspace             = true
 serde.workspace                = true

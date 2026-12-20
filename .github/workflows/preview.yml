@@ -59,7 +59,7 @@ jobs:
           PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
           set -euo pipefail
-          base="$(sed -nE '0,/^version *= *"([^"]*)"/s//\1/p' crates/kprint/Cargo.toml)"
+          base="$(sh .github/scripts/workspace-version.sh)"
           sha="$(git rev-parse HEAD)"
           if [[ -n "${PR_NUMBER}" ]]; then
             name="pr-${PR_NUMBER}"

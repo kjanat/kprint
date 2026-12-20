@@ -1,6 +1,6 @@
 [package]
 name        = "kprint-wasm-plugin"
-version     = "0.1.0"
+version     = { workspace = true }
 authors     = { workspace = true }
 edition     = { workspace = true }
 description = "The dprint Wasm plugin API and code generation."
