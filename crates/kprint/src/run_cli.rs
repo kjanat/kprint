@@ -87,8 +87,8 @@ pub async fn run_cli<TEnvironment: crate::environment::InitEnvironment>(
 ) -> Result<()> {
   plugin_resolver.set_reload_plugins(args.reload.plugins);
   match &args.sub_command {
-    SubCommand::Help(help_text) => commands::output_help(args, environment, plugin_resolver, help_text).await,
-    SubCommand::SubcommandHelp(help_text) => commands::output_subcommand_help(environment, help_text),
+    SubCommand::PluginHelp(help_text) => commands::output_plugin_help(args, environment, plugin_resolver, help_text).await,
+    SubCommand::Help(help_text) => commands::output_help(environment, help_text),
     SubCommand::License => commands::output_license(args, environment, plugin_resolver).await,
     SubCommand::EditorInfo => {
       commands::legacy_editor_policy(environment)

@@ -15,6 +15,15 @@ use fujo::value;
 use std::sync::Arc;
 use std::sync::OnceLock;
 
+pub(super) fn help_options(scope: &fujo::cli::HelpScope, width: usize) -> fujo::help::HelpOptions {
+  let mut options = fujo::help::HelpOptions::default()
+    .width(width)
+    .group_order(["File selection", "Formatting", "Output", "Configuration"]);
+  options.flag_order = fujo::help::FlagOrder::Declaration;
+  options.show_advanced = *scope == fujo::cli::HelpScope::All;
+  options
+}
+
 pub(super) const DISCOVERY_ENV: &str = "KPRINT_CONFIG_DISCOVERY";
 pub(super) fn version() -> &'static str {
   env!("CARGO_PKG_VERSION").trim_end_matches("-kjanat")
@@ -46,27 +55,36 @@ impl Default for Globals {
   fn default() -> Self {
     Self {
       config: flag::path("config")
+        .group("Configuration")
+        .value_hint("source")
         .alias("c")
-        .value_hint("config")
-        .describe("Use a path, URL, inline JSON or TOML, or - for stdin. A bare -c also reads stdin."),
+        .describe("Use a path, URL, inline JSON or TOML. Pass - or a bare -c for stdin."),
       config_discovery: flag::parse::<ConfigDiscovery>("config-discovery")
+        .group("Configuration")
+        .value_hint("mode")
         .env(DISCOVERY_ENV)
         .env_absolute()
         .env_empty_as_missing()
         .optional_value(ConfigDiscovery::Default)
-        .suggestions(["true", "false", "global", "ignore-descendants"])
-        .describe("Control where kprint looks for configuration files."),
+        .choices(ConfigDiscovery::CHOICES)
+        .describe("Find configuration files."),
       plugins: flag::array("plugins", value::path())
+        .group("Configuration")
+        .value_hint("plugin")
         .variadic()
         .hide_default()
-        .describe("Override plugins with URLs or paths. Use -- before file patterns."),
+        .describe("Use plugin URLs or paths. Put -- before files."),
       reload: flag::parse::<ReloadArg>("reload")
+        .group("Configuration")
+        .value_hint("scope")
         .optional_value(ReloadArg { config: true, plugins: true })
-        .suggestions(["config", "plugins", "all"])
-        .describe("Refresh cached downloads before running the command."),
+        .choices(["config", "plugins", "all"])
+        .describe("Refresh downloads."),
       log_level: flag::enumeration("log-level", ["debug", "info", "warn", "error", "silent"])
+        .group("Configuration")
+        .value_hint("level")
         .alias("L")
-        .describe("Set logging verbosity (default info)."),
+        .describe("Log level (default info)."),
       verbose: flag::boolean("verbose").hide_default().hidden(),
     }
   }
@@ -91,24 +109,48 @@ impl Default for Files {
     Self {
       files: arg::path("files").variadic().optional().describe("Files, directories or glob patterns."),
       stdin_files: flag::boolean("stdin-files")
+        .group("File selection")
+        .advanced()
         .hide_default()
         .describe("Read one file pattern per line from stdin."),
       includes_override: flag::array("includes-override", value::path())
+        .group("File selection")
+        .advanced()
+        .value_hint("glob")
         .variadic()
         .hide_default()
         .describe("Replace configured include patterns."),
       excludes: flag::array("excludes", value::path())
+        .group("File selection")
+        .value_hint("glob")
         .variadic()
         .hide_default()
         .describe("Exclude additional patterns."),
       excludes_override: flag::array("excludes-override", value::path())
+        .group("File selection")
+        .advanced()
+        .value_hint("glob")
         .variadic()
         .hide_default()
         .describe("Replace configured exclude patterns."),
-      allow_node_modules: flag::boolean("allow-node-modules").hide_default().describe("Search inside node_modules."),
-      no_gitignore: flag::boolean("no-gitignore").hide_default().describe("Ignore .gitignore rules."),
-      staged: flag::boolean("staged").hide_default().describe("Select only staged files."),
-      dirty: flag::boolean("dirty").hide_default().describe("Select only changed files."),
+      allow_node_modules: flag::boolean("allow-node-modules")
+        .group("File selection")
+        .advanced()
+        .hide_default()
+        .describe("Search inside node_modules."),
+      no_gitignore: flag::boolean("no-gitignore")
+        .group("File selection")
+        .advanced()
+        .hide_default()
+        .describe("Ignore .gitignore rules."),
+      staged: flag::boolean("staged")
+        .group("File selection")
+        .hide_default()
+        .describe("Only files staged in Git."),
+      dirty: flag::boolean("dirty")
+        .group("File selection")
+        .hide_default()
+        .describe("Only files changed in Git."),
     }
   }
 }
@@ -126,9 +168,15 @@ impl Default for Format {
     Self {
       allow_no_files: allow_no_files(),
       incremental: flag::enumeration("incremental", ["true", "false"])
+        .group("Formatting")
+        .advanced()
+        .value_hint("bool")
         .optional_value("true".into())
         .describe("Reuse results for unchanged files."),
-      diff_format: flag::enumeration("diff-format", ["pretty", "unified"]).describe("Choose how to display changes."),
+      diff_format: flag::enumeration("diff-format", ["pretty", "unified"])
+        .group("Output")
+        .value_hint("style")
+        .describe("Diff style."),
     }
   }
 }
@@ -147,17 +195,27 @@ impl Default for Write {
   fn default() -> Self {
     Self {
       stdin: flag::path("stdin")
-        .value_hint("extension-or-path")
-        .describe("Format stdin and write to stdout. Use an absolute path to apply file filters."),
-      diff: flag::boolean("diff").hide_default().describe("Show the changes made to each file."),
+        .group("Formatting")
+        .value_hint("ext-or-path")
+        .describe("Write formatted code to stdout. Pass an absolute path to apply file filters."),
+      diff: flag::boolean("diff")
+        .group("Output")
+        .hide_default()
+        .describe("Print a diff for each changed file."),
       lines: flag::array("lines", value::parse::<FileLineRanges>())
+        .group("Formatting")
         .hide_default()
         .value_hint("range")
-        .describe("Format inclusive line ranges, e.g. src/main.ts:10-20,35-40 or 10-20 for stdin. Repeat for more files."),
+        .describe("Format selected lines, e.g. app.ts:10-20 or 10-20 for stdin. Repeat as needed."),
       skip_stable_format: flag::boolean("skip-stable-format")
+        .group("Formatting")
+        .advanced()
         .hide_default()
         .describe("Skip repeated passes and disable incremental formatting."),
-      fail_on_change: flag::boolean("fail-on-change").hide_default().describe("Exit with code 20 if files changed."),
+      fail_on_change: flag::boolean("fail-on-change")
+        .group("Output")
+        .hide_default()
+        .describe("Exit with code 20 if files changed."),
     }
   }
 }
@@ -174,10 +232,16 @@ impl Default for Check {
   fn default() -> Self {
     Self {
       list_different: flag::boolean("list-different")
+        .group("Output")
         .hide_default()
         .describe("Print only the paths of unformatted files."),
-      json: flag::boolean("json").hide_default().describe("Print one JSON object per unformatted file."),
+      json: flag::boolean("json")
+        .group("Output")
+        .hide_default()
+        .describe("Print one JSON object per unformatted file."),
       fail_fast: flag::enumeration("fail-fast", ["true", "false"])
+        .group("Output")
+        .value_hint("bool")
         .optional_value("true".into())
         .describe("Stop at the first unformatted file."),
     }
@@ -245,6 +309,7 @@ impl FormatValues<'_> {
 
 fn files(command: Command) -> Command {
   command
+    .help_topic("files", "File selection")
     .constrain(Constraint::conflicts(InputRef::flag("stdin-files"), InputRef::arg("files")))
     .constrain(conflicts("stdin-files", "staged"))
     .constrain(conflicts("stdin-files", "dirty"))
@@ -252,7 +317,11 @@ fn files(command: Command) -> Command {
 }
 
 fn allow_no_files() -> Flag<bool, Required> {
-  flag::boolean("allow-no-files").hide_default().describe("Succeed if no files match.")
+  flag::boolean("allow-no-files")
+    .group("File selection")
+    .advanced()
+    .hide_default()
+    .describe("Succeed if no files match.")
 }
 
 fn global() -> Flag<bool, Required> {
@@ -326,11 +395,11 @@ impl<R: StdInReader + 'static> Routes<R> {
   fn fmt(&self) -> Command {
     self.bind(
       ConfigInput::Any,
-      files(Command::new("fmt").describe("Format files in place."))
+      files(Command::new("fmt").describe("Format files in place or pipe code through stdin."))
         .constrain(conflicts("stdin", "stdin-files"))
         .example("kprint fmt src", "Format a directory.")
-        .example("kprint fmt -c ./kprint.toml", "Use a specific configuration.")
-        .example("kprint fmt --stdin ts", "Format TypeScript from stdin."),
+        .example("kprint fmt --staged --diff", "Show edits to staged files.")
+        .example("kprint fmt --stdin ts < app.ts", "Write formatted TypeScript to stdout."),
       (Files::default(), Format::default(), Write::default()),
       |(files, format, write), settings, reader| {
         let lines = write.lines.clone();
@@ -370,7 +439,10 @@ impl<R: StdInReader + 'static> Routes<R> {
   fn check(&self) -> Command {
     self.bind(
       ConfigInput::Any,
-      files(Command::new("check").describe("Check formatting without writing files.")).constrain(conflicts("list-different", "json")),
+      files(Command::new("check").describe("Check formatting. Exit 20 if changes are needed."))
+        .constrain(conflicts("list-different", "json"))
+        .example("kprint check --staged", "Check staged files before committing.")
+        .example("kprint check --list-different", "List files that need formatting."),
       (Files::default(), Format::default(), Check::default()),
       |(files, format, check), settings, reader| {
         let patterns = files.patterns(settings, reader)?;
@@ -394,7 +466,7 @@ impl<R: StdInReader + 'static> Routes<R> {
     self.bind(
       ConfigInput::WritableFile,
       Command::new("init")
-        .describe("Create a configuration or add plugins to an existing one.")
+        .describe("Create or extend a configuration.")
         .constrain(conflicts("preferences", "yes"))
         .constrain(conflicts("preferences", "global"))
         .constrain(conflicts("preferences", "config")),
@@ -504,7 +576,7 @@ impl<R: StdInReader + 'static> Routes<R> {
       },
     );
     Command::new("config")
-      .describe("Manage configuration files and plugins.")
+      .describe("Edit configuration and update plugins.")
       .command(self.init())
       .command(self.add())
       .command(self.install(ConfigInput::WritableFile))
@@ -536,7 +608,7 @@ pub(super) fn cli(reader: impl StdInReader + 'static, request: Request) -> Cli {
   let r = Routes { reader, request, globals };
   let cli = Cli::new("kprint")
     .version(version())
-    .describe("Format source code with plugins.")
+    .describe("Format code or check it in CI. Use kprint --help=all for plugin links.")
     .builtins(Builtins {
       help: true,
       ..Builtins::none()
@@ -569,7 +641,7 @@ pub(super) fn cli(reader: impl StdInReader + 'static, request: Request) -> Cli {
         ConfigInput::Any,
         Command::new("resolved-config")
           .alias("output-resolved-config")
-          .describe("Print resolved plugin settings."),
+          .describe("Show the effective settings for each plugin."),
         flag::path("file").describe("Resolve settings for a specific file."),
         |file, _, _| {
           Ok(SubCommand::OutputResolvedConfig(OutputResolvedConfigSubCommand {
@@ -590,7 +662,7 @@ pub(super) fn cli(reader: impl StdInReader + 'static, request: Request) -> Cli {
     )
     .command(r.bind(
       ConfigInput::Any,
-      Command::new("incremental-state").describe("Show the inputs to incremental cache invalidation."),
+      Command::new("incremental-state").describe("Show what invalidates the formatting cache."),
       (),
       |(), _, _| Ok(SubCommand::IncrementalState),
     ))

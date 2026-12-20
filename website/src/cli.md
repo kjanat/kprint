@@ -6,8 +6,8 @@ layout: layouts/documentation.njk
 
 # Command Line Interface (CLI)
 
-```sh
-kprint <SUBCOMMAND >[OPTIONS] [--] [files]...
+```text
+kprint <command> [options] [--] [files...]
 ```
 
 ## Installing and Setup/Initialization
@@ -20,7 +20,11 @@ You can upgrade to the latest version by running `kprint upgrade`.
 
 ## Help
 
-The information outlined here will only be for the latest version, so `kprint help` or `kprint help <SUBCOMMAND>` (ex. `kprint help fmt`) will output information on how to use the CLI and give more detail about some of the flags not mentioned here.
+Run `kprint --help` for the command list or `kprint fmt --help` for formatting options and examples. Both work offline, even outside a project.
+
+- `kprint fmt --help=files` shows file selection rules and overrides.
+- `kprint fmt --help=all` includes advanced formatting options and conflicts.
+- `kprint --help=all` loads the project configuration and lists documentation links for its plugins. This can download remote configuration or plugins.
 
 ## Formatting Files
 

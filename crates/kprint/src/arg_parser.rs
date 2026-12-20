@@ -121,8 +121,8 @@ pub enum SubCommand {
   Version,
   License,
   Help(String),
-  /// The help of a subcommand (ex. `kprint fmt --help`), which is only output.
-  SubcommandHelp(String),
+  /// Explicitly requested project plugin documentation.
+  PluginHelp(String),
   EditorInfo,
   EditorService(EditorServiceSubCommand),
   Lsp,
@@ -168,7 +168,7 @@ impl SubCommand {
       | SubCommand::Version
       | SubCommand::License
       | SubCommand::Help(_)
-      | SubCommand::SubcommandHelp(_)
+      | SubCommand::PluginHelp(_)
       | SubCommand::Lsp
       | SubCommand::EditorInfo
       | SubCommand::EditorService(_)
@@ -388,6 +388,10 @@ fn arguments(args: impl IntoIterator<Item = std::ffi::OsString>) -> Vec<std::ffi
     }
     if (token == "-c" || token == "--config") && argv.peek().is_none_or(|next| next.as_encoded_bytes().starts_with(b"-") && next != "-") {
       tokens.push("--config=-".into());
+    } else if let Some(value) = token.to_str().and_then(|s| s.strip_prefix("--config-discovery=")) {
+      tokens.push(format!("--config-discovery={}", ConfigDiscovery::normalize_choice(value)).into());
+    } else if let Some(value) = token.to_str().and_then(|s| s.strip_prefix("--reload=")) {
+      tokens.push(format!("--reload={}", value.to_ascii_lowercase()).into());
     } else {
       tokens.push(token);
     }
@@ -403,9 +407,12 @@ pub async fn run(argv: impl IntoIterator<Item = std::ffi::OsString>) -> i32 {
   let runtime = fujo::runtime::NativeRuntime;
   let tokens = arguments(argv);
   let mut options = fujo::RunOptions::default();
+  if let Some(size) = runtime.terminal_size() {
+    options.help = options.help.width(usize::from(size.columns).clamp(40, 120));
+  }
   let key = schema::DISCOVERY_ENV;
   if let Some(value) = kprint_platform::environment::read_env(key, |name| runtime.env(name)) {
-    options.resolve.env.insert(key.into(), value);
+    options.resolve.env.insert(key.into(), ConfigDiscovery::normalize_choice(&value));
   }
   let output = runtime.output(Default::default());
   if tokens.first().is_some_and(|t| t == "__complete") {
@@ -421,6 +428,10 @@ pub async fn run(argv: impl IntoIterator<Item = std::ffi::OsString>) -> i32 {
       sub_command: SubCommand::Version,
       ..
     }) => output.log(format!("kprint {}", schema::version())),
+    Ok(CliArgs {
+      sub_command: SubCommand::Help(text),
+      ..
+    }) => output.raw_stdout(&text),
     Ok(args) => run_command(args, &output).await,
     Err(error) => {
       output.raw_stderr(&format!("{error:#}\n"));
@@ -464,6 +475,7 @@ fn parse_invocation(tokens: Vec<std::ffi::OsString>, reader: impl StdInReader + 
   let request = std::sync::Arc::new(std::sync::OnceLock::new());
   let cli = schema::cli(reader, request.clone());
   let program = cli.schema();
+  let width = options.help.width;
   let count = tokens.len();
   let sub_command = match cli.inspect_os(tokens, options) {
     Inspection::RootVersion { .. } => {
@@ -474,19 +486,22 @@ fn parse_invocation(tokens: Vec<std::ffi::OsString>, reader: impl StdInReader + 
     }
     Inspection::RootCompletions { shell } => SubCommand::Completions(shell),
     Inspection::RootHelp { scope } => {
-      let mut options = fujo::help::HelpOptions::default();
-      options.show_advanced = scope == HelpScope::All;
-      SubCommand::Help(fujo::help::root_help(program, &options))
+      let options = schema::help_options(&scope, width);
+      let text = fujo::help::root_help(program, &options);
+      if options.show_advanced {
+        SubCommand::PluginHelp(text)
+      } else {
+        SubCommand::Help(text)
+      }
     }
     Inspection::CommandHelp { path, schema, scope } => {
-      let mut options = fujo::help::HelpOptions::default();
-      options.show_advanced = scope == HelpScope::All;
+      let options = schema::help_options(&scope, width);
       let text = if let HelpScope::Topic { group, .. } = scope {
         fujo::help::topic_help(&schema, &group, &options, Some(program))
       } else {
         fujo::help::command_help(&schema, &format!("kprint {}", path.join(" ")), &options, Some(program))
       };
-      SubCommand::SubcommandHelp(text)
+      SubCommand::Help(text)
     }
     Inspection::Match(found) => {
       found.execute().into_result()?;
@@ -763,6 +778,14 @@ mod test {
     fn config_discovery(args: Vec<&str>) -> Option<ConfigDiscovery> {
       test_args(args).unwrap().config_discovery
     }
+    for alias in ["1", "default", "TRUE"] {
+      assert!(matches!(
+        config_discovery(vec!["fmt", &format!("--config-discovery={alias}")]),
+        Some(ConfigDiscovery::Default)
+      ));
+    }
+    assert!(matches!(config_discovery(vec!["fmt", "--config-discovery=0"]), Some(ConfigDiscovery::Disabled)));
+    assert!(test_args(vec!["fmt", "--reload=PLUGINS"]).unwrap().reload.plugins);
     // a bare `--config-discovery` means the default mode, which is what makes
     // the shells able to offer the flag on its own
     assert!(matches!(config_discovery(vec!["fmt", "--config-discovery"]), Some(ConfigDiscovery::Default)));
@@ -1318,7 +1341,7 @@ mod test {
     }
 
     // it's an alias, so it stays out of the help text
-    let SubCommand::SubcommandHelp(help_text) = test_args(vec!["add", "--help"]).unwrap().sub_command else {
+    let SubCommand::Help(help_text) = test_args(vec!["add", "--help"]).unwrap().sub_command else {
       panic!()
     };
     assert!(!help_text.contains("minimum-release-age"), "got: {}", help_text);
@@ -1468,7 +1491,7 @@ mod test {
   fn subcommand_help_is_not_an_error() {
     let args = test_args(vec!["fmt", "--help"]).unwrap();
     match args.sub_command {
-      SubCommand::SubcommandHelp(text) => assert!(text.contains("kprint fmt"), "{text}"),
+      SubCommand::Help(text) => assert!(text.contains("kprint fmt"), "{text}"),
       _ => panic!("not the subcommand's help"),
     }
   }

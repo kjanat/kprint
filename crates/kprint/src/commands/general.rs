@@ -15,7 +15,6 @@ use crate::resolution::get_plugins_scope_from_args;
 use crate::resolution::resolve_plugins_scope_and_paths;
 use crate::utils::PathSource;
 use crate::utils::get_table_text;
-use crate::utils::is_out_of_date;
 
 pub fn output_version<TEnvironment: Environment>(environment: &TEnvironment) -> Result<()> {
   log_stdout_info!(environment, "kprint {}", environment.cli_display_version());
@@ -23,13 +22,13 @@ pub fn output_version<TEnvironment: Environment>(environment: &TEnvironment) -> 
   Ok(())
 }
 
-/// Outputs a subcommand's help (ex. `kprint fmt --help`).
-pub fn output_subcommand_help<TEnvironment: Environment>(environment: &TEnvironment, help_text: &str) -> Result<()> {
+/// Print generated help without resolving configuration or loading plugins.
+pub fn output_help<TEnvironment: Environment>(environment: &TEnvironment, help_text: &str) -> Result<()> {
   log_stdout_info!(environment, help_text.trim_end());
   Ok(())
 }
 
-pub async fn output_help<TEnvironment: Environment>(
+pub async fn output_plugin_help<TEnvironment: Environment>(
   args: &CliArgs,
   environment: &TEnvironment,
   plugin_resolver: &Rc<PluginResolver<TEnvironment>>,
@@ -44,7 +43,7 @@ pub async fn output_help<TEnvironment: Environment>(
     Ok(scope) => {
       if !scope.plugins.is_empty() {
         let table_text = get_table_text(scope.plugins.values().map(|plugin| (plugin.name(), plugin.info().help_url.as_str())).collect());
-        log_stdout_info!(environment, "\nPLUGINS HELP:");
+        log_stdout_info!(environment, "\nPlugin documentation:");
         log_stdout_info!(
           environment,
           &console_static_text::ansi::strip_ansi_codes(&table_text.render(
@@ -59,15 +58,6 @@ pub async fn output_help<TEnvironment: Environment>(
     Err(err) => {
       log_debug!(environment, "Error getting plugins for help. {:#}", err.to_string());
     }
-  }
-
-  if let Some(latest_version) = is_out_of_date(environment).await {
-    log_stdout_info!(
-      environment,
-      "\nLatest version: {} (Current is {})\nDownload the latest version by running: kprint upgrade",
-      latest_version,
-      environment.cli_version(),
-    );
   }
 
   Ok(())
@@ -352,10 +342,10 @@ mod test {
   fn should_output_help_with_plugins() {
     let environment = TestEnvironmentBuilder::with_initialized_remote_wasm_and_process_plugin().build();
 
-    run_test_cli(vec!["--help"], &environment).unwrap();
+    run_test_cli(vec!["--help=all"], &environment).unwrap();
     let messages = environment.take_stdout_messages();
     assert_root_help(&messages);
-    assert_eq!(messages[1], "\nPLUGINS HELP:");
+    assert_eq!(messages[1], "\nPlugin documentation:");
     for plugin in ["test-plugin", "test-process-plugin"] {
       assert!(
         messages[2]
@@ -366,26 +356,14 @@ mod test {
   }
 
   #[test]
-  fn should_output_help_when_cli_not_out_of_date() {
-    let environment = TestEnvironment::new();
-    environment.add_remote_file_bytes(crate::utils::LATEST_RELEASE_URL, r#"{ "tag_name": "0.0.0" }"#.as_bytes().to_vec());
+  fn ordinary_help_omits_plugin_links_and_upgrade_prompts() {
+    let environment = TestEnvironmentBuilder::with_initialized_remote_wasm_and_process_plugin().build();
+    environment.add_remote_file_bytes(crate::utils::LATEST_RELEASE_URL, r#"{"tag_name":"9.9.9"}"#.as_bytes().to_vec());
     run_test_cli(vec!["--help"], &environment).unwrap();
-    let logged_messages = environment.take_stdout_messages();
-    assert_root_help(&logged_messages);
-    assert_eq!(logged_messages.len(), 1);
-  }
-
-  #[test]
-  fn should_output_help_when_cli_out_of_date() {
-    let environment = TestEnvironment::new();
-    environment.add_remote_file_bytes(crate::utils::LATEST_RELEASE_URL, r#"{ "tag_name": "0.1.0" }"#.as_bytes().to_vec());
-    run_test_cli(vec!["--help"], &environment).unwrap();
-    let logged_messages = environment.take_stdout_messages();
-    assert_root_help(&logged_messages);
-    assert_eq!(
-      &logged_messages[1..],
-      &["\nLatest version: 0.1.0 (Current is 0.0.0)\nDownload the latest version by running: kprint upgrade"]
-    );
+    let messages = environment.take_stdout_messages();
+    assert_root_help(&messages);
+    assert_eq!(messages.len(), 1);
+    assert!(!messages[0].contains("Latest version"));
   }
 
   #[test]
