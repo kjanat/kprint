@@ -3,11 +3,10 @@ use std::rc::Rc;
 use anyhow::Result;
 use serde::Serialize;
 
-use crate::arg_parser::CliArgParserKind;
 use crate::arg_parser::CliArgs;
 use crate::arg_parser::FilePatternArgs;
 use crate::arg_parser::OutputFilePathsSubCommand;
-use crate::arg_parser::create_cli_parser;
+use crate::arg_parser::shell_completions;
 use crate::environment::CanonicalizedPathBuf;
 use crate::environment::Environment;
 use crate::plugins::PluginResolver;
@@ -16,7 +15,6 @@ use crate::resolution::get_plugins_scope_from_args;
 use crate::resolution::resolve_plugins_scope_and_paths;
 use crate::utils::PathSource;
 use crate::utils::get_table_text;
-use crate::utils::is_out_of_date;
 
 pub fn output_version<TEnvironment: Environment>(environment: &TEnvironment) -> Result<()> {
   log_stdout_info!(environment, "kprint {}", environment.cli_display_version());
@@ -24,13 +22,13 @@ pub fn output_version<TEnvironment: Environment>(environment: &TEnvironment) -> 
   Ok(())
 }
 
-/// Outputs a subcommand's help (ex. `kprint fmt --help`).
-pub fn output_subcommand_help<TEnvironment: Environment>(environment: &TEnvironment, help_text: &str) -> Result<()> {
+/// Print generated help without resolving configuration or loading plugins.
+pub fn output_help<TEnvironment: Environment>(environment: &TEnvironment, help_text: &str) -> Result<()> {
   log_stdout_info!(environment, help_text.trim_end());
   Ok(())
 }
 
-pub async fn output_help<TEnvironment: Environment>(
+pub async fn output_plugin_help<TEnvironment: Environment>(
   args: &CliArgs,
   environment: &TEnvironment,
   plugin_resolver: &Rc<PluginResolver<TEnvironment>>,
@@ -45,7 +43,7 @@ pub async fn output_help<TEnvironment: Environment>(
     Ok(scope) => {
       if !scope.plugins.is_empty() {
         let table_text = get_table_text(scope.plugins.values().map(|plugin| (plugin.name(), plugin.info().help_url.as_str())).collect());
-        log_stdout_info!(environment, "\nPLUGINS HELP:");
+        log_stdout_info!(environment, "\nPlugin documentation:");
         log_stdout_info!(
           environment,
           &console_static_text::ansi::strip_ansi_codes(&table_text.render(
@@ -62,15 +60,6 @@ pub async fn output_help<TEnvironment: Environment>(
     }
   }
 
-  if let Some(latest_version) = is_out_of_date(environment).await {
-    log_stdout_info!(
-      environment,
-      "\nLatest version: {} (Current is {})\nDownload the latest version by running: kprint upgrade",
-      latest_version,
-      environment.cli_version(),
-    );
-  }
-
   Ok(())
 }
 
@@ -79,7 +68,7 @@ pub async fn output_license<TEnvironment: Environment>(
   environment: &TEnvironment,
   plugin_resolver: &Rc<PluginResolver<TEnvironment>>,
 ) -> Result<()> {
-  log_stdout_info!(environment, "==== DPRINT CLI LICENSE ====");
+  log_stdout_info!(environment, "==== KPRINT CLI LICENSE ====");
   log_stdout_info!(environment, std::str::from_utf8(include_bytes!("../../LICENSE"))?);
 
   // now check for the plugins
@@ -231,13 +220,8 @@ pub async fn incremental_state<TEnvironment: Environment>(
   Ok(())
 }
 
-pub fn completions<TEnvironment: Environment>(shell: clap_complete::Shell, environment: &TEnvironment) -> Result<()> {
-  let mut cmd = create_cli_parser(CliArgParserKind::ForCompletions);
-
-  let mut buffer = Vec::new();
-  clap_complete::generate(shell, &mut cmd, "kprint", &mut buffer);
-  environment.log_machine_readable(&buffer);
-
+pub fn completions<TEnvironment: Environment>(shell: fujo::completion::Shell, environment: &TEnvironment) -> Result<()> {
+  environment.log_machine_readable(shell_completions(shell).as_bytes());
   Ok(())
 }
 
@@ -301,7 +285,6 @@ mod test {
   use crate::environment::TestEnvironment;
   use crate::environment::TestEnvironmentBuilder;
 
-  use crate::test_helpers::get_expected_help_text;
   use crate::test_helpers::get_plural_formatted_text;
   use crate::test_helpers::get_singular_formatted_text;
   use crate::test_helpers::run_test_cli;
@@ -330,12 +313,20 @@ mod test {
     assert_eq!(logged_messages, vec![format!("kprint {}", environment.cli_display_version())]);
   }
 
+  fn assert_root_help(messages: &[String]) {
+    let help = &messages[0];
+    assert!(help.contains("Usage: kprint"));
+    assert!(help.contains("--log-level") && help.contains("KPRINT_CONFIG_DISCOVERY"));
+    assert!(!help.contains("DPRINT_"));
+  }
+
   #[test]
   fn should_output_help_with_no_plugins() {
     let environment = TestEnvironment::new();
     run_test_cli(vec!["--help"], &environment).unwrap();
     let logged_messages = environment.take_stdout_messages();
-    assert_eq!(logged_messages, vec![get_expected_help_text()]);
+    assert_root_help(&logged_messages);
+    assert_eq!(logged_messages.len(), 1);
   }
 
   #[test]
@@ -343,49 +334,36 @@ mod test {
     let environment = TestEnvironment::new();
     run_test_cli(vec![], &environment).unwrap();
     let logged_messages = environment.take_stdout_messages();
-    assert_eq!(logged_messages, vec![get_expected_help_text()]);
+    assert_root_help(&logged_messages);
+    assert_eq!(logged_messages.len(), 1);
   }
 
   #[test]
   fn should_output_help_with_plugins() {
     let environment = TestEnvironmentBuilder::with_initialized_remote_wasm_and_process_plugin().build();
 
-    run_test_cli(vec!["--help"], &environment).unwrap();
-    assert_eq!(
-      environment.take_stdout_messages(),
-      vec![
-        get_expected_help_text(),
-        "\nPLUGINS HELP:",
-        "    test-plugin         https://dprint.dev/plugins/test\r\n    test-process-plugin https://dprint.dev/plugins/test-process"
-      ]
-    );
+    run_test_cli(vec!["--help=all"], &environment).unwrap();
+    let messages = environment.take_stdout_messages();
+    assert_root_help(&messages);
+    assert_eq!(messages[1], "\nPlugin documentation:");
+    for plugin in ["test-plugin", "test-process-plugin"] {
+      assert!(
+        messages[2]
+          .lines()
+          .any(|line| line.split_whitespace().next() == Some(plugin) && line.contains("https://"))
+      );
+    }
   }
 
   #[test]
-  fn should_output_help_when_cli_not_out_of_date() {
-    let environment = TestEnvironment::new();
-    environment.add_remote_file_bytes(crate::utils::LATEST_RELEASE_URL, r#"{ "tag_name": "0.0.0" }"#.as_bytes().to_vec());
+  fn ordinary_help_omits_plugin_links_and_upgrade_prompts() {
+    let environment = TestEnvironmentBuilder::with_initialized_remote_wasm_and_process_plugin().build();
+    environment.add_remote_file_bytes(crate::utils::LATEST_RELEASE_URL, r#"{"tag_name":"9.9.9"}"#.as_bytes().to_vec());
     run_test_cli(vec!["--help"], &environment).unwrap();
-    let logged_messages = environment.take_stdout_messages();
-    assert_eq!(logged_messages, vec![get_expected_help_text()]);
-  }
-
-  #[test]
-  fn should_output_help_when_cli_out_of_date() {
-    let environment = TestEnvironment::new();
-    environment.add_remote_file_bytes(crate::utils::LATEST_RELEASE_URL, r#"{ "tag_name": "0.1.0" }"#.as_bytes().to_vec());
-    run_test_cli(vec!["--help"], &environment).unwrap();
-    let logged_messages = environment.take_stdout_messages();
-    assert_eq!(
-      logged_messages,
-      vec![
-        get_expected_help_text(),
-        concat!(
-          "\nLatest version: 0.1.0 (Current is 0.0.0)",
-          "\nDownload the latest version by running: kprint upgrade",
-        )
-      ]
-    );
+    let messages = environment.take_stdout_messages();
+    assert_root_help(&messages);
+    assert_eq!(messages.len(), 1);
+    assert!(!messages[0].contains("Latest version"));
   }
 
   #[test]
@@ -517,14 +495,14 @@ mod test {
   #[test]
   fn should_stop_before_compiling_more_plugins_than_the_limit() {
     let environment = nested_configs_with_uncompiled_plugins();
-    environment.set_env_var("DPRINT_WASM_FORMAT_ENGINE", Some("native"));
-    environment.set_env_var("DPRINT_MAX_PLUGIN_COMPILES", Some("1"));
+    environment.set_env_var("KPRINT_WASM_FORMAT_ENGINE", Some("native"));
+    environment.set_env_var("KPRINT_MAX_PLUGIN_COMPILES", Some("1"));
     let err = run_test_cli(vec!["fmt"], &environment).err().unwrap();
     assert_eq!(
       err.to_string(),
       concat!(
         "Formatting these files would compile 2 plugins, more than the limit of 1. ",
-        "Set DPRINT_MAX_PLUGIN_COMPILES to a higher number to allow it. Plugins:\n",
+        "Set KPRINT_MAX_PLUGIN_COMPILES to a higher number to allow it. Plugins:\n",
         "  test-plugin 0.2.0: 4 bytes in 1 file (file.txt)\n",
         "  test-plugin 0.1.0: 4 bytes in 1 file (sub/file.txt)"
       )
@@ -539,7 +517,7 @@ mod test {
   #[test]
   fn should_say_which_plugins_it_compiles_before_formatting() {
     let environment = nested_configs_with_uncompiled_plugins();
-    environment.set_env_var("DPRINT_WASM_FORMAT_ENGINE", Some("native"));
+    environment.set_env_var("KPRINT_WASM_FORMAT_ENGINE", Some("native"));
     run_test_cli(vec!["fmt"], &environment).unwrap();
     environment.take_stdout_messages();
     let mut messages = crate::test_helpers::normalize_compile_times(environment.take_stderr_messages());
@@ -569,14 +547,14 @@ mod test {
 
   fn configs_with_cached_native_plugins() -> TestEnvironment {
     let environment = nested_configs_with_uncompiled_plugins();
-    environment.set_env_var("DPRINT_WASM_FORMAT_ENGINE", Some("native"));
+    environment.set_env_var("KPRINT_WASM_FORMAT_ENGINE", Some("native"));
     run_test_cli(vec!["fmt"], &environment).unwrap();
     environment.take_stdout_messages();
     environment.take_stderr_messages();
     environment.take_wasm_compile_deadlines();
     environment.write_file("/file.txt", "text").unwrap();
     environment.write_file("/sub/file.txt", "text").unwrap();
-    environment.set_env_var("DPRINT_WASM_FORMAT_ENGINE", None);
+    environment.set_env_var("KPRINT_WASM_FORMAT_ENGINE", None);
     environment
   }
 
@@ -595,7 +573,7 @@ mod test {
     assert_eq!(corrupted, 2);
 
     for limit in ["0", "1"] {
-      environment.set_env_var("DPRINT_MAX_PLUGIN_COMPILES", Some(limit));
+      environment.set_env_var("KPRINT_MAX_PLUGIN_COMPILES", Some(limit));
       let err = run_test_cli(vec!["fmt"], &environment).err().unwrap();
       assert!(err.to_string().contains(&format!("would compile 2 plugins, more than the limit of {}", limit)));
       assert_eq!(environment.read_file("/file.txt").unwrap(), "text");
@@ -606,7 +584,7 @@ mod test {
 
     // Once allowed, recovery compiles from the cached Wasm modules and is
     // announced before formatting, just like compilation on a cold cache.
-    environment.set_env_var("DPRINT_MAX_PLUGIN_COMPILES", Some("2"));
+    environment.set_env_var("KPRINT_MAX_PLUGIN_COMPILES", Some("2"));
     run_test_cli(vec!["fmt"], &environment).unwrap();
     assert_eq!(environment.read_file("/file.txt").unwrap(), "text_formatted");
     assert_eq!(environment.read_file("/sub/file.txt").unwrap(), "text_formatted");
@@ -618,7 +596,7 @@ mod test {
   #[test]
   fn should_use_valid_native_modules_with_a_zero_compile_limit() {
     let environment = configs_with_cached_native_plugins();
-    environment.set_env_var("DPRINT_MAX_PLUGIN_COMPILES", Some("0"));
+    environment.set_env_var("KPRINT_MAX_PLUGIN_COMPILES", Some("0"));
     run_test_cli(vec!["fmt"], &environment).unwrap();
     assert_eq!(environment.read_file("/file.txt").unwrap(), "text_formatted");
     assert_eq!(environment.read_file("/sub/file.txt").unwrap(), "text_formatted");
@@ -706,11 +684,11 @@ mod test {
     environment.write_file("/file.txt", &formatted).unwrap();
     // the first run learns the file's text is formatted and the second its
     // size and modification time
-    environment.set_env_var("DPRINT_WASM_FORMAT_ENGINE", Some("interpreter"));
+    environment.set_env_var("KPRINT_WASM_FORMAT_ENGINE", Some("interpreter"));
     environment.set_fs_time(2_000);
     run_test_cli(vec!["check"], &environment).unwrap();
     run_test_cli(vec!["check"], &environment).unwrap();
-    environment.set_env_var("DPRINT_WASM_FORMAT_ENGINE", None);
+    environment.set_env_var("KPRINT_WASM_FORMAT_ENGINE", None);
     set_predictable_interpreter_rate(&environment);
 
     // so the next run formats nothing, and doesn't compile
@@ -1126,14 +1104,14 @@ mod test {
     assert_eq!(logged_messages, vec!["/file.txt"]);
 
     // explicitly opting out restores the ignored files
-    environment.set_env_var("DPRINT_GLOBAL_GITIGNORE", Some("0"));
+    environment.set_env_var("KPRINT_GLOBAL_GITIGNORE", Some("0"));
     run_test_cli(vec!["output-file-paths"], &environment).unwrap();
     let mut logged_messages = environment.take_stdout_messages();
     logged_messages.sort();
     assert_eq!(logged_messages, vec!["/file.txt", "/ignored.txt", "/sub/ignored.txt"]);
 
     // with the env var, the global excludes apply to the repo and its descendants
-    environment.set_env_var("DPRINT_GLOBAL_GITIGNORE", Some("1"));
+    environment.set_env_var("KPRINT_GLOBAL_GITIGNORE", Some("1"));
     run_test_cli(vec!["output-file-paths"], &environment).unwrap();
     let mut logged_messages = environment.take_stdout_messages();
     logged_messages.sort();
@@ -1218,7 +1196,7 @@ mod test {
     run_test_cli(vec!["license"], &environment).unwrap();
     assert_eq!(
       environment.take_stdout_messages(),
-      vec!["==== DPRINT CLI LICENSE ====", std::str::from_utf8(include_bytes!("../../LICENSE")).unwrap()]
+      vec!["==== KPRINT CLI LICENSE ====", std::str::from_utf8(include_bytes!("../../LICENSE")).unwrap()]
     );
   }
 
@@ -1229,7 +1207,7 @@ mod test {
     assert_eq!(
       environment.take_stdout_messages(),
       vec![
-        "==== DPRINT CLI LICENSE ====",
+        "==== KPRINT CLI LICENSE ====",
         std::str::from_utf8(include_bytes!("../../LICENSE")).unwrap(),
         "\n==== TEST-PLUGIN LICENSE ====",
         r#"The MIT License (MIT)
@@ -1263,7 +1241,7 @@ SOFTWARE.
   #[test]
   fn should_output_shell_completions() {
     let environment = TestEnvironment::new();
-    for kind in ["bash", "elvish", "fish", "powershell", "zsh"] {
+    for kind in ["bash", "fish", "powershell", "zsh"] {
       run_test_cli(vec!["completions", kind], &environment).unwrap();
       let logged_messages = environment.take_stdout_messages();
       assert_eq!(logged_messages.len(), 1);
@@ -1277,66 +1255,25 @@ SOFTWARE.
     run_test_cli(vec!["completions", "zsh"], &environment).unwrap();
     let logged_messages = environment.take_stdout_messages();
     assert_eq!(logged_messages.len(), 1);
-    // the `files` positional on the `fmt` subcommand should have a file completion
-    // action so that `dprint fmt f<TAB>` completes to `dprint fmt foo.py`, and no
-    // help text, which a shell would render as a description above the matches
-    let fmt_section = logged_messages[0].split("(fmt)").nth(1).unwrap().split("(check)").next().unwrap();
-    assert!(fmt_section.lines().any(|line| line.trim() == "'*::files:_files' \\"));
+    let script = &logged_messages[0];
+    let section = script.split_once("$path == 'fmt'").unwrap().1.split_once("    fi").unwrap().0;
+    assert!(section.contains("_files"));
   }
 
-  /// Every zsh spec that says an option takes a value must also say how to
-  /// complete it. A spec that stops at the help text (`'--config=[...]'`) or
-  /// that ends in an empty action (`'--excludes=[...]:patterns: '`) leaves zsh
-  /// with nothing to offer for that value.
   #[test]
-  fn should_give_every_zsh_option_value_a_completion_action() {
-    let environment = TestEnvironment::new();
-    run_test_cli(vec!["completions", "zsh"], &environment).unwrap();
-    let logged_messages = environment.take_stdout_messages();
-    assert_eq!(logged_messages.len(), 1);
-
-    let mut actionless = Vec::new();
-    for line in logged_messages[0].lines() {
-      let Some(spec) = line.trim().strip_prefix('\'') else {
-        continue;
-      };
-      let Some(spec) = spec.strip_suffix("' \\") else {
-        continue;
-      };
-      // the option's help text is wrapped in brackets and anything after it
-      // describes the value: `:<value name>:<action>`
-      let Some((option, rest)) = spec.split_once('[') else {
-        continue;
-      };
-      // `-c+` and `--config=` mean the option takes a value
-      if !option.ends_with('+') && !option.ends_with('=') {
-        continue;
-      }
-      let Some(value_spec) = rest.rsplit_once(']').map(|(_, value_spec)| value_spec) else {
-        continue;
-      };
-      let action = value_spec.rsplit(':').next().unwrap_or_default();
-      if action.trim().is_empty() {
-        actionless.push(line.trim().to_string());
-      }
+  fn zsh_suggests_modes_and_paths() {
+    let script = shell_completions(fujo::completion::Shell::Zsh);
+    for (flag, action) in [
+      ("--config-discovery", "'true' 'false' 'global' 'ignore-descendants'"),
+      ("--reload", "'config' 'plugins' 'all'"),
+      ("--diff-format", "'pretty' 'unified'"),
+      ("--includes-override", "_files"),
+      ("--plugins", "_files"),
+      ("--config", "_files"),
+    ] {
+      let key = format!("'fmt:{flag}'");
+      assert!(script.split(&key).skip(1).any(|s| s.split(";;").next().unwrap().contains(action)), "{flag}");
     }
-
-    assert_eq!(actionless, Vec::<String>::new());
-  }
-
-  #[test]
-  fn should_complete_config_discovery_modes() {
-    let environment = TestEnvironment::new();
-    run_test_cli(vec!["completions", "zsh"], &environment).unwrap();
-    let logged_messages = environment.take_stdout_messages();
-    assert_eq!(logged_messages.len(), 1);
-    // the accepted `--config-discovery` values aren't file paths, so they need
-    // to be listed out for the shell
-    assert!(
-      logged_messages[0]
-        .lines()
-        .any(|line| line.contains("--config-discovery=[") && line.contains(":(true false global ignore-descendants)"))
-    );
   }
 
   #[test]

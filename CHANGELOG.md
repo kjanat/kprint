@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+### Changed
+
+- kprint uses Fujo for argument parsing, help and shell completions. Regenerate your Bash, Fish, PowerShell or Zsh completions after upgrading.
+- Environment variables now use the `KPRINT_` prefix. Existing names still work as fallbacks.
+
+### Removed
+
+- Elvish completion generation.
+
 ## [0.70.0] - 2026-12-19
 
 ### Added

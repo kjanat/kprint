@@ -204,7 +204,7 @@ mod tests {
   async fn explicit_settings_apply_to_both_protocols_and_check_redirects() {
     use kprint_platform::environment::UrlDownloader;
     let environment = TestEnvironment::new();
-    environment.set_env_var("DPRINT_CONFIG_DIR", Some("/user"));
+    environment.set_env_var("KPRINT_CONFIG_DIR", Some("/user"));
     environment.mk_dir_all("/user").unwrap();
     environment
       .write_file(
@@ -265,10 +265,37 @@ mod tests {
     }
   }
 
+  #[tokio::test]
+  async fn blank_config_override_preserves_editor_restrictions() {
+    let environment = TestEnvironment::new();
+    environment.set_env_var("DPRINT_CONFIG_DIR", Some("/user"));
+    environment.mk_dir_all("/user").unwrap();
+    environment
+      .write_file(
+        "/user/settings.json",
+        r#"{"editor":{"requireWorkspace":true,"allowProcessPlugins":false,"trustedDomains":["example.com"]}}"#,
+      )
+      .unwrap();
+    for blank in ["", "  "] {
+      environment.set_env_var("KPRINT_CONFIG_DIR", Some(blank));
+      let settings = EditorSettings::load(&environment);
+      assert!(settings.require_workspace);
+      assert_eq!(settings.allow_process_plugins, Some(false));
+      for (source, allowed) in [("https://example.com/plugin.wasm", true), ("https://elsewhere.test/plugin.wasm", false)] {
+        let url = Url::parse(source).unwrap();
+        let result = settings
+          .policy(EditorAccess::Formatting)
+          .scope(kprint_host_api::editor_policy::authorize_download(&url))
+          .await;
+        assert_eq!(result.is_ok(), allowed);
+      }
+    }
+  }
+
   #[test]
   fn workspace_setting_is_opt_in_and_invalid_values_warn() {
     let environment = TestEnvironment::new();
-    environment.set_env_var("DPRINT_CONFIG_DIR", Some("/user"));
+    environment.set_env_var("KPRINT_CONFIG_DIR", Some("/user"));
     environment.mk_dir_all("/user").unwrap();
     assert!(!EditorSettings::load(&environment).require_workspace);
     for text in [

@@ -206,7 +206,11 @@ impl<S: NativeServices> SystemTimeNow for NativeEnvironment<S> {
 
 impl<S: NativeServices> crate::environment::EnvironmentVariables for NativeEnvironment<S> {
   fn env_var(&self, name: &str) -> Option<OsString> {
-    std::env::var_os(name)
+    super::read_env(name, |key| std::env::var_os(key))
+  }
+
+  fn env_var_with_label(&self, name: &'static str) -> Option<(std::borrow::Cow<'static, str>, OsString)> {
+    super::read_env_with_label(name, |key| std::env::var_os(key))
   }
 }
 

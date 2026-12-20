@@ -80,13 +80,13 @@ else
 	release_uri="${repository_url}/releases/download/${1}"
 fi
 
-dprint_install="${DPRINT_INSTALL:-${HOME}/.dprint}"
-bin_dir="${dprint_install}/bin"
+kprint_install="${KPRINT_INSTALL:-${DPRINT_INSTALL:-${HOME}/.kprint}}"
+bin_dir="${kprint_install}/bin"
 if [ ! -d "${bin_dir}" ]; then
 	mkdir -p "${bin_dir}"
 fi
-dprint_install="$(realpath "${dprint_install}")"
-bin_dir="${dprint_install}/bin"
+kprint_install="$(realpath "${kprint_install}")"
+bin_dir="${kprint_install}/bin"
 
 exe_suffix=""
 case "${target}" in
@@ -122,7 +122,7 @@ ln -sf "kprint${exe_suffix}" "${alias_exe}"
 rm "${zip}"
 
 echo "kprint was installed successfully to ${exe}"
-if command -v kprint >/dev/null; then
+if [ "$(command -v kprint || true)" = "${exe}" ]; then
 	echo "Run 'kprint --help' to get started"
 else
 	case "${SHELL}" in
@@ -130,7 +130,7 @@ else
 		*) shell_profile=".bash_profile" ;;
 	esac
 	echo "Manually add the directory to your \$HOME/${shell_profile} (or similar)"
-	echo "  export DPRINT_INSTALL=\"${dprint_install}\""
-	echo "  export PATH=\"\$DPRINT_INSTALL/bin:\$PATH\""
+	echo "  export KPRINT_INSTALL=\"${kprint_install}\""
+	echo "  export PATH=\"\$KPRINT_INSTALL/bin:\$PATH\""
 	echo "Run '${exe} --help' to get started"
 fi

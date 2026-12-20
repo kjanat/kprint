@@ -65,7 +65,11 @@ fn resolve_with(
       } else {
         Err(io::Error::new(
           io::ErrorKind::InvalidInput,
-          format!("The {name} environment variable must specify an absolute path."),
+          if name == "KPRINT_CACHE_DIR" {
+            "The KPRINT_CACHE_DIR environment variable must specify an absolute path."
+          } else {
+            "The legacy fallback for KPRINT_CACHE_DIR must specify an absolute path."
+          },
         ))
       };
     }
@@ -396,7 +400,9 @@ mod tests {
     for name in ["KPRINT_CACHE_DIR", "DPRINT_CACHE_DIR"] {
       let error = resolve_test(root.path(), &[(name, "relative/path"), ("DPRINT_CACHE_DIR", legacy)]).unwrap_err();
       assert_eq!(error.kind(), io::ErrorKind::InvalidInput);
-      assert_eq!(error.to_string(), format!("The {name} environment variable must specify an absolute path."));
+      assert!(error.to_string().contains("KPRINT_CACHE_DIR"));
+      assert_eq!(error.to_string().contains("legacy fallback"), name != "KPRINT_CACHE_DIR");
+      assert!(!error.to_string().contains("DPRINT_"));
     }
     assert_eq!(
       resolve_with(

@@ -48,9 +48,9 @@ const DEFAULT_INTERPRETED_NANOS_PER_BYTE: u64 = 1600;
 const NATIVE_SPEEDUP: u64 = 6;
 
 /// How every Wasm plugin without native code formats, when
-/// `DPRINT_WASM_FORMAT_ENGINE` is set to `interpreter` or `native`.
+/// `KPRINT_WASM_FORMAT_ENGINE` is set to `interpreter` or `native`.
 pub fn forced(environment: &impl Environment) -> Option<FormatEngine> {
-  let value = environment.env_var("DPRINT_WASM_FORMAT_ENGINE")?;
+  let (label, value) = environment.env_var_with_label("KPRINT_WASM_FORMAT_ENGINE")?;
   match value.to_str().map(str::trim) {
     Some("interpreter") => Some(FormatEngine::Interpreter),
     Some("native") => Some(FormatEngine::Native),
@@ -58,7 +58,7 @@ pub fn forced(environment: &impl Environment) -> Option<FormatEngine> {
     _ => {
       log_warn!(
         environment,
-        "Ignoring DPRINT_WASM_FORMAT_ENGINE={}: expected auto, interpreter or native.",
+        "Ignoring {label}={}: expected auto, interpreter or native.",
         value.to_string_lossy()
       );
       None

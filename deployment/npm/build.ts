@@ -294,7 +294,7 @@ Install ${mainPackage} for the other commands (\`kprint check\`, \`kprint init\`
   }
 
   // run once after post install created dprint, once with a simulated readonly file system, once creating the cache and once with
-  await $`node bin.cjs -v && rm ${dprintExe} && DPRINT_SIMULATED_READONLY_FILE_SYSTEM=1 node bin.cjs -v && node bin.cjs -v && node bin.cjs -v`.cwd(
+  await $`node bin.cjs -v && rm ${dprintExe} && KPRINT_SIMULATED_READONLY_FILE_SYSTEM=1 node bin.cjs -v && node bin.cjs -v && node bin.cjs -v`.cwd(
     dprintDir,
   );
 

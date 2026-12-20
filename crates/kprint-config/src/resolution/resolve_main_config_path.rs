@@ -303,7 +303,7 @@ fn resolve_global_config_path_or_error(environment: &impl Environment) -> Result
     ResolveGlobalConfigPathResult::NotFound => anyhow::bail!("Could not find a global configuration file. Create one with `kprint init --global`"),
     ResolveGlobalConfigPathResult::FailedResolvingSystemDir(err) => Err(anyhow::Error::from(err).context(concat!(
       "Could not find system config directory. ",
-      "Maybe specify the DPRINT_CONFIG_DIR environment ",
+      "Maybe specify the KPRINT_CONFIG_DIR environment ",
       "variable to say where to store the global dprint configuration file."
     ))),
   }
@@ -344,11 +344,11 @@ fn resolve_global_config_path_and_text_detail(environment: &impl Environment) ->
 }
 
 pub fn resolve_global_config_dir(environment: &impl Environment) -> std::io::Result<CanonicalizedPathBuf> {
-  if let Some(folder) = resolve_env_var_folder(environment, "DPRINT_CONFIG_DIR")
+  if let Some(folder) = resolve_env_var_folder(environment, "KPRINT_CONFIG_DIR")
     && let Ok(folder) = resolve_or_create_folder(environment, &folder).inspect_err(|err| {
       log_warn!(
         environment,
-        "{} Could not resolve DPRINT_CONFIG_DIR value '{}'. Falling back to system configuration directory.",
+        "{} Could not resolve KPRINT_CONFIG_DIR value '{}'. Falling back to system configuration directory.",
         colors::yellow("Warning"),
         folder.display(),
       );
@@ -365,7 +365,7 @@ pub fn resolve_global_config_dir(environment: &impl Environment) -> std::io::Res
 }
 
 pub fn resolve_global_config_dir_path(environment: &impl Environment) -> Option<PathBuf> {
-  resolve_env_var_folder(environment, "DPRINT_CONFIG_DIR")
+  resolve_env_var_folder(environment, "KPRINT_CONFIG_DIR")
     .map(PathBuf::from)
     .or_else(|| resolve_system_config_dir(environment).map(|dir| dir.join("dprint")))
 }
@@ -404,7 +404,7 @@ fn resolve_mac_system_config_dir(environment: &impl Environment) -> Option<PathB
 }
 
 fn resolve_env_var_folder(environment: &impl crate::environment::EnvironmentVariables, name: &str) -> Option<OsString> {
-  environment.env_var(name).filter(|f| !f.is_empty())
+  kprint_platform::environment::read_env(name, |key| environment.env_var(key)).filter(|f| !f.is_empty())
 }
 
 fn resolve_or_create_folder(environment: &impl crate::environment::FileSystemEnvironment, path: impl AsRef<Path>) -> std::io::Result<CanonicalizedPathBuf> {
@@ -528,7 +528,7 @@ mod tests {
       (&["dprint.json"][..], "dprint.json"),
     ] {
       let environment = TestEnvironment::new();
-      environment.set_env_var("DPRINT_CONFIG_DIR", Some("/global"));
+      environment.set_env_var("KPRINT_CONFIG_DIR", Some("/global"));
       environment.mk_dir_all("/global").unwrap();
       for file in files {
         environment.write_file(Path::new("/global").join(file), "{}").unwrap();
@@ -642,6 +642,17 @@ mod tests {
 
     let result = resolve_mac_system_config_dir(&env);
     assert_eq!(result, Some(PathBuf::from("/home/.config")));
+  }
+
+  #[test]
+  fn exact_host_retains_legacy_config_dir() {
+    struct ExactHost;
+    impl crate::environment::EnvironmentVariables for ExactHost {
+      fn env_var(&self, name: &str) -> Option<OsString> {
+        (name == "DPRINT_CONFIG_DIR").then(|| "/user".into())
+      }
+    }
+    assert_eq!(resolve_env_var_folder(&ExactHost, "KPRINT_CONFIG_DIR"), Some("/user".into()));
   }
 
   #[test]

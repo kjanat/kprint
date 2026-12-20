@@ -33,6 +33,7 @@ the AUR, mise, Cargo, Docker and the install scripts, see
 - [Getting Started](https://dprint.kjanat.dev/install)
 - [GitHub Actions](deployment/action/README.md)
 - [CLI configuration and plugin setup](docs/cli-configuration.md)
+- [Run local formatters with built-in exec](https://dprint.kjanat.dev/plugins/exec/)
 - [Playground](https://dprint.kjanat.dev/playground)
 
 ## Plugins

@@ -6,14 +6,12 @@ layout: layouts/documentation.njk
 
 # Plugins
 
-kprint is made up of Wasm and process plugins.
+Use [built-in exec](/plugins/exec/) to run a local formatter such as rustfmt or gofmt. Configure commands directly in `kprint.toml`. They run with your user permissions.
 
-- Wasm plugins are compiled to a `.wasm` file and run sandboxed.
-- Process plugins are compiled to an executable file and do NOT run sandboxed.
+For downloadable formatters, kprint supports two plugin types.
 
-It would be ideal for all plugins to be Wasm plugins, but unfortunately many languages don't support compiling to a single `.wasm` file. Until then, process plugins exist.
-
-The setup for both is the same except process plugins require a checksum to be specified to ensure the downloaded file is the same as what was built on the CI pipeline.
+- Wasm plugins run in a sandbox.
+- Process plugins run as executables with your user permissions. Supply a checksum to verify the download.
 
 For the latest version and copy-paste URL of every plugin, see [plugins.dprint.dev](https://plugins.dprint.dev).
 
@@ -44,7 +42,6 @@ For the latest version and copy-paste URL of every plugin, see [plugins.dprint.d
 - [Prettier](/plugins/prettier)
 - [Roslyn](/plugins/roslyn) (C#/VB)
 - [Swift](/plugins/swift) (SwiftFormat)
-- [Exec](/plugins/exec) - Works with any formatting CLI installed on the system.
 
 ## kjanat's Plugins
 

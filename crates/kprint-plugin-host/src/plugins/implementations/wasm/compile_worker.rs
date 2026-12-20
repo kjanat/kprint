@@ -15,7 +15,7 @@
 //!   CPU time it's given, and gives up once the compile as a whole does
 //!   (waiting for a worker slot included), however slowly the CPU time
 //!   increases. That time grows with the module, up to [`MAX_TOTAL_WALL`]
-//!   unless `DPRINT_WASM_COMPILE_TIMEOUT` gives another,
+//!   unless `KPRINT_WASM_COMPILE_TIMEOUT` gives another,
 //! - kills it once nothing waits for it anymore, or what it's for has to be
 //!   done (see [`CompileControl`]),
 //!
@@ -33,7 +33,7 @@
 //! When a worker can't be started (ex. the dprint executable can't be found
 //! or the OS refuses to contain the process), compiling fails rather than
 //! running in the dprint process, where nothing could stop it. Only setting
-//! `DPRINT_WASM_COMPILE_WORKER=0` does that. A worker stuck in uninterruptible
+//! `KPRINT_WASM_COMPILE_WORKER=0` does that. A worker stuck in uninterruptible
 //! kernel I/O can also take a moment to go once it's killed.
 
 use std::ffi::OsString;
@@ -68,11 +68,11 @@ use crate::plugins::CompilationResult;
 pub const COMPILE_WORKER_ARG: &str = "__compile-wasm-plugin";
 const UNOPTIMIZED_ARG: &str = "--unoptimized";
 /// Set to `0` to set up wasm plugins in the dprint process itself, unsupervised.
-const WORKER_ENV_VAR: &str = "DPRINT_WASM_COMPILE_WORKER";
+const WORKER_ENV_VAR: &str = "KPRINT_WASM_COMPILE_WORKER";
 /// Set to a number of seconds to give a compile that long in all (see
 /// [`Limits::total_wall`]) instead of what its size gives it, up to
 /// [`MAX_TOTAL_WALL`].
-const TIMEOUT_ENV_VAR: &str = "DPRINT_WASM_COMPILE_TIMEOUT";
+const TIMEOUT_ENV_VAR: &str = "KPRINT_WASM_COMPILE_TIMEOUT";
 const MAX_ATTEMPTS: usize = 3;
 
 /// The most time a compile gets in all, however large the module, unless
@@ -133,12 +133,12 @@ enum CompileMode {
   /// In a worker process dprint supervises.
   Supervised,
   /// In the dprint process, which nothing can stop once it starts. Only when
-  /// asked for with `DPRINT_WASM_COMPILE_WORKER=0`.
+  /// asked for with `KPRINT_WASM_COMPILE_WORKER=0`.
   InProcess,
 }
 
-fn compile_mode(environment: &impl Environment) -> CompileMode {
-  if environment.env_var(WORKER_ENV_VAR).is_some_and(|value| value == "0") {
+fn compile_mode(environment: &impl kprint_platform::environment::EnvironmentVariables) -> CompileMode {
+  if kprint_platform::environment::read_env(WORKER_ENV_VAR, |key| environment.env_var(key)).is_some_and(|value| value == "0") {
     CompileMode::InProcess
   } else {
     CompileMode::Supervised
@@ -148,7 +148,7 @@ fn compile_mode(environment: &impl Environment) -> CompileMode {
 /// The time [`TIMEOUT_ENV_VAR`] gives a compile in all, if it's set to a
 /// number of seconds.
 fn compile_timeout(environment: &impl Environment) -> Option<Duration> {
-  let value = environment.env_var(TIMEOUT_ENV_VAR)?;
+  let (label, value) = environment.env_var_with_label(TIMEOUT_ENV_VAR)?;
   let seconds = value.to_str().and_then(|value| value.trim().parse::<u64>().ok()).filter(|seconds| *seconds > 0);
   match seconds.map(Duration::from_secs) {
     // which has to make a deadline (see `TimeBudget::start`)
@@ -157,7 +157,7 @@ fn compile_timeout(environment: &impl Environment) -> Option<Duration> {
       log_warn!(
         environment,
         "Ignoring {}={}, as it's more seconds than can be waited for.",
-        TIMEOUT_ENV_VAR,
+        label,
         value.to_string_lossy()
       );
       None
@@ -166,7 +166,7 @@ fn compile_timeout(environment: &impl Environment) -> Option<Duration> {
       log_warn!(
         environment,
         "Ignoring {}={}, as it isn't a number of seconds above 0.",
-        TIMEOUT_ENV_VAR,
+        label,
         value.to_string_lossy()
       );
       None
@@ -1722,6 +1722,11 @@ mod test {
 
     let environment = TestEnvironment::new();
     assert_eq!(compile_timeout(&environment), None);
+    environment.set_env_var("DPRINT_WASM_COMPILE_TIMEOUT", Some("bad"));
+    assert_eq!(compile_timeout(&environment), None);
+    let warning = environment.take_stderr_messages().join("\n");
+    assert!(warning.contains("legacy fallback for KPRINT_WASM_COMPILE_TIMEOUT"));
+    assert!(!warning.contains("DPRINT_"));
     environment.set_env_var(TIMEOUT_ENV_VAR, Some("90"));
     assert_eq!(compile_timeout(&environment), Some(Duration::from_secs(90)));
     assert_eq!(environment.take_stderr_messages(), Vec::<String>::new());
@@ -1731,7 +1736,7 @@ mod test {
       assert_eq!(
         environment.take_stderr_messages(),
         vec![format!(
-          "Ignoring DPRINT_WASM_COMPILE_TIMEOUT={}, as it isn't a number of seconds above 0.",
+          "Ignoring KPRINT_WASM_COMPILE_TIMEOUT={}, as it isn't a number of seconds above 0.",
           value
         )]
       );
@@ -1752,7 +1757,7 @@ mod test {
         assert_eq!(
           environment.take_stderr_messages(),
           vec![format!(
-            "Ignoring DPRINT_WASM_COMPILE_TIMEOUT={}, as it's more seconds than can be waited for.",
+            "Ignoring KPRINT_WASM_COMPILE_TIMEOUT={}, as it's more seconds than can be waited for.",
             value
           )],
           "{}",
@@ -1883,7 +1888,7 @@ mod test {
     })
   }
 
-  const OPT_OUT: &str = "kprint compiles a plugin in a separate process, so it can stop a compile that hangs. To compile it in the kprint process instead, where nothing can stop it, set DPRINT_WASM_COMPILE_WORKER=0.";
+  const OPT_OUT: &str = "kprint compiles a plugin in a separate process, so it can stop a compile that hangs. To compile it in the kprint process instead, where nothing can stop it, set KPRINT_WASM_COMPILE_WORKER=0.";
 
   #[test]
   fn fails_rather_than_compiles_in_process_when_the_executable_isnt_found() {
@@ -1941,6 +1946,17 @@ mod test {
     // the worker that was running is gone
     assert!(*killed.lock().unwrap());
     assert_eq!(environment.take_stderr_messages().len(), 1);
+  }
+
+  #[test]
+  fn exact_host_retains_legacy_worker_opt_out() {
+    struct ExactHost;
+    impl kprint_platform::environment::EnvironmentVariables for ExactHost {
+      fn env_var(&self, name: &str) -> Option<std::ffi::OsString> {
+        (name == "DPRINT_WASM_COMPILE_WORKER").then(|| "0".into())
+      }
+    }
+    assert_eq!(compile_mode(&ExactHost), CompileMode::InProcess);
   }
 
   #[test]

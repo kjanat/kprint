@@ -90,13 +90,13 @@ impl InProcessHandler for ExecHandler {
   fn plugin_info(&self) -> PluginInfo {
     PluginInfo {
       name: super::BUILT_IN.name.to_string(),
-      // it's released with dprint
+      // it's released with kprint
       version: env!("CARGO_PKG_VERSION").to_string(),
       config_key: "exec".to_string(),
-      help_url: "https://dprint.dev/plugins/exec".to_string(),
+      help_url: "https://dprint.kjanat.dev/plugins/exec/".to_string(),
       // its schema is built in too (see `Plugin::config_schema`)
       config_schema_url: String::new(),
-      // it's updated by upgrading dprint
+      // it's updated by upgrading kprint
       update_url: None,
       config_files: None,
       config_schema_paths: Vec::new(),

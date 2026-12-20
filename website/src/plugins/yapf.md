@@ -8,4 +8,4 @@ layout: layouts/documentation.njk
 
 Deprecated. You may want to consider using [dprint-plugin-ruff](/plugins/ruff) instead.
 
-Alternatively, use [dprint-plugin-exec](/plugins/exec), which will allow you to format with YAPF's CLI.
+Alternatively, use [built-in exec](/plugins/exec), which will allow you to format with YAPF's CLI.

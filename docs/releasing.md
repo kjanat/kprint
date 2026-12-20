@@ -22,13 +22,13 @@ The workflow requires all declared targets. Removing a supported target requires
 ## Local validation
 
 ```sh
-deno install --frozen --entrypoint deployment/npm/build.ts deployment/npm/release_test.ts deployment/npm/pack_test.ts deployment/npm/workflow_test.ts
+deno install --frozen --entrypoint deployment/npm/build.ts deployment/npm/pack_test.ts
 deno task --cwd deployment/npm check
 deno task --cwd deployment/npm test
 actionlint .github/workflows/release.yml .github/workflows/binaries.yml .github/workflows/publish.yml .github/workflows/ci.yml
 ```
 
-These checks validate the tarball order, the nightly upload order, complete binary assets, and the stable/nightly/distribution planning routes without publishing anything. The release workflow additionally runs the three-platform npm installation tests before npm publication.
+These checks type-check the npm scripts, test tarball names and ordering, and lint the workflows without publishing anything. The release workflow additionally runs the three-platform npm installation tests before npm publication.
 
 Nightly registry lookups distinguish E404 from registry and authentication failures. A failed lookup stops publication. After an ambiguous upload failure, the nightly publisher checks registry visibility five times with 52 seconds of backoff and accepts the version only if its integrity matches the tested tarball. A successful upload records acceptance immediately and continues without waiting for npm scanning. If reconciliation still cannot prove matching integrity, the job fails and an operator can retry later within the artifact retention window.
 

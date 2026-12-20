@@ -36,12 +36,11 @@ kprint-process-plugin = { workspace = true }
 kprint-wasm-plugin    = { workspace = true }
 
 anyhow              = { workspace = true }
-clap                = { workspace = true }
-clap_complete       = { workspace = true }
 console_static_text = { workspace = true }
 crossterm           = { workspace = true }
 deno_semver         = { workspace = true }
 deno_terminal       = { workspace = true }
+fujo                = { workspace = true }
 indexmap            = { workspace = true }
 jsonc-parser        = { workspace = true, features = ["cst", "preserve_order"] }
 once_cell           = { workspace = true }
@@ -62,6 +61,7 @@ webpki-roots        = { workspace = true }
 [dev-dependencies]
 kprint-test-support = { workspace = true, features = ["plugins"] }
 pretty_assertions   = { workspace = true }
+tempfile            = { workspace = true }
 
 [target."cfg(unix)".dependencies]
 signal-hook = { workspace = true }

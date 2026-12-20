@@ -1150,7 +1150,7 @@ impl<TEnvironment: Environment> PluginsScopeAndPathsCollection<TEnvironment> {
       bail!(
         concat!(
           "Formatting these files would compile {} plugins, more than the limit of {}. ",
-          "Set DPRINT_MAX_PLUGIN_COMPILES to a higher number to allow it. Plugins:\n{}"
+          "Set KPRINT_MAX_PLUGIN_COMPILES to a higher number to allow it. Plugins:\n{}"
         ),
         compiling.len(),
         limit,
@@ -1809,11 +1809,11 @@ fn display_bytes(bytes: u64) -> String {
 }
 
 /// The most plugins a format run compiles to native code, unless
-/// `DPRINT_MAX_PLUGIN_COMPILES` allows more.
+/// `KPRINT_MAX_PLUGIN_COMPILES` allows more.
 const DEFAULT_MAX_PLUGIN_COMPILES: usize = 50;
 
 fn max_plugin_compiles(environment: &impl Environment) -> usize {
-  let Some(value) = environment.env_var("DPRINT_MAX_PLUGIN_COMPILES") else {
+  let Some((label, value)) = environment.env_var_with_label("KPRINT_MAX_PLUGIN_COMPILES") else {
     return DEFAULT_MAX_PLUGIN_COMPILES;
   };
   match value.to_str().and_then(|value| value.trim().parse::<usize>().ok()) {
@@ -1821,7 +1821,7 @@ fn max_plugin_compiles(environment: &impl Environment) -> usize {
     None => {
       log_warn!(
         environment,
-        "Ignoring DPRINT_MAX_PLUGIN_COMPILES={}: it's not a number. Using {}.",
+        "Ignoring {label}={}: it's not a number. Using {}.",
         value.to_string_lossy(),
         DEFAULT_MAX_PLUGIN_COMPILES
       );

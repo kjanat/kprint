@@ -5,13 +5,8 @@
 $ErrorActionPreference = 'Stop'
 
 $Version = $args.Length -gt 0 ? $args.Get(0) : $null;
-$DprintIsWindows = $IsWindows -or $PSVersionTable.PSEdition -ne 'Core'
-
-$BinDir = switch ($env:DPRINT_INSTALL) {
-	{ $_ -ne $null } { Join-Path $env:DPRINT_INSTALL "bin" }
-	{ $DprintIsWindows } { Join-Path $Home ".dprint" "bin" }
-	default { Join-Path $Home ".dprint" "bin" }
-}
+$InstallDir = $env:KPRINT_INSTALL ? $env:KPRINT_INSTALL : $env:DPRINT_INSTALL
+$BinDir = $InstallDir ? (Join-Path $InstallDir "bin") : (Join-Path $Home ".kprint" "bin")
 $KprintZip = Join-Path $BinDir "kprint.zip"
 $KprintExe = Join-Path $BinDir "kprint.exe"
 $AliasExe = Join-Path $BinDir "dprint.exe"
@@ -54,10 +49,15 @@ Remove-Item $KprintZip
 # dprint.exe for what calls that, as a hard link that needs no administrator
 New-Item -ItemType HardLink -Path $AliasExe -Target $KprintExe | Out-Null
 
+function Add-KprintToPath([string]$CurrentPath) {
+	$OtherEntries = $CurrentPath -split ';' | Where-Object { $_ -and $_ -ne $BinDir }
+	return (@($BinDir) + @($OtherEntries)) -join ';'
+}
+
 $User = [EnvironmentVariableTarget]::User
 $Path = [Environment]::GetEnvironmentVariable('Path', $User)
-if (!(";$Path;".ToLower() -like "*;$BinDir;*".ToLower())) { [Environment]::SetEnvironmentVariable('Path', "$Path;$BinDir", $User) }
-if (!(";$Env:Path;".ToLower() -like "*;$BinDir;*".ToLower())) { $Env:Path += ";$BinDir" }
+[Environment]::SetEnvironmentVariable('Path', (Add-KprintToPath $Path), $User)
+$Env:Path = Add-KprintToPath $Env:Path
 
 Write-Output "kprint was installed successfully to $KprintExe"
 Write-Output "Run 'kprint --help' to get started"

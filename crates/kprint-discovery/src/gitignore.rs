@@ -152,7 +152,7 @@ pub fn resolve_global_gitignore_lines(environment: &impl Environment) -> Vec<Str
 }
 
 fn global_gitignore_enabled(environment: &impl Environment) -> bool {
-  match environment.env_var("DPRINT_GLOBAL_GITIGNORE") {
+  match environment.env_var("KPRINT_GLOBAL_GITIGNORE") {
     Some(value) => {
       let value = value.to_string_lossy();
       let value = value.trim();

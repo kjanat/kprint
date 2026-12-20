@@ -11,17 +11,29 @@ impl std::str::FromStr for ConfigDiscovery {
   type Err = String;
 
   fn from_str(s: &str) -> Result<Self, Self::Err> {
-    match s.to_ascii_lowercase().as_str() {
-      "default" | "true" | "1" => Ok(ConfigDiscovery::Default),
-      "false" | "0" => Ok(ConfigDiscovery::Disabled),
+    match Self::normalize_choice(s).as_str() {
+      "true" => Ok(ConfigDiscovery::Default),
+      "false" => Ok(ConfigDiscovery::Disabled),
       "global" => Ok(ConfigDiscovery::Global),
       "ignore-descendants" => Ok(ConfigDiscovery::IgnoreDescendants),
-      _ => Err(format!("expected 'default', 'ignore-descendants' or 'false', got '{s}'")),
+      _ => Err(format!("expected 'true', 'false', 'global' or 'ignore-descendants', got '{s}'")),
     }
   }
 }
 
 impl ConfigDiscovery {
+  pub const CHOICES: [&'static str; 4] = ["true", "false", "global", "ignore-descendants"];
+
+  /// Canonicalize aliases before validating against the advertised choices.
+  pub fn normalize_choice(value: &str) -> String {
+    let value = value.to_ascii_lowercase();
+    match value.as_str() {
+      "default" | "1" => "true".into(),
+      "0" => "false".into(),
+      _ => value,
+    }
+  }
+
   pub fn is_global(&self) -> bool {
     matches!(self, ConfigDiscovery::Global)
   }
