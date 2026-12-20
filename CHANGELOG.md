@@ -9,7 +9,6 @@
 
 ### Removed
 
-- The AUR packages now install only `/usr/bin/kprint`, so you can install upstream dprint alongside kprint. Update scripts that used the old `dprint` symlink to call `kprint`.
 - Elvish completion generation.
 
 ## [0.70.0] - 2026-12-19

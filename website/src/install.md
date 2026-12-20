@@ -43,8 +43,6 @@ Install using one of the methods below.
 
 - [AUR](https://aur.archlinux.org/packages?K=kprint) (Arch Linux):
 
-  Choose one variant. Each installs `kprint` and can coexist with upstream `dprint`.
-
   ```sh
   # prebuilt binary
   yay -S kprint-bin

@@ -9,8 +9,8 @@ arch=('x86_64' 'aarch64')
 url='https://dprint.kjanat.dev'
 license=('MIT')
 depends=('glibc')
-provides=("kprint=${pkgver}")
-conflicts=('kprint' 'kprint-git')
+provides=("kprint=${pkgver}" "dprint=${pkgver}")
+conflicts=('dprint' 'dprint-git' 'kprint' 'kprint-git')
 _tag="${pkgver}-kjanat"
 _releases="https://github.com/kjanat/kprint/releases/download/${_tag}"
 source=("LICENSE-${_tag}::https://raw.githubusercontent.com/kjanat/kprint/${_tag}/LICENSE")
@@ -22,6 +22,8 @@ sha256sums_aarch64=('78be7c4abd67d37ab27e9cc3e415efb6dcc38f3d3170c17b63fd20ac796
 
 package() {
 	install -Dm0755 kprint "${pkgdir}/usr/bin/kprint"
+	# for what calls dprint
+	ln -s kprint "${pkgdir}/usr/bin/dprint"
 	install -Dm0644 "LICENSE-${_tag}" "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE"
 	install -dm0755 "${pkgdir}/usr/share/bash-completion/completions" \
 		"${pkgdir}/usr/share/zsh/site-functions" \
