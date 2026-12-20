@@ -153,3 +153,28 @@ fn formatting_help_has_focused_and_expanded_views() {
   let all = help("--help=all");
   assert!(all.contains("--includes-override") && all.contains("--skip-stable-format"));
 }
+
+#[test]
+fn builtin_exec_links_to_the_kprint_guide() {
+  let project = tempfile::tempdir().unwrap();
+  let config = r#"[[exec.commands]]
+command = ["rustfmt", "--edition", "2024", "--emit", "stdout"]
+exts = ["rs"]
+"#;
+  #[allow(clippy::disallowed_methods, reason = "The executable reads its configuration from a real project directory")]
+  std::fs::write(project.path().join("kprint.toml"), config).unwrap();
+  let output = cli()
+    .current_dir(project.path())
+    .env("KPRINT_CACHE_DIR", project.path().join("cache"))
+    .arg("--help=all")
+    .output()
+    .unwrap();
+  assert!(output.status.success(), "{output:?}");
+  let help = String::from_utf8(output.stdout).unwrap();
+  assert!(
+    help
+      .lines()
+      .any(|line| line.split_whitespace().eq(["exec", "https://dprint.kjanat.dev/plugins/exec/"])),
+    "{help}"
+  );
+}

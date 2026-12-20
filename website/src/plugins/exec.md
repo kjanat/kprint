@@ -1,49 +1,67 @@
 ---
-title: Exec Plugin
-description: Documentation on the Exec code formatting plugin for kprint.
+title: Built-in exec
+description: Run local formatters such as rustfmt and gofmt from kprint.
 layout: layouts/documentation.njk
 ---
 
-# Exec Plugin
+# Built-in exec
 
-Plugin that formats code via mostly any formatting CLI found on the host machine.
+Use `exec` to format files with a command installed on your machine. kprint sends the source to the command on stdin and reads the formatted text from stdout. Install the formatter itself and put it on your `PATH`. No plugin download or `plugins` entry is required.
 
-<div class="message is-warning">
-  <div class="message-body">
-    This plugin runs the commands you configure, which are not sandboxed (unlike Wasm plugins).
-  </div>
-</div>
+**Only run configurations you trust.** Commands run with your user permissions. [Remote commands](#commands-in-remote-configuration) require explicit local permission.
 
-The CLI has exec built in, and formats every reference to this plugin with it rather than downloading anything: any release, the latest one or none in particular, with any checksum, written any way (ex. `npm:@dprint/exec@0.7.3/plugin.json`, `npm:@dprint/exec`, `https://plugins.dprint.dev/exec-0.5.0.json`, `https://plugins.dprint.dev/dprint/dprint-plugin-exec/latest.json`, its GitHub releases or the npm package on jsDelivr or unpkg). So it works on every platform the CLI does (ex. FreeBSD), and `kprint config update` leaves such references alone. Exec always uses the built-in formatter and its host-owned configuration contract.
+## Format Rust with rustfmt
 
-An `exec` section in your local configuration activates the built-in formatter directly. No entry in `plugins` or download is required. To place it among the plugins, list it as `"exec"`:
+Add this to a local `kprint.toml`, or to your [global configuration](/global-config) to reuse it across projects.
 
 ```toml
-[exec]
-cwd = "${configDir}"
-
 [[exec.commands]]
-command = "gofmt -s"
+command = ["rustfmt", "--edition", "2024", "--emit", "stdout"]
+exts    = ["rs"]
+```
+
+Try it without modifying a file.
+
+```sh
+printf '%s\n' 'fn main(){println!("hello");}' | kprint fmt --stdin rs
+```
+
+You should see the formatted source.
+
+```text
+fn main() {
+    println!("hello");
+}
+```
+
+Run `kprint check src` to check the files in a directory or `kprint fmt src` to write the changes. If kprint cannot find the formatter, run `rustfmt --version` in the same environment. Editors may use a different `PATH` from your terminal.
+
+## Add another formatter
+
+Append another `[[exec.commands]]` table for each command. For example, to format Go files with `gofmt` and simplify expressions, add the following.
+
+```toml
+[[exec.commands]]
+command = ["gofmt", "-s"]
 exts    = ["go"]
 ```
 
-An explicit exec plugin reference selects the built-in formatter at that position in the formatter chain. Without a reference, built-in exec runs after the listed plugins. Commands inherited from remote configurations still require local `playWithFire` permission as described below.
+## Ordering and updates
 
-Compared to the downloaded plugin, the built-in one:
+By default, exec runs after the plugins listed in your configuration. To control its position, put `"exec"` in the `plugins` array where you want it to run. Use a command's `associations` to run it after another formatter on matching files. Setting associations on the whole exec formatter instead assigns those files to exec.
 
-- Kills a command that times out or is cancelled instead of leaving it running.
-- Keeps a command's output within ten times the file's size plus 1 MiB. More than that can't be the formatted file, so it fails the file right away rather than being kept in memory, and the command is killed. Of what a command writes to stderr, the last 64 KiB are kept for the error when it fails.
-- Supports a `"setupTimeout"` option (default: `300` seconds): how long a file waits for its `setupCommand`, which is killed once no file waits for it.
-- Runs a `setupCommand` once for the files that need it, also when formatting them in parallel. Each file waits for it until its own `"setupTimeout"` or until its formatting is cancelled, while it keeps running for the files that still wait. Its success applies to every file after it. A failure (it couldn't start, it exited unsuccessfully, or the last file waiting for it timed out) applies to every file for 10 seconds rather than being retried for each one, after which the next file runs it again, waiting twice as long after each failure in a row. So a long running process such as an editor's language server recovers from a failure that was transient. After 5 failures in a row (about two and a half minutes), the failure is final until the plugin restarts. A file whose formatting is cancelled doesn't count as a failure.
-- On Windows, finds commands through the `PATHEXT` extensions like the Windows shell does, so `.cmd` and `.bat` commands (ex. ones installed with `npm install -g`) work.
-- Passes `{{file_path}}`, `{{file_path_with_ext}}`, `{{ext}}`, `{{line_width}}`, `{{use_tabs}}`, `{{indent_width}}`, `{{cwd}}` and `{{timeout}}` to commands as they are, without HTML escaping. They may also be written `{{ file_path }}` or `{{{file_path}}}`, and `\{{` is a literal `{{`. Anything else in `{{` and `}}` (ex. `{{filePath}}`) is reported as a configuration error, rather than failing each file.
-- Has its configuration schema built in, so [`kprint schema`](/config#schema) and the language server describe all of the options above without downloading it.
-- Takes a `"command"` and `"setupCommand"` as an array or an object too (see [Command forms](#command-forms)).
-- Formats the files a command's `"associations"` glob matches, relative to the configuration file's directory like kprint's own `"associations"`, after the formatter that owns them (ex. markdown for `.md`), or alone when none does. The plugin also needed the glob in its own `"associations"`, which takes the files from their formatter.
+kprint recognizes legacy references such as `npm:@dprint/exec` and published exec manifest URLs and uses the built-in formatter at that position. You can replace those references with `"exec"`. Upgrading kprint updates exec. Update the external tools separately.
 
-The built-in exec is part of the CLI, not a release of this plugin. It's named `exec` (ex. in `kprint help` and in configuration diagnostics), has the CLI's version, and is updated by upgrading the CLI: `kprint config update` and `kprint add exec` leave a reference it serves as it is. When an upgrade changes how it formats a file, the incremental cache forgets the files it formatted, and only then.
+Run `kprint --help=all` to see documentation links for configured formatters. Run `kprint schema` to inspect the options supported by your installed version.
 
-### Command forms
+## Execution limits
+
+- kprint stops a command if it times out or formatting is cancelled.
+- Standard output is limited to ten times the input size plus 1 MiB. On failure, kprint keeps the last 64 KiB of stderr for diagnostics.
+- Files that need the same `setupCommand` share one setup process. Each file waits up to `setupTimeout` seconds (default 300). The process stops when no files are waiting.
+- A successful setup is reused. After a failure, kprint waits 10 seconds before retrying and doubles that delay for each subsequent failure. After five consecutive failures, restart the formatter to try again.
+
+## Command forms
 
 `"command"` and `"setupCommand"` each take one of three forms:
 
@@ -68,7 +86,13 @@ exts    = ["toml"]
 - `"env"` sets variables over the ones kprint runs with. The program is looked up on the `"PATH"` it sets.
 - A command's arguments and `"env"` values may use `{{file_path}}` and the other variables. A setup command's arguments and `"env"` values are used as they are.
 
-### Served commands
+## Argument placeholders
+
+Use `{{file_path}}`, `{{file_path_with_ext}}`, `{{ext}}`, `{{line_width}}`, `{{use_tabs}}`, `{{indent_width}}`, `{{cwd}}` or `{{timeout}}` in command arguments and environment values. Values are passed without HTML escaping. Spaces inside the braces are optional. Use `\{{` for literal braces. Unknown placeholders are configuration errors.
+
+On Windows, kprint looks up commands using `PATHEXT`, including `.cmd` and `.bat` files.
+
+## Served commands
 
 A command with `"serve": true` starts once and formats every file it matches. This suits tools that are slow to start, such as a .NET or JVM formatter:
 
@@ -99,7 +123,7 @@ The rest of how it runs:
 - A process that formats no file for 5 minutes ends, and every process ends with kprint.
 - Files travel as JSON text, so a file that isn't UTF-8 fails.
 
-### Commands in remote configuration
+## Commands in remote configuration
 
 Commands run programs, so like process plugins and `"includes"`, the exec commands and plugin of a remote configuration file (ex. one `"extends"` refers to by url) are ignored unless a local configuration file allows them with `"playWithFire"` in its exec configuration:
 
@@ -147,17 +171,7 @@ Startup side effects can already have occurred. Treat every process plugin as
 executable code and apply the usual configuration trust requirements; the
 identity check cannot establish what an unknown executable will do before it runs.
 
-## Install, Setup, and Configuration
-
-```shellsession
-kprint add exec
-# legacy alias, also handled by the built-in formatter
-kprint add npm:@dprint/exec
-```
-
-Configure commands under the `exec` key. The configuration schema describes the host formatter's supported options.
-
-### File paths and matching
+## File paths and matching
 
 `exts` and `fileNames` match case-insensitively, including Unicode letters. Command associations match the real path relative to the configuration directory.
 
