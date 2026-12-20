@@ -1,4 +1,8 @@
 name: Package Publish
+run-name: ${{ inputs.beepboop_title || github.workflow }}
+concurrency:
+  group: ${{ format('package-publish-{0}', inputs.beepboop_execution_id || github.event.release.tag_name || 'nightly') }}
+  cancel-in-progress: false
 on:
   release:
     types:
@@ -276,33 +280,42 @@ jobs:
         run: mkdir -p "${RUNNER_TEMP}/npm-test" "${RUNNER_TEMP}/readonly-test"
       - name: Test npm install kprint
         working-directory: ${{ runner.temp }}/npm-test
+        env:
+          EXPECTED_VERSION: "kprint ${{ env.KPRINT_VERSION }}"
+          PKG: "@kprint/kprint@${{ env.KPRINT_VERSION }}"
         run: |
-          npm init -y
-          EXPECTED_VERSION="kprint ${KPRINT_VERSION}"
-          npm install "@kprint/kprint@${KPRINT_VERSION}"
+          npm init -y && npm install "${PKG}"
           for command in kprint dprint; do
             ACTUAL="$(npx "${command}" -v)"
             echo "${command}: ${ACTUAL}"
-            [[ "${ACTUAL}" = "${EXPECTED_VERSION}" || "${ACTUAL}" = "${EXPECTED_VERSION}-kjanat" ]] || { echo "Version mismatch: expected '${EXPECTED_VERSION}', got '${ACTUAL}'"; exit 1; }
+            [[ "${ACTUAL}" = "${EXPECTED_VERSION}" \
+              || "${ACTUAL}" = "${EXPECTED_VERSION}-kjanat" ]] \
+              || { echo "Version mismatch: expected '${EXPECTED_VERSION}', got '${ACTUAL}'"; exit 1; }
           done
       - name: Test kprint via bin.cjs fallback
         working-directory: ${{ runner.temp }}/npm-test
         run: node node_modules/@kprint/kprint/bin.cjs -v
       - name: Test kprint via simulated readonly file system
         working-directory: ${{ runner.temp }}/readonly-test
+        env:
+          KPRINT_SIMULATED_READONLY_FILE_SYSTEM: "1"
+          PKG: "@kprint/kprint@${{ env.KPRINT_VERSION }}"
         run: |
-          npm init -y
-          npm install "@kprint/kprint@${KPRINT_VERSION}"
+          npm init -y && npm install "${PKG}"
           rm -f node_modules/@kprint/kprint/kprint*
-          KPRINT_SIMULATED_READONLY_FILE_SYSTEM=1 node node_modules/@kprint/kprint/bin.cjs -v
+          node node_modules/@kprint/kprint/bin.cjs -v
       - name: Test npm global install kprint
+        env:
+          EXPECTED_VERSION: "kprint ${{ env.KPRINT_VERSION }}"
+          PKG: "@kprint/kprint@${{ env.KPRINT_VERSION }}"
         run: |
-          EXPECTED_VERSION="kprint ${KPRINT_VERSION}"
-          npm install -g "@kprint/kprint@${KPRINT_VERSION}"
+          npm install -g "${PKG}"
           for command in kprint dprint; do
             ACTUAL="$("${command}" -v)"
             echo "${command}: ${ACTUAL}"
-            [[ "${ACTUAL}" = "${EXPECTED_VERSION}" || "${ACTUAL}" = "${EXPECTED_VERSION}-kjanat" ]] || { echo "Version mismatch: expected '${EXPECTED_VERSION}', got '${ACTUAL}'"; exit 1; }
+            [[ "${ACTUAL}" = "${EXPECTED_VERSION}" \
+              || "${ACTUAL}" = "${EXPECTED_VERSION}-kjanat" ]] \
+              || { echo "Version mismatch: expected '${EXPECTED_VERSION}', got '${ACTUAL}'"; exit 1; }
             # verify the global bin entry points directly at the native binary, not bin.cjs
             if [[ "${RUNNER_OS}" = "Windows" ]]; then
               CMD_FILE="$(npm prefix -g)/${command}.cmd"
@@ -318,13 +331,17 @@ jobs:
           done
           npm uninstall -g @kprint/kprint
       - name: Test npm global install kprint (--ignore-scripts)
+        env:
+          EXPECTED_VERSION: "kprint ${{ env.KPRINT_VERSION }}"
+          PKG: "@kprint/kprint@${{ env.KPRINT_VERSION }}"
         run: |
-          EXPECTED_VERSION="kprint ${KPRINT_VERSION}"
-          npm install -g --ignore-scripts "@kprint/kprint@${KPRINT_VERSION}"
+          npm install -g --ignore-scripts "${PKG}"
           for command in kprint dprint; do
             ACTUAL="$("${command}" -v)"
             echo "${command}: ${ACTUAL}"
-            [[ "${ACTUAL}" = "${EXPECTED_VERSION}" || "${ACTUAL}" = "${EXPECTED_VERSION}-kjanat" ]] || { echo "Version mismatch: expected '${EXPECTED_VERSION}', got '${ACTUAL}'"; exit 1; }
+            [[ "${ACTUAL}" = "${EXPECTED_VERSION}" \
+              || "${ACTUAL}" = "${EXPECTED_VERSION}-kjanat" ]] \
+              || { echo "Version mismatch: expected '${EXPECTED_VERSION}', got '${ACTUAL}'"; exit 1; }
           done
           npm uninstall -g @kprint/kprint
   publish-npm:
@@ -391,7 +408,7 @@ jobs:
     uses: $/.github/workflows/docker.yml
     with:
       tags: ${{ needs.plan.outputs.docker_tags }}
-      release_tag: ${{ needs.plan.outputs.channel == 'distribution' && needs.plan.outputs.version || '' }}
+      release_tag: ${{ case(needs.plan.outputs.channel == 'distribution', needs.plan.outputs.version, '') }}
   release-binaries:
     name: Release binaries
     needs: plan
@@ -445,13 +462,9 @@ jobs:
           deno run --allow-read deployment/npm/release.ts uploaded "${RUNNER_TEMP}/release.json" "${SOURCE_SHA}" "${RUNNER_TEMP}/SHASUMS256.txt"
       - uses: kjanat/beepboop/actions/publish-refs@v1
         env:
-          ${{ insert }}: ${{ fromJSON(steps.bot.outputs.gitId || '{}') }}
+          ${{ insert }}: ${{ fromJSON(steps.bot.outputs.git-identity || '{}') }}
         with:
           token: ${{ steps.bot.outputs.token }}
       - uses: kjanat/beepboop/actions/publish-release@v1
         with:
           execution-id: ${{ inputs.beepboop_execution_id }}
-run-name: ${{ inputs.beepboop_title || github.workflow }}
-concurrency:
-  group: ${{ format('package-publish-{0}', inputs.beepboop_execution_id || github.event.release.tag_name || 'nightly') }}
-  cancel-in-progress: false
