@@ -4,6 +4,8 @@
 
 ### Changed
 
+- Release preparation updates a shared Cargo workspace version and refreshes the lockfile for all member crates.
+
 - kprint uses Fujo for argument parsing, help and shell completions. Regenerate your Bash, Fish, PowerShell or Zsh completions after upgrading.
 - Environment variables now use the `KPRINT_` prefix. Existing names still work as fallbacks.
 

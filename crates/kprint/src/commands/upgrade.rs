@@ -28,7 +28,7 @@ struct ReleaseAsset {
 }
 
 // Note: To test `dprint upgrade`, you must do so manually at the moment.
-// Update ./crates/kprint/Cargo.toml to have a version below the current
+// Set workspace.package.version in Cargo.toml below the current
 // released one, then run `./target/debug/kprint upgrade --log-level=debug`.
 
 pub async fn upgrade<TEnvironment: Environment>(environment: &TEnvironment) -> Result<()> {

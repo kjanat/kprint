@@ -1,6 +1,6 @@
 [package]
 name        = "kprint-process-plugin"
-version     = "0.1.0"
+version     = { workspace = true }
 authors     = { workspace = true }
 edition     = { workspace = true }
 description = "The dprint process plugin API and stdio protocol."

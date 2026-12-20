@@ -1,6 +1,6 @@
 [package]
 name        = "kprint-core"
-version     = "0.70.0"
+version     = { workspace = true }
 authors     = ["Kaj Kowalski <info@kajkowalski.nl>", "David Sherret <dsherret@gmail.com>"]
 edition     = { workspace = true }
 description = "Core library for dprint."
@@ -32,4 +32,4 @@ kprint-process-plugin = { workspace = true, optional = true }
 kprint-wasm-plugin    = { workspace = true, optional = true }
 
 [dev-dependencies]
-kprint-core-macros = { path = "../kprint-core-macros", version = "0.1.0" }
+kprint-core-macros = { path = "../kprint-core-macros" }

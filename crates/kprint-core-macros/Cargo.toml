@@ -1,6 +1,6 @@
 [package]
 name        = "kprint-core-macros"
-version     = "0.1.0"
+version     = { workspace = true }
 authors     = { workspace = true }
 edition     = { workspace = true }
 description = "Core formatting macros for kprint-core."

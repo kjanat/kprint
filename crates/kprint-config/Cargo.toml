@@ -3,7 +3,7 @@
 
 [package]
 name        = "kprint-config"
-version     = "0.1.0"
+version     = { workspace = true }
 authors     = ["Kaj Kowalski <info@kajkowalski.nl>"]
 edition     = { workspace = true }
 description = "The model of dprint's configuration file: the types a configuration file is read into, and (with the `schema` feature) its JSON schema, generated from them."

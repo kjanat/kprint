@@ -5,29 +5,30 @@ members  = ["crates/*"]
 exclude  = ["crates/test-plugin"]
 
 [workspace.package]
+version    = "0.70.0"
 authors    = ["Kaj Kowalski <info@kajkowalski.nl>", "David Sherret <dsherret@gmail.com>"]
 edition    = "2024"
 repository = "https://github.com/kjanat/kprint"
 license    = "MIT"
 
 [workspace.dependencies]
-kprint-async-runtime  = { path = "crates/kprint-async-runtime", version = "=0.1.0" }
-kprint-communication  = { path = "crates/kprint-communication", version = "=0.1.0" }
+kprint-async-runtime  = { path = "crates/kprint-async-runtime" }
+kprint-communication  = { path = "crates/kprint-communication" }
 kprint-config         = { path = "crates/kprint-config" }
-kprint-configuration  = { path = "crates/kprint-configuration", version = "=0.1.0" }
-kprint-discovery      = { path = "crates/kprint-discovery", version = "=0.1.0" }
-kprint-formatting     = { path = "crates/kprint-formatting", version = "=0.1.0" }
-kprint-git            = { path = "crates/kprint-git", version = "=0.1.0" }
-kprint-host           = { path = "crates/kprint-host", version = "=0.1.0" }
-kprint-host-api       = { path = "crates/kprint-host-api", version = "=0.1.0" }
-kprint-lsp            = { path = "crates/kprint-lsp", version = "=0.1.0" }
-kprint-owned-child    = { path = "crates/kprint-owned-child", version = "=0.1.0" }
-kprint-platform       = { path = "crates/kprint-platform", version = "=0.1.0" }
-kprint-plugin-host    = { path = "crates/kprint-plugin-host", version = "=0.1.0" }
-kprint-plugin-types   = { path = "crates/kprint-plugin-types", version = "=0.1.0" }
-kprint-process-plugin = { path = "crates/kprint-process-plugin", version = "=0.1.0" }
-kprint-test-support   = { path = "crates/kprint-test-support", version = "=0.1.0" }
-kprint-wasm-plugin    = { path = "crates/kprint-wasm-plugin", version = "=0.1.0" }
+kprint-configuration  = { path = "crates/kprint-configuration" }
+kprint-discovery      = { path = "crates/kprint-discovery" }
+kprint-formatting     = { path = "crates/kprint-formatting" }
+kprint-git            = { path = "crates/kprint-git" }
+kprint-host           = { path = "crates/kprint-host" }
+kprint-host-api       = { path = "crates/kprint-host-api" }
+kprint-lsp            = { path = "crates/kprint-lsp" }
+kprint-owned-child    = { path = "crates/kprint-owned-child" }
+kprint-platform       = { path = "crates/kprint-platform" }
+kprint-plugin-host    = { path = "crates/kprint-plugin-host" }
+kprint-plugin-types   = { path = "crates/kprint-plugin-types" }
+kprint-process-plugin = { path = "crates/kprint-process-plugin" }
+kprint-test-support   = { path = "crates/kprint-test-support" }
+kprint-wasm-plugin    = { path = "crates/kprint-wasm-plugin" }
 
 # actions-rs                        = "0.1"
 json-schema-sort = { version = "0.1", default-features = false }

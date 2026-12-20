@@ -90,7 +90,7 @@ jobs:
               echo "targets=$(jq -c . .github/build-matrix.json)"
             } >> "${GITHUB_OUTPUT}"
           elif [[ "${GITHUB_EVENT_NAME}" == schedule || "${NIGHTLY}" == true ]]; then
-            base="$(sed -nE '0,/^version *= *"([^"]*)"/s//\1/p' crates/kprint/Cargo.toml)"
+            base="$(sed -nE '/^\[workspace\.package\]/,/^\[/s/^version[[:space:]]*=[[:space:]]*"([^"]+)".*/\1/p' Cargo.toml)"
             sha="$(git rev-parse HEAD)"
             # plain semver, without the fork's `-kjanat`, like the releases on
             # npm and ghcr.io
@@ -137,7 +137,6 @@ jobs:
       targets: ${{ needs.plan.outputs.targets }}
       profile: release
       ref: ${{ needs.plan.outputs.ref }}
-      version: ${{ needs.plan.outputs.version }}
   publish-cargo:
     if: github.repository_id == '1092062077' && false
     runs-on: ubuntu-latest
@@ -270,18 +269,26 @@ jobs:
           npm config set registry http://localhost:4873/
           npm config set //localhost:4873/:_authToken dummy-token
       - name: Publish packages to Verdaccio
+        env: { CHANNEL: "${{ needs.plan.outputs.channel }}" }
         run: |
           for tarball in deployment/npm/tarballs/*.tgz; do
             npm publish "${tarball}" --registry http://localhost:4873/ --tag ci
           done
           version="$(npm view @kprint/kprint@ci version --registry http://localhost:4873/)"
-          echo "KPRINT_VERSION=${version}" >> "${GITHUB_ENV}"
+          binary_version="${version}"
+          if [[ "${CHANNEL}" == nightly ]]; then
+            binary_version="${version%-nightly.*}"
+          fi
+          {
+            echo "KPRINT_VERSION=${version}"
+            echo "KPRINT_BINARY_VERSION=${binary_version}"
+          } >> "${GITHUB_ENV}"
       - name: Create the test projects
         run: mkdir -p "${RUNNER_TEMP}/npm-test" "${RUNNER_TEMP}/readonly-test"
       - name: Test npm install kprint
         working-directory: ${{ runner.temp }}/npm-test
         env:
-          EXPECTED_VERSION: "kprint ${{ env.KPRINT_VERSION }}"
+          EXPECTED_VERSION: "kprint ${{ env.KPRINT_BINARY_VERSION }}"
           PKG: "@kprint/kprint@${{ env.KPRINT_VERSION }}"
         run: |
           npm init -y && npm install "${PKG}"
@@ -306,7 +313,7 @@ jobs:
           node node_modules/@kprint/kprint/bin.cjs -v
       - name: Test npm global install kprint
         env:
-          EXPECTED_VERSION: "kprint ${{ env.KPRINT_VERSION }}"
+          EXPECTED_VERSION: "kprint ${{ env.KPRINT_BINARY_VERSION }}"
           PKG: "@kprint/kprint@${{ env.KPRINT_VERSION }}"
         run: |
           npm install -g "${PKG}"
@@ -332,7 +339,7 @@ jobs:
           npm uninstall -g @kprint/kprint
       - name: Test npm global install kprint (--ignore-scripts)
         env:
-          EXPECTED_VERSION: "kprint ${{ env.KPRINT_VERSION }}"
+          EXPECTED_VERSION: "kprint ${{ env.KPRINT_BINARY_VERSION }}"
           PKG: "@kprint/kprint@${{ env.KPRINT_VERSION }}"
         run: |
           npm install -g --ignore-scripts "${PKG}"
