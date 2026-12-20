@@ -2,8 +2,7 @@
   "compilerOptions": {
     "jsx": "react-jsx",
     "jsxImportSource": "react",
-    "lib": ["dom", "dom.iterable", "esnext", "deno.ns"],
-    "types": ["./src/types.d.ts"]
+    "lib": ["dom", "dom.iterable", "esnext", "deno.ns"]
   },
   "imports": {
     "@types/react": "npm:@types/react@19.3.0",
@@ -11,8 +10,8 @@
     "react": "npm:react@19.3.0",
     "react/": "npm:/react@19.3.0/",
     "react-dom/": "npm:/react-dom@19.3.0/",
-    "monaco-editor": "https://esm.sh/monaco-editor@0.57.0?standalone",
-    "monaco-editor/": "https://esm.sh/monaco-editor@0.57.0/",
+    "monaco-editor": "npm:monaco-editor@0.57.0",
+    "monaco-editor/": "npm:/monaco-editor@0.57.0/",
     "react-spinners": "npm:react-spinners@0.17.1",
     "@dprint/formatter": "npm:@dprint/formatter@0.6.0",
     "json5": "npm:json5@2.2.3",

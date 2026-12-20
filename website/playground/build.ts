@@ -1,41 +1,38 @@
-import { fileURLToPath } from "node:url";
+import { createRequire } from "node:module";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const root = new URL("./", import.meta.url);
 const dist = new URL("dist/", root);
 
-interface Config {
-  imports: Record<string, string>;
+try {
+  await Deno.remove(dist, { recursive: true });
+} catch (error) {
+  if (!(error instanceof Deno.errors.NotFound)) throw error;
 }
+await bundle(["src/main.tsx"], ["--code-splitting", "--external=./codicon.ttf"]);
+await bundle([
+  "src/formatter.worker.ts",
+  "src/editor.worker.ts",
+  "src/css.worker.ts",
+  "src/html.worker.ts",
+  "src/json.worker.ts",
+  "src/ts.worker.ts",
+]);
+// Deno's bundler leaves the font URL in the CSS, so ship the font alongside it.
+const monacoWorker = createRequire(import.meta.url).resolve("monaco-editor/editor/editor.worker.js");
+const codiconFont = new URL("../base/browser/ui/codicons/codicon/codicon.ttf", pathToFileURL(monacoWorker));
+await Deno.copyFile(codiconFont, new URL("codicon.ttf", dist));
+await Deno.copyFile(new URL("index.html", root), new URL("index.html", dist));
 
-const config: Config = JSON.parse(await Deno.readTextFile(new URL("deno.json", root)));
-// npm: packages get bundled (their lock hash is stable); URL imports stay external and load via the import map
-const browserImports = Object.fromEntries(Object.entries(config.imports).filter(([, target]) => !target.startsWith("npm:")));
-const externals = Object.keys(browserImports).map((specifier) => specifier.endsWith("/") ? `${specifier}*` : specifier);
-
-await Deno.remove(dist, { recursive: true }).catch(() => undefined);
-await Deno.mkdir(dist, { recursive: true });
-await bundle(["src/main.tsx"], externals);
-await bundle(["src/formatter.worker.ts"], []);
-
-const monacoCss = new URL(config.imports["monaco-editor"]);
-monacoCss.search = "?css";
-const generated = [
-  `<link rel="stylesheet" href="${monacoCss}" />`,
-  `<link rel="stylesheet" href="./main.css" />`,
-  `<script type="importmap">${JSON.stringify({ imports: browserImports })}</script>`,
-].join("\n    ");
-const html = await Deno.readTextFile(new URL("index.html", root));
-if (!html.includes("<!-- generated -->")) throw new Error("index.html has no <!-- generated --> placeholder");
-await Deno.writeTextFile(new URL("index.html", dist), html.replace("<!-- generated -->", generated));
-
-async function bundle(entries: string[], external: string[]) {
+async function bundle(entries: string[], options: string[] = []) {
   const args = [
     "bundle",
     "--platform=browser",
     "--format=esm",
     "--minify",
     `--outdir=${fileURLToPath(dist)}`,
-    ...external.map((specifier) => `--external=${specifier}`),
+    "--frozen-lockfile",
+    ...options,
     ...entries,
   ];
   const { success, code } = await new Deno.Command(Deno.execPath(), { args, cwd: fileURLToPath(root), stdout: "inherit", stderr: "inherit" }).output();
