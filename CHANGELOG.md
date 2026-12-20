@@ -7,6 +7,12 @@
 - kprint uses Fujo for argument parsing, help and shell completions. Regenerate your Bash, Fish, PowerShell or Zsh completions after upgrading.
 - Environment variables now use the `KPRINT_` prefix. Existing names still work as fallbacks.
 
+### Fixed
+
+- Warn about invalid inherited configuration discovery settings and continue with the selected configuration or normal discovery.
+- Reject conflicting install flags before reading configuration from stdin.
+- Honor the legacy global Git ignore override in embedded hosts.
+
 ### Removed
 
 - Elvish completion generation.

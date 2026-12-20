@@ -378,7 +378,11 @@ impl<R: StdInReader + 'static> Routes<R> {
           .transpose()?;
         let sub_command = build(values, &mut settings, &reader)?;
         Ok(CliArgs {
-          config,
+          config: match config {
+            Some(ParsedConfig::Ready(config)) => Some(config),
+            Some(ParsedConfig::Stdin) => Some(read_config_stdin(&reader)?),
+            None => None,
+          },
           sub_command,
           config_discovery: settings.discovery,
           discovery_explicit: settings.explicit,

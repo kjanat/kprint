@@ -151,8 +151,8 @@ pub fn resolve_global_gitignore_lines(environment: &impl Environment) -> Vec<Str
   }
 }
 
-fn global_gitignore_enabled(environment: &impl Environment) -> bool {
-  match environment.env_var("KPRINT_GLOBAL_GITIGNORE") {
+fn global_gitignore_enabled(environment: &impl crate::environment::EnvironmentVariables) -> bool {
+  match crate::environment::read_env("KPRINT_GLOBAL_GITIGNORE", |key| environment.env_var(key)) {
     Some(value) => {
       let value = value.to_string_lossy();
       let value = value.trim();
@@ -325,6 +325,24 @@ mod test {
   use kprint_platform::environment::*;
 
   use super::*;
+
+  #[test]
+  fn exact_name_host_honors_legacy_global_gitignore_override() {
+    struct ExactHost(Option<&'static str>);
+
+    impl EnvironmentVariables for ExactHost {
+      fn env_var(&self, name: &str) -> Option<std::ffi::OsString> {
+        match name {
+          "KPRINT_GLOBAL_GITIGNORE" => self.0.map(Into::into),
+          "DPRINT_GLOBAL_GITIGNORE" => Some("0".into()),
+          _ => None,
+        }
+      }
+    }
+
+    assert!(!global_gitignore_enabled(&ExactHost(None)));
+    assert!(global_gitignore_enabled(&ExactHost(Some("true"))));
+  }
 
   /// A repository at `/repo` whose config ignores case, with a nested one at
   /// `/repo/nested` that doesn't, both ignoring `*.log`.

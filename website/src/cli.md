@@ -220,7 +220,7 @@ You can change the way kprint discovers configuration files by using the `--conf
 
 The value must be attached with `=`; a bare `--config-discovery` means `default`.
 
-Note this can also be set via the `KPRINT_CONFIG_DISCOVERY` environment variable (ex. `KPRINT_CONFIG_DISCOVERY=false`, `KPRINT_CONFIG_DISCOVERY=global`, etc.)
+You can also set `KPRINT_CONFIG_DISCOVERY`, for example to `false` or `global`. kprint warns and ignores invalid environment values. An invalid value passed to `--config-discovery` is an error.
 
 ## Coloured Output
 
