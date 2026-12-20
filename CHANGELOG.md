@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.71.0] - 2026-12-20
+
 ### Changed
 
 - Release preparation updates a shared Cargo workspace version and refreshes the lockfile for all member crates.
@@ -265,7 +267,8 @@
 - kprint re-checks a cached remote configuration file after an hour, or after an immutable response's `max-age`. When the check fails, it uses the cached copy.
 - Shell completions complete option values. `--excludes`, `--excludes-override`, `--includes-override` and `--plugins` can repeat, and a bare `--config-discovery` uses the default mode.
 
-[Unreleased]: https://github.com/kjanat/kprint/compare/0.70.0...HEAD
+[Unreleased]: https://github.com/kjanat/kprint/compare/0.71.0...HEAD
+[0.71.0]: https://github.com/kjanat/kprint/compare/0.70.0...0.71.0
 [0.70.0]: https://github.com/kjanat/kprint/compare/0.69.0...0.70.0
 [0.69.0]: https://github.com/kjanat/kprint/compare/0.68.0...0.69.0
 [0.68.0]: https://github.com/kjanat/kprint/compare/0.67.0...0.68.0

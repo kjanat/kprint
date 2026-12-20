@@ -5,7 +5,7 @@ members  = ["crates/*"]
 exclude  = ["crates/test-plugin"]
 
 [workspace.package]
-version    = "0.70.0"
+version    = "0.71.0"
 authors    = ["Kaj Kowalski <info@kajkowalski.nl>", "David Sherret <dsherret@gmail.com>"]
 edition    = "2024"
 repository = "https://github.com/kjanat/kprint"
