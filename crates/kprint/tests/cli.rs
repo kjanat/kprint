@@ -211,6 +211,7 @@ exts = ["rs"]
 }
 
 #[test]
+#[allow(clippy::disallowed_methods, reason = "The test keeps a real child process stdin pipe open")]
 fn conflicting_install_flags_exit_with_stdin_still_open() {
   use std::process::Stdio;
   use std::time::Duration;
