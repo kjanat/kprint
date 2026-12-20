@@ -90,7 +90,7 @@ jobs:
               echo "targets=$(jq -c . .github/build-matrix.json)"
             } >> "${GITHUB_OUTPUT}"
           elif [[ "${GITHUB_EVENT_NAME}" == schedule || "${NIGHTLY}" == true ]]; then
-            base="$(sh .github/scripts/workspace-version.sh)"
+            base="$(sed -nE '/^\[workspace\.package\]/,/^\[/s/^version[[:space:]]*=[[:space:]]*"([^"]+)".*/\1/p' Cargo.toml)"
             sha="$(git rev-parse HEAD)"
             # plain semver, without the fork's `-kjanat`, like the releases on
             # npm and ghcr.io
@@ -277,7 +277,7 @@ jobs:
           version="$(npm view @kprint/kprint@ci version --registry http://localhost:4873/)"
           binary_version="${version}"
           if [[ "${CHANNEL}" == nightly ]]; then
-            binary_version="$(sh .github/scripts/workspace-version.sh)"
+            binary_version="${version%-nightly.*}"
           fi
           {
             echo "KPRINT_VERSION=${version}"
