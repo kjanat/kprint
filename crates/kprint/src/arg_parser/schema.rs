@@ -55,7 +55,7 @@ impl Default for Globals {
         .env_empty_as_missing()
         .optional_value(ConfigDiscovery::Default)
         .suggestions(["true", "false", "global", "ignore-descendants"])
-        .describe("Choose true, false, global or ignore-descendants."),
+        .describe("Control where kprint looks for configuration files."),
       plugins: flag::array("plugins", value::path())
         .variadic()
         .hide_default()
@@ -63,7 +63,7 @@ impl Default for Globals {
       reload: flag::parse::<ReloadArg>("reload")
         .optional_value(ReloadArg { config: true, plugins: true })
         .suggestions(["config", "plugins", "all"])
-        .describe("Refresh cached remote config, plugins or both."),
+        .describe("Refresh cached downloads before running the command."),
       log_level: flag::enumeration("log-level", ["debug", "info", "warn", "error", "silent"])
         .alias("L")
         .describe("Set logging verbosity (default info)."),
