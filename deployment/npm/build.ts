@@ -83,7 +83,10 @@ const scopeDir = outputDir.join(scope);
 const dprintDir = outputDir.join("kprint");
 const fmtDir = outputDir.join("fmt");
 // the release tag (ex. `0.60.5-kjanat`), which the zips are downloaded from
-const version = resolveVersion();
+const version = args._[0];
+if (typeof version !== "string" || version.trim().length === 0) {
+  throw new Error("Pass the release version as the first argument.");
+}
 // The npm version: the tag without the fork's `-kjanat`, which tells its
 // releases from dprint's but makes every one a prerelease to npm. A nightly or
 // preview version (ex. `0.60.6-nightly.20261031.g1234567`) is kept.
@@ -352,24 +355,4 @@ function describePlatform(pkg: Package) {
 function getPackageNameNoScope(name: Package) {
   const libc = name.libc == null ? "" : `-${name.libc}`;
   return `${name.os}-${name.cpu}${libc}`;
-}
-
-function resolveVersion() {
-  const firstArg = args._[0];
-  if (
-    firstArg != null
-    && typeof firstArg === "string"
-    && firstArg.trim().length > 0
-  ) {
-    return firstArg;
-  }
-  const version = rootDir
-    .join("Cargo.toml")
-    .readTextSync()
-    .match(/^\[workspace\.package\][^\S\r\n]*\r?\n([^\[]*)/m)?.[1]
-    .match(/^version[ \t]*=[ \t]*"([^"]+)"/m)?.[1];
-  if (version == null) {
-    throw new Error("Could not resolve version.");
-  }
-  return version;
 }
