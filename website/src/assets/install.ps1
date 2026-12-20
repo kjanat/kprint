@@ -49,10 +49,15 @@ Remove-Item $KprintZip
 # dprint.exe for what calls that, as a hard link that needs no administrator
 New-Item -ItemType HardLink -Path $AliasExe -Target $KprintExe | Out-Null
 
+function Add-KprintToPath([string]$CurrentPath) {
+	$OtherEntries = $CurrentPath -split ';' | Where-Object { $_ -and $_ -ne $BinDir }
+	return (@($BinDir) + @($OtherEntries)) -join ';'
+}
+
 $User = [EnvironmentVariableTarget]::User
 $Path = [Environment]::GetEnvironmentVariable('Path', $User)
-if (!(";$Path;".ToLower() -like "*;$BinDir;*".ToLower())) { [Environment]::SetEnvironmentVariable('Path', "$Path;$BinDir", $User) }
-if (!(";$Env:Path;".ToLower() -like "*;$BinDir;*".ToLower())) { $Env:Path += ";$BinDir" }
+[Environment]::SetEnvironmentVariable('Path', (Add-KprintToPath $Path), $User)
+$Env:Path = Add-KprintToPath $Env:Path
 
 Write-Output "kprint was installed successfully to $KprintExe"
 Write-Output "Run 'kprint --help' to get started"

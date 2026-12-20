@@ -122,7 +122,7 @@ ln -sf "kprint${exe_suffix}" "${alias_exe}"
 rm "${zip}"
 
 echo "kprint was installed successfully to ${exe}"
-if command -v kprint >/dev/null; then
+if [ "$(command -v kprint || true)" = "${exe}" ]; then
 	echo "Run 'kprint --help' to get started"
 else
 	case "${SHELL}" in

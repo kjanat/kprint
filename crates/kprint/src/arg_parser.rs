@@ -1139,6 +1139,14 @@ mod test {
   }
 
   #[test]
+  fn invalid_plugins_fail_before_reading_stdin_files() {
+    // The default reader panics if anything tries to read it.
+    let args = to_string_args(vec!["fmt", "--stdin-files", "--plugins", "test.wasm", "--definitely-invalid"]);
+    let err = parse_args(args, TestStdInReader::default()).err().unwrap();
+    assert!(err.to_string().contains("--definitely-invalid"));
+  }
+
+  #[test]
   fn stdin_files_arg() {
     let stdin_reader = TestStdInReader::from("/file1.txt\n\n/sub dir/file 2.txt\n");
     let args = parse_args(vec!["".to_string(), "fmt".to_string(), "--stdin-files".to_string()], stdin_reader).unwrap();

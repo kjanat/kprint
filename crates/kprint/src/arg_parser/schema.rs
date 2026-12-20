@@ -272,14 +272,14 @@ impl Settings {
 
 impl FilesValues<'_> {
   fn patterns(&self, settings: &Settings, reader: &impl StdInReader) -> Result<FilePatternArgs> {
+    if self.files.is_none_or(Vec::is_empty) {
+      validate_plugin_args_when_no_files(&settings.plugins)?;
+    }
     let patterns = if *self.stdin_files {
       Some(reader.read_non_empty_lines()?)
     } else {
       self.files.cloned().map(path_strings)
     };
-    if patterns.as_ref().is_none_or(Vec::is_empty) {
-      validate_plugin_args_when_no_files(&settings.plugins)?;
-    }
     let overrides = |paths: &Vec<PathBuf>| (!paths.is_empty()).then(|| path_strings(paths.clone()));
     Ok(FilePatternArgs {
       only_staged: *self.staged,
