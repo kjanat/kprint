@@ -137,7 +137,22 @@ jobs:
       targets: ${{ needs.plan.outputs.targets }}
       profile: release
       ref: ${{ needs.plan.outputs.ref }}
-      version: ${{ needs.plan.outputs.version }}
+  publish-cargo:
+    if: github.repository_id == '1092062077' && false
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: dsherret/rust-toolchain-file@3551321aa44dd44a0393eb3b6bdfbc5d25ecf621 # v1
+      - id: auth
+        uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1
+      - name: Cargo publish
+        working-directory: crates/kprint
+        env:
+          DRY_RUN: ${{ inputs.dry_run && '1' || '' }}
+          CARGO_REGISTRY_TOKEN: "${{ steps.auth.outputs.token }}"
+        run: cargo publish ${DRY_RUN:+--dry-run}
   publish-aur:
     name: AUR ${{ matrix.package }}
     needs: plan
@@ -254,18 +269,26 @@ jobs:
           npm config set registry http://localhost:4873/
           npm config set //localhost:4873/:_authToken dummy-token
       - name: Publish packages to Verdaccio
+        env: { CHANNEL: "${{ needs.plan.outputs.channel }}" }
         run: |
           for tarball in deployment/npm/tarballs/*.tgz; do
             npm publish "${tarball}" --registry http://localhost:4873/ --tag ci
           done
           version="$(npm view @kprint/kprint@ci version --registry http://localhost:4873/)"
-          echo "KPRINT_VERSION=${version}" >> "${GITHUB_ENV}"
+          binary_version="${version}"
+          if [[ "${CHANNEL}" == nightly ]]; then
+            binary_version="$(sh .github/scripts/workspace-version.sh)"
+          fi
+          {
+            echo "KPRINT_VERSION=${version}"
+            echo "KPRINT_BINARY_VERSION=${binary_version}"
+          } >> "${GITHUB_ENV}"
       - name: Create the test projects
         run: mkdir -p "${RUNNER_TEMP}/npm-test" "${RUNNER_TEMP}/readonly-test"
       - name: Test npm install kprint
         working-directory: ${{ runner.temp }}/npm-test
         env:
-          EXPECTED_VERSION: "kprint ${{ env.KPRINT_VERSION }}"
+          EXPECTED_VERSION: "kprint ${{ env.KPRINT_BINARY_VERSION }}"
           PKG: "@kprint/kprint@${{ env.KPRINT_VERSION }}"
         run: |
           npm init -y && npm install "${PKG}"
@@ -290,7 +313,7 @@ jobs:
           node node_modules/@kprint/kprint/bin.cjs -v
       - name: Test npm global install kprint
         env:
-          EXPECTED_VERSION: "kprint ${{ env.KPRINT_VERSION }}"
+          EXPECTED_VERSION: "kprint ${{ env.KPRINT_BINARY_VERSION }}"
           PKG: "@kprint/kprint@${{ env.KPRINT_VERSION }}"
         run: |
           npm install -g "${PKG}"
@@ -316,7 +339,7 @@ jobs:
           npm uninstall -g @kprint/kprint
       - name: Test npm global install kprint (--ignore-scripts)
         env:
-          EXPECTED_VERSION: "kprint ${{ env.KPRINT_VERSION }}"
+          EXPECTED_VERSION: "kprint ${{ env.KPRINT_BINARY_VERSION }}"
           PKG: "@kprint/kprint@${{ env.KPRINT_VERSION }}"
         run: |
           npm install -g --ignore-scripts "${PKG}"

@@ -89,7 +89,6 @@ jobs:
       targets: ${{ needs.plan.outputs.targets }}
       profile: release
       ref: ${{ needs.plan.outputs.ref }}
-      version: ${{ needs.plan.outputs.version }}
 
   npm:
     name: npm (pkg.pr.new)

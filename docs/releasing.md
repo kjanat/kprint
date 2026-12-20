@@ -1,6 +1,6 @@
 # Releasing kprint
 
-Stable releases start in Beepboop's `main` stream, through its dashboard or CLI. The stream publishes 16 platform packages, `@kprint/kprint`, `@kjanat/fmt`, and the GitHub release. The repository publishes no releases to crates.io.
+Stable releases start in Beepboop's `main` stream, through its dashboard or CLI. The stream publishes 16 platform packages, `@kprint/kprint`, `@kjanat/fmt`, and the GitHub release. The Beepboop release stream does not publish to crates.io.
 
 1. Add release notes under `## [Unreleased]` in `CHANGELOG.md` before choosing a version or bump in Beepboop. The version PR dates the notes, updates the comparison links and CLI examples, bumps `workspace.package.version` in the root `Cargo.toml`, and regenerates `Cargo.lock`.
 2. Review that PR and its checks, then merge it manually. Approve promotion in Beepboop for the prepared source commit.
@@ -11,7 +11,7 @@ Stable releases start in Beepboop's `main` stream, through its dashboard or CLI.
 
 The `release.published` event runs Docker, Homebrew, Scoop, and AUR distribution. It does not start a second npm publication. Scheduled and manually requested nightlies retain the `nightly` npm tag and Docker path; `preview.yml` keeps its existing preview flow.
 
-All workspace crates inherit the same version. npm packaging reads that version by default. Preview and nightly builds override the workspace version and let Cargo refresh the lockfile during the build. Stable release builds use the prepared lockfile with `--locked`. Stable releases use `latest` and prereleases use `next`.
+All workspace crates inherit the same version. npm packaging reads that version by default. Preview and nightly npm packages add a build suffix to their package version. Their binaries report the version in the workspace manifest. Builds use the checked-in lockfile with `--locked`. Stable releases use `latest` and prereleases use `next`.
 
 ## Retrying a failed release
 

@@ -16,11 +16,6 @@ on:
         required: false
         type: string
         default: ""
-      version:
-        description: The version the binary reports (ex. a nightly's), instead of the Cargo workspace version.
-        required: false
-        type: string
-        default: ""
 
 permissions: { contents: read }
 
@@ -38,7 +33,6 @@ jobs:
       TARGET: ${{ matrix.target }}
       BUILD: ${{ matrix.build }}
       PROFILE: ${{ inputs.profile }}
-      BUILD_VERSION: ${{ inputs.version }}
       GLIBC: ${{ matrix.glibc }}
       IMAGE: ${{ matrix.image }}
       CARGO_INCREMENTAL: 0
@@ -49,9 +43,6 @@ jobs:
         with: { ref: "${{ inputs.ref || github.sha }}", persist-credentials: false }
       - uses: dsherret/rust-toolchain-file@3551321aa44dd44a0393eb3b6bdfbc5d25ecf621 # v1
         if: matrix.build != 'freebsd-vm'
-      - name: Set the workspace version
-        if: inputs.version != '' && matrix.build != 'freebsd-vm'
-        run: sh .github/scripts/workspace-version.sh "${BUILD_VERSION}"
       # a cache saved for a tag is only restored for that tag, so a release
       # would just push the caches branches restore out of the 10 GB limit
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
@@ -78,7 +69,7 @@ jobs:
         if: matrix.build == 'freebsd-vm'
         uses: vmactions/freebsd-vm@811efaaac0668df8bfb8308c3ec997b5ab50037b # v1.6.0
         with:
-          envs: PROFILE BUILD_VERSION
+          envs: PROFILE
           release: "14.4"
           arch: x86_64
           mem: 8192
@@ -97,13 +88,8 @@ jobs:
             release=''
             [ "${PROFILE}" = release ] && release=--release
             rustup show active-toolchain
-            lock_flag=--locked
-            if [ -n "${BUILD_VERSION:-}" ]; then
-              lock_flag=''
-              sh .github/scripts/workspace-version.sh "${BUILD_VERSION}"
-            fi
-            cargo build -p kprint -p test-process-plugin ${lock_flag:+"$lock_flag"} --target "${target}" ${release}
-            cargo test ${lock_flag:+"$lock_flag"} --target "${target}" --all-features ${release}
+            cargo build -p kprint -p test-process-plugin --locked --target "${target}" ${release}
+            cargo test --locked --target "${target}" --all-features ${release}
             sh .github/scripts/freebsd-smoke.sh "target/${target}/${PROFILE}/kprint"
             if [ "${PROFILE}" = release ]; then
               # the binary is all packaging needs, so it's all that's copied back
