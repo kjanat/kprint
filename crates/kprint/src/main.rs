@@ -2,22 +2,13 @@
 #![deny(clippy::print_stdout)]
 #![deny(clippy::unused_async)]
 
-use anyhow::Result;
-use environment::RealEnvironmentOptions;
 use kprint::arg_parser;
-use kprint::environment;
 use kprint::plugins;
-use kprint::run_cli;
-use kprint::utils;
 use kprint_process_plugin::setup_exit_process_panic_hook;
-use run_cli::AppError;
-use std::rc::Rc;
-use utils::LogLevel;
-use utils::RealStdInReader;
 
-fn main() {
+fn main() -> std::process::ExitCode {
   setup_exit_process_panic_hook();
-  // dprint compiles wasm plugins in a child process of itself so it can kill a
+  // kprint compiles wasm plugins in a child process of itself so it can kill a
   // compile that stalls (see compile_worker.rs)
   if std::env::args_os().nth(1).is_some_and(|arg| arg == plugins::WASM_COMPILE_WORKER_ARG) {
     let args = std::env::args_os().skip(2).collect::<Vec<_>>();
@@ -32,23 +23,11 @@ fn main() {
     .thread_stack_size(crate::plugins::WASM_PLUGIN_THREAD_STACK_SIZE)
     .build()
     .unwrap();
-  rt.block_on(async move {
-    match run().await {
-      Ok(_) => {}
-      Err((err, log_level)) => {
-        if log_level != LogLevel::Silent {
-          let result = format!("{:#}", err.inner);
-          #[allow(clippy::print_stderr)]
-          if !result.is_empty() {
-            eprintln!("{}", result);
-          }
-        }
-        // exiting skips destructors, so kill the owned children here
-        kprint_owned_child::kill_all_owned_children();
-        std::process::exit(err.exit_code);
-      }
-    }
-  });
+  let status = rt.block_on(arg_parser::run(std::env::args_os().skip(1)));
+  if status != 0 {
+    kprint_owned_child::kill_all_owned_children();
+  }
+  std::process::ExitCode::from(u8::try_from(status).unwrap_or(1))
 }
 
 /// Child processes run in process groups of their own (see `OwnedChild`), so
@@ -71,20 +50,4 @@ fn kill_owned_children_on_termination() {
       std::process::exit(128 + signal);
     }
   });
-}
-
-async fn run() -> Result<(), (AppError, LogLevel)> {
-  let args = arg_parser::parse_args(std::env::args().collect(), RealStdInReader).map_err(|err| (err.into(), LogLevel::Info))?;
-
-  let environment = kprint::environment::create_real_environment(RealEnvironmentOptions {
-    log_level: args.log_level,
-    is_stdout_machine_readable: args.is_stdout_machine_readable(),
-  })
-  .map_err(|err| (err.into(), args.log_level))?;
-  let plugin_cache = plugins::PluginCache::new(environment.clone());
-  let plugin_resolver = Rc::new(plugins::PluginResolver::new(environment.clone(), plugin_cache));
-
-  let result = run_cli::run_cli(&args, &environment, &plugin_resolver).await;
-  plugin_resolver.clear_and_shutdown_initialized().await;
-  result.map_err(|err| (err.into(), args.log_level))
 }

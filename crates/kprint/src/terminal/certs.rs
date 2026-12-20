@@ -40,7 +40,7 @@ fn load_cert_info(
 ) -> Result<CertInfo, RootCertStoreLoadError> {
   Ok(CertInfo {
     ca_stores: parse_ca_stores(read_env_var)?,
-    ca_file: match read_env_var("DPRINT_CERT") {
+    ca_file: match read_env_var("KPRINT_CERT") {
       Some(ca_file) if !ca_file.trim().is_empty() => {
         let certs = load_certs_from_file(&ca_file, read_file_bytes)?;
         Some(certs)
@@ -90,7 +90,7 @@ fn load_store(logger: &Logger, store: CaStore, root_cert_store: &mut RootCertSto
 }
 
 fn parse_ca_stores(read_env_var: &impl Fn(&str) -> Option<String>) -> Result<Vec<CaStore>, RootCertStoreLoadError> {
-  let Some(env_ca_store) = read_env_var("DPRINT_TLS_CA_STORE") else {
+  let Some(env_ca_store) = read_env_var("KPRINT_TLS_CA_STORE") else {
     return Ok(vec![CaStore::Mozilla, CaStore::System]);
   };
 
@@ -142,7 +142,7 @@ mod test {
     ];
     for (input, expected) in test_cases {
       let actual = parse_ca_stores(&move |var_name| {
-        assert_eq!(var_name, "DPRINT_TLS_CA_STORE");
+        assert_eq!(var_name, "KPRINT_TLS_CA_STORE");
         Some(input.to_string())
       });
       assert_eq!(actual, expected);
@@ -198,8 +198,8 @@ MNf4EgWfK+tZMnuqfpfO9740KzfcVoMNo4QJD4yn5YxroUOO/Azi
   fn loads_cert_info() {
     let info = load_cert_info(
       &|var| match var {
-        "DPRINT_TLS_CA_STORE" => Some("mozilla".to_string()),
-        "DPRINT_CERT" => Some("path.pem".to_string()),
+        "KPRINT_TLS_CA_STORE" => Some("mozilla".to_string()),
+        "KPRINT_CERT" => Some("path.pem".to_string()),
         _ => None,
       },
       &|path| {

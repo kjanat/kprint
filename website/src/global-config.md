@@ -24,7 +24,7 @@ This creates a `kprint.jsonc` file in your system's configuration directory. The
 
 The CLI reads `kprint.toml`, `kprint.jsonc` or `kprint.json` from that directory, and falls back to `dprint.toml`, `dprint.jsonc` or `dprint.json`.
 
-You can customize the global config directory by setting the `DPRINT_CONFIG_DIR` environment variable.
+You can customize the global config directory by setting the `KPRINT_CONFIG_DIR` environment variable.
 
 ## Editor settings
 
@@ -40,7 +40,7 @@ To limit project commands and external process plugins to workspace files, put t
 }
 ```
 
-On Linux the usual path is `~/.config/dprint/settings.json`. On Windows it's `%APPDATA%\dprint\settings.json`. On macOS use the global configuration directory above. If you set `DPRINT_CONFIG_DIR`, kprint reads `settings.json` directly from that directory. The file is optional and accepts JSON with comments. kprint only reads it. Project and remote configurations cannot override these settings. They do not affect `kprint fmt`.
+On Linux the usual path is `~/.config/dprint/settings.json`. On Windows it's `%APPDATA%\dprint\settings.json`. On macOS use the global configuration directory above. If you set `KPRINT_CONFIG_DIR`, kprint reads `settings.json` directly from that directory. The file is optional and accepts JSON with comments. kprint only reads it. Project and remote configurations cannot override these settings. They do not affect `kprint fmt`.
 
 ### Defaults
 
@@ -103,7 +103,7 @@ Edit your global configuration file:
 kprint config edit --global
 ```
 
-The editor to use for the global config follows the same rules as [Editing Config via CLI](/config#editing-config-via-cli) (set the `DPRINT_EDITOR` environment variable to customize it)
+The editor to use for the global config follows the same rules as [Editing Config via CLI](/config#editing-config-via-cli) (set the `KPRINT_EDITOR` environment variable to customize it)
 
 ## Using the Global Configuration
 

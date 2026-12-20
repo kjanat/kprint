@@ -1050,7 +1050,7 @@ mod test {
   /// other tests running in this one (ex. in other modules) and keep them from
   /// spawning more. Otherwise this runs the test in one and checks it passed.
   fn in_own_process(test_name: &str) -> bool {
-    const TEST_ENV_VAR: &str = "DPRINT_OWNED_CHILD_TEST";
+    const TEST_ENV_VAR: &str = "KPRINT_OWNED_CHILD_TEST";
     if std::env::var(TEST_ENV_VAR).as_deref() == Ok(test_name) {
       return true;
     }

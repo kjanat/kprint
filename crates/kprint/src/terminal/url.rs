@@ -118,9 +118,11 @@ impl<TProxyUrlProvider: ProxyProvider> AgentStore<TProxyUrlProvider> {
       });
 
       #[allow(clippy::disallowed_methods)]
-      let root_store = Arc::new(get_root_cert_store(&self.logger, &|env_var| std::env::var(env_var).ok(), &|file_path| {
-        std::fs::read(file_path)
-      })?);
+      let root_store = Arc::new(get_root_cert_store(
+        &self.logger,
+        &|env_var| kprint_platform::environment::read_env(env_var, |key| std::env::var(key).ok()),
+        &|file_path| std::fs::read(file_path),
+      )?);
       let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
       let mut config = rustls::ClientConfig::builder_with_provider(provider.clone())
         .with_safe_default_protocol_versions()?
@@ -245,7 +247,7 @@ impl UnsafelyIgnoreCertificates {
   }
 
   pub fn from_env() -> Option<Self> {
-    let var = std::env::var_os("DPRINT_IGNORE_CERTS")?;
+    let var = kprint_platform::environment::read_env("KPRINT_IGNORE_CERTS", |key| std::env::var_os(key))?;
     if var == "1" {
       Some(Self::new(Vec::new()))
     } else {

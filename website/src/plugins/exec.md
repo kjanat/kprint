@@ -137,8 +137,7 @@ to run an allowlisted program.
 
 A nested configuration file with `"inherit": true` inherits the remote commands its ancestor allowed, unless it specifies `"playWithFire"` itself: then it only inherits the ones that allows, and what its ancestor's local configuration files specified in their place (ex. their own `"commands"` or `"cwd"`).
 
-The former `DPRINT_BUILTIN_EXEC` switch has been removed. Setting it to `0` has no
-effect. Local or self-hosted manifests identifying the external exec plugin are
+Local or self-hosted manifests identifying the external exec plugin are
 rejected; replace those entries with `"exec"` and keep the `exec` configuration.
 
 A manifest or cached identity naming `dprint-plugin-exec` is rejected before its

@@ -948,7 +948,7 @@ mod test {
       })
       .initialize()
       .build();
-    environment.set_env_var("DPRINT_WASM_FORMAT_ENGINE", Some("interpreter"));
+    environment.set_env_var("KPRINT_WASM_FORMAT_ENGINE", Some("interpreter"));
     environment.write_file(".gitignore", "gitignored_file.txt\ngitignored_dir").unwrap();
 
     environment.clone().run_in_runtime(async move {
@@ -1394,7 +1394,7 @@ mod test {
       })
       .initialize()
       .build();
-    environment.set_env_var("DPRINT_WASM_FORMAT_ENGINE", Some("interpreter"));
+    environment.set_env_var("KPRINT_WASM_FORMAT_ENGINE", Some("interpreter"));
 
     environment.clone().run_in_runtime(async move {
       let (backend, recv_task, test_client) = setup_backend(environment.clone());
@@ -1455,7 +1455,7 @@ mod test {
       })
       .initialize()
       .build();
-    environment.set_env_var("DPRINT_WASM_FORMAT_ENGINE", Some("interpreter"));
+    environment.set_env_var("KPRINT_WASM_FORMAT_ENGINE", Some("interpreter"));
 
     environment.clone().run_in_runtime(async move {
       let (backend, recv_task, test_client) = setup_backend(environment.clone());
@@ -1530,7 +1530,7 @@ mod test {
       })
       .initialize()
       .build();
-    environment.set_env_var("DPRINT_WASM_FORMAT_ENGINE", Some("interpreter"));
+    environment.set_env_var("KPRINT_WASM_FORMAT_ENGINE", Some("interpreter"));
 
     environment.clone().run_in_runtime(async move {
       // pass the override config path
@@ -1954,7 +1954,7 @@ done
     let environment = TestEnvironmentBuilder::with_initialized_remote_wasm_and_process_plugin()
       .write_file("/settings/settings.json", r#"{"editor":{"requireWorkspace":true}}"#)
       .build();
-    environment.set_env_var("DPRINT_CONFIG_DIR", Some("/settings"));
+    environment.set_env_var("KPRINT_CONFIG_DIR", Some("/settings"));
     environment.run_in_runtime(bounded(async {
       let (backend, handler, _) = setup_backend(environment.clone());
       backend

@@ -15,7 +15,7 @@
 //!   CPU time it's given, and gives up once the compile as a whole does
 //!   (waiting for a worker slot included), however slowly the CPU time
 //!   increases. That time grows with the module, up to [`MAX_TOTAL_WALL`]
-//!   unless `DPRINT_WASM_COMPILE_TIMEOUT` gives another,
+//!   unless `KPRINT_WASM_COMPILE_TIMEOUT` gives another,
 //! - kills it once nothing waits for it anymore, or what it's for has to be
 //!   done (see [`CompileControl`]),
 //!
@@ -33,7 +33,7 @@
 //! When a worker can't be started (ex. the dprint executable can't be found
 //! or the OS refuses to contain the process), compiling fails rather than
 //! running in the dprint process, where nothing could stop it. Only setting
-//! `DPRINT_WASM_COMPILE_WORKER=0` does that. A worker stuck in uninterruptible
+//! `KPRINT_WASM_COMPILE_WORKER=0` does that. A worker stuck in uninterruptible
 //! kernel I/O can also take a moment to go once it's killed.
 
 use std::ffi::OsString;
@@ -68,11 +68,11 @@ use crate::plugins::CompilationResult;
 pub const COMPILE_WORKER_ARG: &str = "__compile-wasm-plugin";
 const UNOPTIMIZED_ARG: &str = "--unoptimized";
 /// Set to `0` to set up wasm plugins in the dprint process itself, unsupervised.
-const WORKER_ENV_VAR: &str = "DPRINT_WASM_COMPILE_WORKER";
+const WORKER_ENV_VAR: &str = "KPRINT_WASM_COMPILE_WORKER";
 /// Set to a number of seconds to give a compile that long in all (see
 /// [`Limits::total_wall`]) instead of what its size gives it, up to
 /// [`MAX_TOTAL_WALL`].
-const TIMEOUT_ENV_VAR: &str = "DPRINT_WASM_COMPILE_TIMEOUT";
+const TIMEOUT_ENV_VAR: &str = "KPRINT_WASM_COMPILE_TIMEOUT";
 const MAX_ATTEMPTS: usize = 3;
 
 /// The most time a compile gets in all, however large the module, unless
@@ -133,7 +133,7 @@ enum CompileMode {
   /// In a worker process dprint supervises.
   Supervised,
   /// In the dprint process, which nothing can stop once it starts. Only when
-  /// asked for with `DPRINT_WASM_COMPILE_WORKER=0`.
+  /// asked for with `KPRINT_WASM_COMPILE_WORKER=0`.
   InProcess,
 }
 
@@ -1731,7 +1731,7 @@ mod test {
       assert_eq!(
         environment.take_stderr_messages(),
         vec![format!(
-          "Ignoring DPRINT_WASM_COMPILE_TIMEOUT={}, as it isn't a number of seconds above 0.",
+          "Ignoring KPRINT_WASM_COMPILE_TIMEOUT={}, as it isn't a number of seconds above 0.",
           value
         )]
       );
@@ -1752,7 +1752,7 @@ mod test {
         assert_eq!(
           environment.take_stderr_messages(),
           vec![format!(
-            "Ignoring DPRINT_WASM_COMPILE_TIMEOUT={}, as it's more seconds than can be waited for.",
+            "Ignoring KPRINT_WASM_COMPILE_TIMEOUT={}, as it's more seconds than can be waited for.",
             value
           )],
           "{}",
@@ -1883,7 +1883,7 @@ mod test {
     })
   }
 
-  const OPT_OUT: &str = "kprint compiles a plugin in a separate process, so it can stop a compile that hangs. To compile it in the kprint process instead, where nothing can stop it, set DPRINT_WASM_COMPILE_WORKER=0.";
+  const OPT_OUT: &str = "kprint compiles a plugin in a separate process, so it can stop a compile that hangs. To compile it in the kprint process instead, where nothing can stop it, set KPRINT_WASM_COMPILE_WORKER=0.";
 
   #[test]
   fn fails_rather_than_compiles_in_process_when_the_executable_isnt_found() {

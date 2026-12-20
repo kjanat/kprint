@@ -719,7 +719,7 @@ impl UrlDownloader for TestEnvironment {
 
 impl kprint_platform::environment::EnvironmentVariables for TestEnvironment {
   fn env_var(&self, name: &str) -> Option<OsString> {
-    self.sys.env_var_os(name)
+    kprint_platform::environment::read_env(name, |key| self.sys.env_var_os(key))
   }
 }
 

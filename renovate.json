@@ -24,7 +24,7 @@
       "matchManagers": ["cargo"],
       "matchUpdateTypes": ["minor", "patch"],
       "matchJsonata": ["$not(isBreaking = true) and $not(isVulnerabilityAlert = true)"],
-      "matchPackageNames": ["clap", "clap_*", "console", "crossterm", "dirs", "dunce", "signal-hook", "sysinfo", "which", "winreg"],
+      "matchPackageNames": ["fujo", "fujo-*", "console", "crossterm", "dirs", "dunce", "signal-hook", "sysinfo", "which", "winreg"],
       "groupName": "Rust CLI and platform",
       "groupSlug": "rust-cli-platform"
     },

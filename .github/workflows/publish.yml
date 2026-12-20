@@ -294,7 +294,7 @@ jobs:
           npm init -y
           npm install "@kprint/kprint@${KPRINT_VERSION}"
           rm -f node_modules/@kprint/kprint/kprint*
-          DPRINT_SIMULATED_READONLY_FILE_SYSTEM=1 node node_modules/@kprint/kprint/bin.cjs -v
+          KPRINT_SIMULATED_READONLY_FILE_SYSTEM=1 node node_modules/@kprint/kprint/bin.cjs -v
       - name: Test npm global install kprint
         run: |
           EXPECTED_VERSION="kprint ${KPRINT_VERSION}"
