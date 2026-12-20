@@ -97,8 +97,7 @@ impl CliArgs {
   pub fn config_discovery(&self, env: &impl Environment) -> ConfigDiscovery {
     match self.config_discovery {
       Some(value) => value,
-      None => env
-        .env_var(schema::DISCOVERY_ENV)
+      None => kprint_platform::environment::read_env(schema::DISCOVERY_ENV, |key| env.env_var(key))
         .as_ref()
         .and_then(|value| value.to_str())
         .and_then(|value| ConfigDiscovery::from_str(value).ok())
@@ -486,7 +485,8 @@ fn parse_invocation(tokens: Vec<std::ffi::OsString>, reader: impl StdInReader + 
       let (tokens, options) = expanded.context("Missing expanded help arguments")?;
       let text = fujo::help::root_help(program, &schema::help_options(&HelpScope::All, width));
       let help = plugin_cli.insert(schema::plugin_help(reader, request.clone(), text));
-      let args = std::iter::once("plugin-help".into()).chain(tokens.into_iter().filter(|t| t != "--help=all"));
+      let skip = usize::from(tokens.first().is_some_and(|t| t == "help"));
+      let args = std::iter::once("plugin-help".into()).chain(tokens.into_iter().skip(skip).filter(|t| t != "--help=all"));
       help.inspect_os(args, options)
     }
     other => other,

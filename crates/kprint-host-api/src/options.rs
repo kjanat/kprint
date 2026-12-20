@@ -59,8 +59,7 @@ pub trait ConfigOptions {
   }
   fn config_discovery(&self, environment: &dyn EnvironmentVariables) -> ConfigDiscovery {
     self.discovery_override().unwrap_or_else(|| {
-      environment
-        .env_var("KPRINT_CONFIG_DISCOVERY")
+      crate::environment::read_env("KPRINT_CONFIG_DISCOVERY", |key| environment.env_var(key))
         .as_ref()
         .and_then(|value| value.to_str())
         .and_then(|value| value.parse().ok())

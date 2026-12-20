@@ -70,6 +70,11 @@ fn discovery_uses_the_canonical_name_before_the_legacy_fallback() {
   assert_eq!(legacy.status.code(), Some(10), "{legacy:?}");
   let message = String::from_utf8(legacy.stderr).unwrap();
   assert!(message.contains("--config-discovery") && !message.contains("DPRINT_"));
+  for blank in ["", "  "] {
+    let output = cmd.env("KPRINT_CONFIG_DISCOVERY", blank).output().unwrap();
+    assert_eq!(output.status.code(), Some(10), "{output:?}");
+    assert_eq!(output.stderr, message.as_bytes());
+  }
   let preferred = cmd.env("KPRINT_CONFIG_DISCOVERY", "false").output().unwrap();
   assert_eq!(preferred.status.code(), Some(11), "{preferred:?}");
 }
@@ -84,8 +89,8 @@ fn plugin_documentation_is_opt_in() {
   )
   .unwrap();
   std::fs::write(project.path().join("kprint.json"), r#"{"plugins":["./test.wasm"]}"#).unwrap();
-  for args in [vec![], vec!["--help"], vec!["-h"], vec!["help"], vec!["--help=all"]] {
-    let expanded = args == ["--help=all"];
+  for args in [vec![], vec!["--help"], vec!["-h"], vec!["help"], vec!["--help=all"], vec!["help", "--help=all"]] {
+    let expanded = args.contains(&"--help=all");
     let output = cli()
       .current_dir(project.path())
       .env("HTTPS_PROXY", "http://127.0.0.1:1")

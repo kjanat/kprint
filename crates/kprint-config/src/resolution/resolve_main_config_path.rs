@@ -404,7 +404,7 @@ fn resolve_mac_system_config_dir(environment: &impl Environment) -> Option<PathB
 }
 
 fn resolve_env_var_folder(environment: &impl crate::environment::EnvironmentVariables, name: &str) -> Option<OsString> {
-  environment.env_var(name).filter(|f| !f.is_empty())
+  kprint_platform::environment::read_env(name, |key| environment.env_var(key)).filter(|f| !f.is_empty())
 }
 
 fn resolve_or_create_folder(environment: &impl crate::environment::FileSystemEnvironment, path: impl AsRef<Path>) -> std::io::Result<CanonicalizedPathBuf> {
@@ -642,6 +642,17 @@ mod tests {
 
     let result = resolve_mac_system_config_dir(&env);
     assert_eq!(result, Some(PathBuf::from("/home/.config")));
+  }
+
+  #[test]
+  fn exact_host_retains_legacy_config_dir() {
+    struct ExactHost;
+    impl crate::environment::EnvironmentVariables for ExactHost {
+      fn env_var(&self, name: &str) -> Option<OsString> {
+        (name == "DPRINT_CONFIG_DIR").then(|| "/user".into())
+      }
+    }
+    assert_eq!(resolve_env_var_folder(&ExactHost, "KPRINT_CONFIG_DIR"), Some("/user".into()));
   }
 
   #[test]

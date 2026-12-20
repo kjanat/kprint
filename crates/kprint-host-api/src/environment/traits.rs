@@ -235,7 +235,7 @@ pub trait EnvironmentVariables {
 
   /// Identify a fallback in diagnostics without advertising obsolete variable names.
   fn env_var_with_label(&self, name: &'static str) -> Option<(std::borrow::Cow<'static, str>, OsString)> {
-    self.env_var(name).map(|value| (name.into(), value))
+    super::read_env_with_label(name, |key| self.env_var(key))
   }
 }
 
