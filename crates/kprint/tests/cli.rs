@@ -61,22 +61,36 @@ fn silent_config_failure_preserves_exit_code_and_clean_streams() {
 }
 
 #[test]
-fn discovery_uses_the_canonical_name_before_the_legacy_fallback() {
+#[allow(clippy::disallowed_methods, reason = "The child process reads a real configuration and plugin")]
+fn invalid_inherited_discovery_warns_and_preserves_explicit_config() {
+  let project = tempfile::tempdir().unwrap();
+  std::fs::copy(
+    concat!(env!("CARGO_MANIFEST_DIR"), "/../test-plugin/test_plugin.wasm"),
+    project.path().join("test.wasm"),
+  )
+  .unwrap();
+  std::fs::write(project.path().join("custom.json"), r#"{"plugins":["./test.wasm"]}"#).unwrap();
   let mut cmd = cli();
   cmd
-    .args(["fmt", "--stdin", "ts", "-c", "./missing-kprint-test-config.toml"])
+    .current_dir(project.path())
+    .env("KPRINT_CACHE_DIR", project.path().join("cache"))
+    .args(["fmt", "--stdin", "txt", "-c", "./custom.json"])
     .env("DPRINT_CONFIG_DISCOVERY", "invalid");
   let legacy = cmd.output().unwrap();
-  assert_eq!(legacy.status.code(), Some(10), "{legacy:?}");
+  assert!(legacy.status.success(), "{legacy:?}");
   let message = String::from_utf8(legacy.stderr).unwrap();
-  assert!(message.contains("--config-discovery") && !message.contains("DPRINT_"));
+  assert!(message.contains("Ignoring invalid KPRINT_CONFIG_DISCOVERY") && !message.contains("DPRINT_"));
   for blank in ["", "  "] {
     let output = cmd.env("KPRINT_CONFIG_DISCOVERY", blank).output().unwrap();
-    assert_eq!(output.status.code(), Some(10), "{output:?}");
+    assert!(output.status.success(), "{output:?}");
     assert_eq!(output.stderr, message.as_bytes());
   }
   let preferred = cmd.env("KPRINT_CONFIG_DISCOVERY", "false").output().unwrap();
-  assert_eq!(preferred.status.code(), Some(11), "{preferred:?}");
+  assert!(preferred.status.success() && preferred.stderr.is_empty(), "{preferred:?}");
+  let quiet = cmd.env("KPRINT_CONFIG_DISCOVERY", "invalid").args(["--log-level", "error"]).output().unwrap();
+  assert!(quiet.status.success() && quiet.stderr.is_empty(), "{quiet:?}");
+  let invalid_flag = cmd.arg("--config-discovery=invalid").output().unwrap();
+  assert_eq!(invalid_flag.status.code(), Some(10), "{invalid_flag:?}");
 }
 
 #[test]
@@ -193,5 +207,36 @@ exts = ["rs"]
       .lines()
       .any(|line| line.split_whitespace().eq(["exec", "https://dprint.kjanat.dev/plugins/exec/"])),
     "{help}"
+  );
+}
+
+#[test]
+fn conflicting_install_flags_exit_with_stdin_still_open() {
+  use std::process::Stdio;
+  use std::time::Duration;
+  use std::time::Instant;
+
+  let mut child = cli()
+    .args(["install", "--global", "--config-discovery=false", "-c"])
+    .stdin(Stdio::piped())
+    .stderr(Stdio::piped())
+    .spawn()
+    .unwrap();
+  let writer = child.stdin.take().unwrap();
+  let deadline = Instant::now() + Duration::from_secs(10);
+  while child.try_wait().unwrap().is_none() {
+    if Instant::now() >= deadline {
+      let _ = child.kill();
+      let _ = child.wait();
+      panic!("conflicting flags blocked while stdin was open");
+    }
+    std::thread::sleep(Duration::from_millis(10));
+  }
+  let output = child.wait_with_output().unwrap();
+  drop(writer);
+  assert_eq!(output.status.code(), Some(10), "{output:?}");
+  assert!(
+    String::from_utf8_lossy(&output.stderr).contains("--global conflicts with --config-discovery"),
+    "{output:?}"
   );
 }

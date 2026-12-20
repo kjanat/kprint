@@ -413,9 +413,16 @@ pub async fn run(argv: impl IntoIterator<Item = std::ffi::OsString>) -> i32 {
     options.help = options.help.width(usize::from(size.columns).clamp(40, 120));
   }
   let key = schema::DISCOVERY_ENV;
-  if let Some(value) = kprint_platform::environment::read_env(key, |name| runtime.env(name)) {
-    options.resolve.env.insert(key.into(), ConfigDiscovery::normalize_choice(&value));
-  }
+  let discovery_warning = kprint_platform::environment::read_env(key, |name| runtime.env(name)).and_then(|value| match value.parse::<ConfigDiscovery>() {
+    Ok(_) => {
+      options.resolve.env.insert(key.into(), ConfigDiscovery::normalize_choice(&value));
+      None
+    }
+    Err(_) => Some(format!(
+      "Warning: Ignoring invalid {key} value {value:?}. Expected {}.",
+      ConfigDiscovery::CHOICES.join(", "),
+    )),
+  });
   let output = runtime.output(Default::default());
   if tokens.first().is_some_and(|t| t == "__complete") {
     let reply = complete(&tokens[1..]);
@@ -434,7 +441,7 @@ pub async fn run(argv: impl IntoIterator<Item = std::ffi::OsString>) -> i32 {
       sub_command: SubCommand::Help(text),
       ..
     }) => output.raw_stdout(&text),
-    Ok(args) => run_command(args, &output).await,
+    Ok(args) => run_command(args, &output, discovery_warning.as_deref()).await,
     Err(error) => {
       output.raw_stderr(&format!("{error:#}\n"));
       return 10;
@@ -443,7 +450,8 @@ pub async fn run(argv: impl IntoIterator<Item = std::ffi::OsString>) -> i32 {
   output.exit_code()
 }
 
-async fn run_command(args: CliArgs, output: &fujo::Output) {
+async fn run_command(args: CliArgs, output: &fujo::Output, discovery_warning: Option<&str>) {
+  use crate::environment::OutputEnvironment;
   use crate::environment::RealEnvironmentOptions;
   use crate::environment::create_real_environment;
   use crate::plugins::PluginCache;
@@ -456,6 +464,9 @@ async fn run_command(args: CliArgs, output: &fujo::Output) {
       log_level: args.log_level,
       is_stdout_machine_readable: args.is_stdout_machine_readable(),
     })?;
+    if let Some(warning) = discovery_warning {
+      log_warn!(environment, warning);
+    }
     let cache = PluginCache::new(environment.clone());
     let resolver = Rc::new(PluginResolver::new(environment.clone(), cache));
     let result = run_cli(&args, &environment, &resolver).await;
@@ -543,6 +554,11 @@ pub fn shell_completions(shell: fujo::completion::Shell) -> String {
   fujo::completion::generate(completion_cli().schema(), shell)
 }
 
+enum ParsedConfig {
+  Ready(ConfigArg),
+  Stdin,
+}
+
 /// Resolves the `--config` value, which is either something to read the
 /// configuration file from or the configuration file text itself.
 ///
@@ -559,18 +575,17 @@ pub fn shell_completions(shell: fujo::completion::Shell) -> String {
 /// process substitution) stays a `PathOrUrl` here and is read as a stream
 /// later on, once the environment is available.
 ///
-/// This runs before the sub command is parsed, because parsing that is what
-/// reads stdin, and a conflict over stdin has to be reported without first
-/// draining it.
+/// Validate stdin ownership before building the subcommand. Read the config
+/// only after the subcommand has validated its arguments.
 fn parse_config_arg<TStdInReader: StdInReader>(
   value: &str,
   policy: schema::ConfigInput,
   sources: &fujo::InputSources,
   std_in_reader: &TStdInReader,
-) -> Result<ConfigArg> {
+) -> Result<ParsedConfig> {
   let reads_stdin = names_stdin(value, std_in_reader);
   if !reads_stdin && !is_inline_config(value) {
-    return Ok(ConfigArg::PathOrUrl(value.to_string()));
+    return Ok(ParsedConfig::Ready(ConfigArg::PathOrUrl(value.to_string())));
   }
 
   match policy {
@@ -587,10 +602,10 @@ fn parse_config_arg<TStdInReader: StdInReader>(
   }
 
   if !reads_stdin {
-    return Ok(ConfigArg::Text(ConfigArgText {
+    return Ok(ParsedConfig::Ready(ConfigArg::Text(ConfigArgText {
       text: value.to_string(),
       origin: "<inline config>".to_string(),
-    }));
+    })));
   }
 
   // reading the config from stdin means nothing else can be
@@ -604,6 +619,10 @@ fn parse_config_arg<TStdInReader: StdInReader>(
     ));
   }
 
+  Ok(ParsedConfig::Stdin)
+}
+
+fn read_config_stdin(std_in_reader: &impl StdInReader) -> Result<ConfigArg> {
   let bytes = std_in_reader.read()?;
   let text = String::from_utf8(bytes).context("Failed reading the configuration from stdin as UTF-8.")?;
   if text.trim().is_empty() {
