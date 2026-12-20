@@ -40,7 +40,7 @@ pub async fn upgrade<TEnvironment: Environment>(environment: &TEnvironment) -> R
   let latest_version = &release.tag_name;
   let current_version = environment.cli_version();
   // A build label does not make the executable older than its workspace release.
-  let same_workspace_release = option_env!("KPRINT_BUILD_VERSION") == Some(current_version) && env!("CARGO_PKG_VERSION") == latest_version.as_str();
+  let same_workspace_release = option_env!("KPRINT_BUILD_VERSION") == Some(current_version.as_str()) && env!("CARGO_PKG_VERSION") == latest_version.as_str();
   if current_version == latest_version.as_str() || same_workspace_release {
     log_stdout_info!(environment, "Already on latest version {}", latest_version);
     return Ok(());
