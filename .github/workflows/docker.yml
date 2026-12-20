@@ -49,8 +49,8 @@ jobs:
           set -euo pipefail
           image=ghcr.io/kjanat/kprint
           mapfile -t tags < <(grep -v '^[[:space:]]*$' <<< "${TAGS}")
-          .github/scripts/docker-index.sh "${image}" zips "${tags[@]}"
-          echo "ref=${image}:${tags[0]}" >> "${GITHUB_OUTPUT}"
+          ref="$(.github/scripts/docker-index.sh "${image}" zips "${tags[@]}")"
+          echo "ref=${ref}" >> "${GITHUB_OUTPUT}"
       - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
       - name: Run the image
         env: { REF: "${{ steps.image.outputs.ref }}" }

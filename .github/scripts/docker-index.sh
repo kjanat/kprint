@@ -207,8 +207,8 @@ jq -n --argjson manifests "${manifests}" --arg source "${source_url}" --arg medi
   manifests: $manifests,
   annotations: {"org.opencontainers.image.source": $source}
 }' >"${work}/index.json"
-cat "${work}/index.json"
-oras manifest push "${push_flags[@]}" --media-type "${oci_index}" "${image}:$1" "${work}/index.json"
-for tag in "${@:2}"; do
-	oras tag "${push_flags[@]}" "${image}:$1" "${tag}"
-done
+index_ref="${image}@$(digest "${work}/index.json")"
+cat "${work}/index.json" >&2
+oras manifest push "${push_flags[@]}" --media-type "${oci_index}" "${index_ref}" "${work}/index.json" >&2
+oras tag "${push_flags[@]}" "${index_ref}" "$@" >&2
+printf '%s\n' "${index_ref}"

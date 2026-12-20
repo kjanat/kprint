@@ -58,6 +58,7 @@ jobs:
       - id: plan
         env:
           PR_NUMBER: ${{ github.event.pull_request.number }}
+          LC_ALL: C
         run: |
           set -euo pipefail
           base="$(cargo metadata --locked --no-deps --format-version 1 | jq -er '.packages[] | select(.name == "kprint") | .version')"
@@ -71,7 +72,11 @@ jobs:
           base="${base%%+*}"
           separator=-
           [[ "${base}" == *-* ]] && separator=.
-          version="${base}${separator}${name}.g${sha:0:7}"
+          suffix=".g${sha:0:7}"
+          max_name=$((128 - ${#base} - ${#separator} - ${#suffix}))
+          (( max_name > 0 ))
+          name="${name:0:max_name}"
+          version="${base}${separator}${name}${suffix}"
           # the platforms npm and Docker previews are for, without their tests,
           # which CI runs
           targets="$(jq -c 'map(select(.target | IN(
