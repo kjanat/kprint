@@ -64,12 +64,7 @@
       "prepare": {
         "strategy": "managed",
         "versionLands": "via-version-pr",
-        "versionPrMerge": "manual",
-        "workflow": {
-          "file": "release.yml",
-          "ref": "refs/heads/master",
-          "mode": "dispatch"
-        }
+        "versionPrMerge": "manual"
       },
       "release": {
         "publishWhen": "approved-in-beepboop",

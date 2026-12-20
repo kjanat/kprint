@@ -2,7 +2,7 @@
 
 Stable releases start in Beepboop's `main` stream, through its dashboard or CLI. The stream publishes 16 platform packages, `@kprint/kprint`, `@kjanat/fmt`, and the GitHub release. The Beepboop release stream does not publish to crates.io.
 
-1. Add release notes under `## [Unreleased]` in `CHANGELOG.md` before choosing a version or bump in Beepboop. The version PR dates the notes, updates the comparison links and CLI examples, bumps `workspace.package.version` in the root `Cargo.toml`, and regenerates `Cargo.lock`.
+1. Add release notes under `## [Unreleased]` in `CHANGELOG.md` before choosing a version or bump in Beepboop. The Beepboop GitHub App opens a version PR with the workspace version, `Cargo.lock`, release notes, and updated examples.
 2. Review that PR and its checks, then merge it manually. Approve promotion in Beepboop for the prepared source commit.
 3. Beepboop dispatches `publish.yml` with the execution ID. The workflow verifies the source commit's signature and builds every target in `.github/build-matrix.json` with that commit’s prepared lockfile.
 4. The binary workflow uploads all 16 kprint archives, their 16 dprint compatibility archives, provenance attestations, and `SHASUMS256.txt` to Beepboop's draft release. Missing targets stop publication.
