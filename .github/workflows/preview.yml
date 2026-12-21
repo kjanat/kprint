@@ -54,12 +54,14 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with: { ref: "${{ github.event.pull_request.head.sha || github.sha }}", persist-credentials: false }
+      - run: rustup install
       - id: plan
         env:
           PR_NUMBER: ${{ github.event.pull_request.number }}
+          LC_ALL: C
         run: |
           set -euo pipefail
-          base="$(sed -nE '/^\[workspace\.package\]/,/^\[/s/^version[[:space:]]*=[[:space:]]*"([^"]+)".*/\1/p' Cargo.toml)"
+          base="$(cargo metadata --locked --no-deps --format-version 1 | jq -er '.packages[] | select(.name == "kprint") | .version')"
           sha="$(git rev-parse HEAD)"
           if [[ -n "${PR_NUMBER}" ]]; then
             name="pr-${PR_NUMBER}"
@@ -67,7 +69,14 @@ jobs:
             # a tag can't have a slash, and the version only has [0-9A-Za-z-] identifiers
             name="branch-${GITHUB_REF_NAME//[^[:alnum:]-]/-}"
           fi
-          version="${base}-${name}.g${sha:0:7}"
+          base="${base%%+*}"
+          separator=-
+          [[ "${base}" == *-* ]] && separator=.
+          suffix=".g${sha:0:7}"
+          max_name=$((128 - ${#base} - ${#separator} - ${#suffix}))
+          (( max_name > 0 ))
+          name="${name:0:max_name}"
+          version="${base}${separator}${name}${suffix}"
           # the platforms npm and Docker previews are for, without their tests,
           # which CI runs
           targets="$(jq -c 'map(select(.target | IN(
@@ -76,7 +85,7 @@ jobs:
           )) | .test = false)' .github/build-matrix.json)"
           {
             echo "version=${version}"
-            printf 'docker_tags<<EOF\n%s\nsha-%s\nEOF\n' "${name}" "${sha:0:7}"
+            printf 'docker_tags<<EOF\n%s\nsha-%s\n%s\nEOF\n' "${name}" "${sha:0:7}" "${version}"
             echo "targets=${targets}"
             echo "ref=${sha}"
           } >> "${GITHUB_OUTPUT}"
@@ -89,6 +98,7 @@ jobs:
       targets: ${{ needs.plan.outputs.targets }}
       profile: release
       ref: ${{ needs.plan.outputs.ref }}
+      version: ${{ needs.plan.outputs.version }}
 
   npm:
     name: npm (pkg.pr.new)
@@ -108,7 +118,7 @@ jobs:
       - name: Install the build's dependencies
         run: deno install --entrypoint deployment/npm/build.ts
       - name: Build npm packages
-        run: deno run -A deployment/npm/build.ts "${VERSION}" --zips zips
+        run: deno run -A deployment/npm/build.ts "${VERSION}" --exact-version --zips zips
       - name: Publish to pkg.pr.new
         env:
           PREVIEW_SHA: ${{ needs.plan.outputs.ref }}

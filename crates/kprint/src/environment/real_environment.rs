@@ -63,7 +63,7 @@ pub fn create_real_environment(options: RealEnvironmentOptions) -> Result<RealEn
       progress_bars,
       url_downloader,
     },
-    env!("CARGO_PKG_VERSION"),
+    crate::cli_version(),
   )
 }
 impl kprint_platform::environment::OutputEnvironment for CliServices {

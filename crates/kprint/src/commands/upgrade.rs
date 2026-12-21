@@ -39,7 +39,9 @@ pub async fn upgrade<TEnvironment: Environment>(environment: &TEnvironment) -> R
   let release: Release = serde_json::from_slice(&release_file.content).context("Error reading latest CLI release.")?;
   let latest_version = &release.tag_name;
   let current_version = environment.cli_version();
-  if current_version == latest_version.as_str() {
+  // A build label does not make the executable older than its workspace release.
+  let same_workspace_release = option_env!("KPRINT_BUILD_VERSION") == Some(current_version.as_str()) && env!("CARGO_PKG_VERSION") == latest_version.as_str();
+  if current_version == latest_version.as_str() || same_workspace_release {
     log_stdout_info!(environment, "Already on latest version {}", latest_version);
     return Ok(());
   }

@@ -11,7 +11,7 @@ fn cli() -> Command {
 
 #[test]
 fn version_aliases_keep_the_release_script_contract() {
-  let version = env!("CARGO_PKG_VERSION").trim_end_matches("-kjanat");
+  let version = kprint::cli_version();
   for arg in ["version", "-v", "-V", "--version"] {
     let output = cli()
       .env("KPRINT_CONFIG_DISCOVERY", "invalid")
