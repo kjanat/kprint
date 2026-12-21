@@ -54,7 +54,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with: { ref: "${{ github.event.pull_request.head.sha || github.sha }}", persist-credentials: false }
-      - uses: dsherret/rust-toolchain-file@3551321aa44dd44a0393eb3b6bdfbc5d25ecf621 # v1
+      - run: rustup install
       - id: plan
         env:
           PR_NUMBER: ${{ github.event.pull_request.number }}

@@ -47,7 +47,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with: { ref: "${{ inputs.ref || github.sha }}", persist-credentials: false }
-      - uses: dsherret/rust-toolchain-file@3551321aa44dd44a0393eb3b6bdfbc5d25ecf621 # v1
+      - run: rustup install
         if: matrix.build != 'freebsd-vm'
       # a cache saved for a tag is only restored for that tag, so a release
       # would just push the caches branches restore out of the 10 GB limit
