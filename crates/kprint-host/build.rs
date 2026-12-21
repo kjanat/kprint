@@ -6,14 +6,12 @@ use std::path::PathBuf;
 #[allow(clippy::disallowed_methods)]
 fn main() {
   println!("cargo:rerun-if-changed=build.rs");
-  // Keep alias precedence deterministic when multiple languages share an alias.
-  let languages: BTreeMap<_, _> = linguist::definitions::LANGUAGES.iter().collect();
-  let usable: Vec<_> = languages
+  // Linguist's table is sorted by canonical name, which determines alias precedence.
+  let usable: Vec<_> = linguist::definitions::LANGUAGES
     .iter()
-    .filter_map(|(name, language)| {
+    .filter_map(|language| {
       let extensions: Vec<_> = language
-        .extensions
-        .as_deref()?
+        .extensions?
         .iter()
         .filter_map(|ext| ext.strip_prefix('.'))
         .filter(|ext| {
@@ -23,14 +21,14 @@ fn main() {
               .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-' | b'+'))
         })
         .collect();
-      (!extensions.is_empty()).then_some((name, language, extensions))
+      (!extensions.is_empty()).then_some((language, extensions))
     })
     .collect();
 
   let mut extensions = BTreeMap::new();
   let mut extension_groups = BTreeMap::new();
-  for (name, language, candidates) in &usable {
-    let group = language.group.as_deref().unwrap_or(name);
+  for (language, candidates) in &usable {
+    let group = language.group.unwrap_or(language.name);
     for extension in candidates {
       extension_groups
         .entry(extension.to_ascii_lowercase())
@@ -38,11 +36,11 @@ fn main() {
         .insert(group);
     }
   }
-  for (name, _, candidates) in &usable {
-    extensions.insert(name.to_ascii_lowercase(), candidates);
+  for (language, candidates) in &usable {
+    extensions.insert(language.name.to_ascii_lowercase(), candidates);
   }
-  for (_, language, candidates) in &usable {
-    for alias in language.aliases.as_deref().unwrap_or_default() {
+  for (language, candidates) in &usable {
+    for alias in language.aliases.unwrap_or_default() {
       extensions.entry(alias.to_ascii_lowercase()).or_insert(candidates);
     }
   }
