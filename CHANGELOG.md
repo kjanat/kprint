@@ -5,6 +5,7 @@
 ### Fixed
 
 - `-c=path` now reads the same configuration as `-c path`. For filenames starting with `=`, use `-c==name` or `-c =name`.
+- `kprint schema` no longer writes expiring GitHub download URLs into generated schemas. [#209](https://github.com/kjanat/kprint/pull/209)
 
 ## [0.71.0] - 2026-12-20
 

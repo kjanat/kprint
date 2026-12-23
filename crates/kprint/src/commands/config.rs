@@ -2281,14 +2281,21 @@ async fn join_all_bounded<T>(futures: impl IntoIterator<Item = impl std::future:
 const MAX_PLUGIN_SCHEMA_LEN: usize = 8 * 1024 * 1024;
 
 /// Downloads a plugin's schema's JSON, of at most [`MAX_PLUGIN_SCHEMA_LEN`]
-/// bytes, and gives where it ended up being downloaded from.
+/// bytes, and returns the URL to use as the schema's retrieval URI.
 async fn download_json(environment: &impl Environment, url: &str) -> Result<(Url, serde_json::Value)> {
   let url = Url::parse(url)?;
-  let (url, file) = environment.download_file_with_limit(&url, Some(MAX_PLUGIN_SCHEMA_LEN)).await?;
+  let (downloaded_url, file) = environment.download_file_with_limit(&url, Some(MAX_PLUGIN_SCHEMA_LEN)).await?;
   let Some(file) = file else {
     bail!("Not found.");
   };
-  Ok((url.into_owned(), serde_json::from_slice(&file.content)?))
+  // GitHub Releases redirects downloads to a signed, expiring URL. Keep the
+  // stable URL rather than writing the CDN URL into schema IDs and references.
+  let schema_url = if downloaded_url.host_str() == Some("release-assets.githubusercontent.com") {
+    url
+  } else {
+    downloaded_url.into_owned()
+  };
+  Ok((schema_url, serde_json::from_slice(&file.content)?))
 }
 
 /// How long regenerating the schema file next to a configuration file can
@@ -2881,6 +2888,31 @@ mod test {
     let plugin = &schema["$defs"]["plugin:test-plugin"];
     assert_eq!(plugin["$id"], serde_json::json!("https://plugins.dprint.dev/test/0.1.0/schema.json"));
     assert_eq!(plugin["properties"]["ending"], serde_json::json!({ "$ref": "common.json#/definitions/ending" }));
+  }
+
+  #[test]
+  fn schema_keeps_the_stable_url_for_a_github_release_asset() {
+    let schema_url = "https://plugins.dprint.dev/test/schema.json";
+    let environment = TestEnvironmentBuilder::with_remote_wasm_plugin()
+      .write_file("/dprint.toml", "plugins = [\"https://plugins.dprint.dev/test-plugin.wasm\"]\n")
+      .build();
+    let mut previous_output = None;
+    for token in ["first", "second"] {
+      let asset = format!("https://release-assets.githubusercontent.com/github-production-release-asset/123/schema.json?sig={token}");
+      environment.add_remote_file_redirect(schema_url, &asset);
+      environment.add_remote_file(&asset, br#"{ "properties": { "ending": { "$ref": "common.json#/definitions/ending" } } }"#);
+      run_test_cli(vec!["schema"], &environment).unwrap();
+      let output = environment.take_stdout_messages().remove(0);
+      let schema: serde_json::Value = serde_json::from_str(&output).unwrap();
+      let plugin = &schema["$defs"]["plugin:test-plugin"];
+      assert_eq!(plugin["$id"], schema_url);
+      assert_eq!(plugin["properties"]["ending"]["$ref"], "common.json#/definitions/ending");
+      assert_eq!(schema["properties"]["test-plugin"]["allOf"][0]["$ref"], schema_url);
+      assert!(!output.contains("release-assets.githubusercontent.com"));
+      if let Some(previous) = previous_output.replace(output) {
+        assert_eq!(previous_output.as_ref().unwrap(), &previous);
+      }
+    }
   }
 
   #[test]
