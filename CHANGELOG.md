@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- `-c=path` now reads the same configuration as `-c path`. For filenames starting with `=`, use `-c==name` or `-c =name`.
+
 ## [0.71.0] - 2026-12-20
 
 ### Changed

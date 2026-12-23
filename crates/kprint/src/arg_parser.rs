@@ -995,6 +995,14 @@ mod test {
   }
 
   #[test]
+  fn config_arg_short_equals() {
+    for (arg, path) in [("-c=/project/kprint.toml", "/project/kprint.toml"), ("-c==name.json", "=name.json")] {
+      let args = parse_args(to_string_args(vec!["fmt", arg, "--stdin", "index.html"]), TestStdInReader::from("<p>test</p>")).unwrap();
+      assert_eq!(args.config, Some(ConfigArg::PathOrUrl(path.to_string())), "{arg}");
+    }
+  }
+
+  #[test]
   fn config_arg_path_that_looks_like_json() {
     // a file can legitimately be named `{project}.json`, so an opening brace
     // alone doesn't make the value configuration text
@@ -1089,7 +1097,13 @@ mod test {
   fn config_arg_stdin() {
     // `kprint fmt -c <<<'{ ... }'` reaches the cli as --config with no value
     // and the here-string on stdin
-    for args in [vec!["fmt", "-c"], vec!["fmt", "-c", "-"], vec!["fmt", "--config", "-"], vec!["check", "-c"]] {
+    for args in [
+      vec!["fmt", "-c"],
+      vec!["fmt", "-c", "-"],
+      vec!["fmt", "-c=-"],
+      vec!["fmt", "--config", "-"],
+      vec!["check", "-c"],
+    ] {
       let stdin_reader = TestStdInReader::from(r#"{ "lineWidth": 80 }"#);
       let parsed = parse_args(to_string_args(args.clone()), stdin_reader).unwrap();
       assert_eq!(
