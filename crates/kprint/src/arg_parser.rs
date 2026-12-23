@@ -997,7 +997,7 @@ mod test {
   #[test]
   fn config_arg_short_equals() {
     for (arg, path) in [("-c=/project/kprint.toml", "/project/kprint.toml"), ("-c==name.json", "=name.json")] {
-      let args = test_args(vec!["fmt", arg, "--stdin", "index.html"]).unwrap();
+      let args = parse_args(to_string_args(vec!["fmt", arg, "--stdin", "index.html"]), TestStdInReader::from("<p>test</p>")).unwrap();
       assert_eq!(args.config, Some(ConfigArg::PathOrUrl(path.to_string())), "{arg}");
     }
   }
