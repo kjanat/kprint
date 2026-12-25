@@ -416,19 +416,22 @@ impl RealUrlDownloader {
   }
 
   fn download_with_retries(&self, url: &Url, deadline: Instant, max_len: Option<usize>, may_wait: bool, agent: &ureq::Agent) -> Result<Option<DownloadedFile>> {
+    let fits_deadline = |wait: &Duration| *wait < deadline.saturating_duration_since(Instant::now());
     let mut retry_count = 0;
     loop {
       let attempt = match self.inner_download(url, retry_count, Some(deadline), max_len, agent) {
         Ok(result) => return Ok(result),
         Err(attempt) => attempt,
       };
-      let time_left = deadline.saturating_duration_since(Instant::now());
-      let Some(wait) = attempt.failure.wait_before_retry(retry_count, may_wait).filter(|wait| *wait < time_left) else {
+      let Some(wait) = attempt.failure.wait_before_retry(retry_count, may_wait).filter(fits_deadline) else {
         return Err(attempt.error);
       };
       log_debug!(self.logger, "Error downloading {} ({}/{}): {:#}", url, retry_count, MAX_RETRIES, attempt.error);
       if !wait.is_zero() {
         log_warn!(self.logger, "Failed downloading {}. Trying again in {}s.", download_label(url), wait.as_secs());
+        if !fits_deadline(&wait) {
+          return Err(attempt.error);
+        }
         (self.sleep)(wait);
       }
       retry_count += 1;
@@ -582,6 +585,8 @@ enum AttemptFailure {
   TimedOut,
   /// The server is unavailable or can't be connected to.
   Temporary { retry_after: Option<Duration> },
+  /// The proxy refused to connect. ureq gives its status only as text.
+  ProxyRefused,
   /// Another attempt would fail the same way.
   Permanent,
 }
@@ -591,7 +596,8 @@ impl AttemptFailure {
     match err {
       ureq::Error::Timeout(_) => Self::TimedOut,
       ureq::Error::Io(err) => Self::of_io(err),
-      ureq::Error::HostNotFound | ureq::Error::ConnectionFailed | ureq::Error::ConnectProxyFailed(_) => Self::Temporary { retry_after: None },
+      ureq::Error::HostNotFound | ureq::Error::ConnectionFailed => Self::Temporary { retry_after: None },
+      ureq::Error::ConnectProxyFailed(_) => Self::ProxyRefused,
       _ => Self::Permanent,
     }
   }
@@ -611,15 +617,12 @@ impl AttemptFailure {
 
   /// How long to wait before the next attempt, when there should be one.
   fn wait_before_retry(self, retry_count: u8, may_wait: bool) -> Option<Duration> {
-    let Self::Temporary { retry_after } = self else {
-      return None;
-    };
     let wait = *WAITS_BEFORE_RETRY.get(usize::from(retry_count))?;
-    Some(if may_wait {
-      retry_after.map_or(wait, |retry_after| retry_after.max(wait))
-    } else {
-      Duration::ZERO
-    })
+    match self {
+      Self::Temporary { retry_after } if may_wait => Some(retry_after.map_or(wait, |retry_after| retry_after.max(wait))),
+      Self::Temporary { .. } | Self::ProxyRefused => Some(Duration::ZERO),
+      Self::TimedOut | Self::Permanent => None,
+    }
   }
 }
 
@@ -661,6 +664,7 @@ fn read_response(
 #[cfg(test)]
 mod test {
   use kprint_owned_child::OwnedChild;
+  use std::io::BufRead;
   use std::io::ErrorKind;
   use std::io::Read;
   use std::io::Write;
@@ -1130,6 +1134,79 @@ mod test {
       assert!(elapsed < time_left, "{:?}", elapsed);
       assert_eq!(*waits.lock(), super::WAITS_BEFORE_RETRY[..expected_waits]);
       assert_eq!(requests.load(Ordering::SeqCst), expected_waits + 1);
+    }
+  }
+
+  #[test]
+  fn doesnt_wait_when_logging_used_up_the_time_for_it() {
+    let (url, requests) = start_server_responding(empty_response("503 Service Unavailable", ""));
+    let url = super::Url::parse(&url).unwrap();
+    let logger = Arc::new(Logger::new(&LoggerOptions {
+      initial_context_name: "kprint".to_string(),
+      is_stdout_machine_readable: true,
+      log_level: LogLevel::Warn,
+    }));
+    let (mut downloader, waits) = create_downloader_recording_waits();
+    downloader.logger = logger.clone();
+    let held_output = logger.hold_output();
+    let download = std::thread::spawn(move || {
+      let deadline = Instant::now() + Duration::from_millis(1300);
+      downloader.download(&url, Some(deadline), None, true).map(|file| file.map(|file| file.content))
+    });
+    while requests.load(Ordering::SeqCst) == 0 {
+      std::thread::sleep(Duration::from_millis(5));
+    }
+    std::thread::sleep(Duration::from_millis(600));
+    drop(held_output);
+    let err = download.join().unwrap().unwrap_err().to_string();
+    assert!(err.contains("http status: 503"), "{}", err);
+    assert!(waits.lock().is_empty());
+    assert_eq!(requests.load(Ordering::SeqCst), 1);
+  }
+
+  #[test]
+  fn retries_at_once_when_the_proxy_refuses_to_connect() {
+    struct LocalProxyProvider(&'static str);
+    impl ProxyProvider for LocalProxyProvider {
+      fn get_proxy(&self, _kind: super::AgentKind) -> Option<&'static str> {
+        Some(self.0)
+      }
+    }
+
+    for status in ["407 Proxy Authentication Required", "503 Service Unavailable"] {
+      let response = empty_response(status, "");
+      let (proxy_url, requests) = start_local_server(move |mut stream| {
+        let _ = std::io::BufReader::new(&stream)
+          .lines()
+          .take_while(|line| line.as_ref().is_ok_and(|line| !line.is_empty()))
+          .count();
+        let _ = stream.write_all(response);
+      });
+      let (downloader, waits) = create_downloader_recording_waits();
+      let url = super::Url::parse("https://proxied.invalid/schema.json").unwrap();
+      let agent = AgentStore {
+        agents: Default::default(),
+        logger: downloader.logger.clone(),
+        no_proxy: NoProxy::from_string(""),
+        proxy_url_provider: LocalProxyProvider(proxy_url.leak()),
+        unsafely_ignore_certificates: None,
+        resolver: BoundedResolver::system(),
+      }
+      .get(super::AgentKind::Https, &url)
+      .unwrap();
+      let deadline = Instant::now() + Duration::from_secs(60);
+      let Err(err) = downloader.download_with_retries(&url, deadline, None, true, &agent) else {
+        panic!("expected {status} to fail")
+      };
+      assert!(
+        err
+          .to_string()
+          .contains(&format!("CONNECT proxy failed: proxy server responded {}", &status[..3])),
+        "{}",
+        err
+      );
+      assert!(waits.lock().is_empty(), "{status}");
+      assert_eq!(requests.load(Ordering::SeqCst), usize::from(super::MAX_RETRIES) + 1, "{status}");
     }
   }
 

@@ -87,6 +87,12 @@ impl Logger {
     }
   }
 
+  /// Makes logging wait until the result is dropped.
+  #[cfg(test)]
+  pub(crate) fn hold_output(&self) -> impl Drop + '_ {
+    self.output_lock.lock()
+  }
+
   #[inline]
   pub fn log_level(&self) -> LogLevel {
     self.log_level
