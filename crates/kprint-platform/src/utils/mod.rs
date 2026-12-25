@@ -53,6 +53,7 @@ pub use thread_cpu_time::*;
 pub use unsync::*;
 pub use update_checker::*;
 
+pub use kprint_host_api::download_waits::*;
 pub use kprint_host_api::ui::*;
 
 pub fn replace_control_chars(text: &str) -> String {

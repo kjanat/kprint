@@ -29,12 +29,14 @@ mod tls;
 use super::Logger;
 use super::certs::get_root_cert_store;
 use crate::environment::DownloadedFile;
+use crate::environment::download_label;
 use crate::environment::response_too_large_error;
 use kprint_platform::utils::NoProxy;
 use kprint_platform::utils::ProgressBarStyle;
 use kprint_platform::utils::ProgressReporter;
 
-const MAX_RETRIES: u8 = 2;
+const MAX_RETRIES: u8 = 3;
+const WAITS_BEFORE_RETRY: [Duration; MAX_RETRIES as usize] = [Duration::from_secs(1), Duration::from_secs(2), Duration::from_secs(4)];
 
 #[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
 enum AgentKind {
@@ -136,7 +138,7 @@ impl<TProxyUrlProvider: ProxyProvider> AgentStore<TProxyUrlProvider> {
     } else {
       None
     };
-    let config = ureq::Agent::config_builder().max_redirects(0).proxy(proxy).build();
+    let config = ureq::Agent::config_builder().max_redirects(0).http_status_as_error(false).proxy(proxy).build();
     Ok(ureq::Agent::with_parts(
       config,
       DefaultConnector::new().chain(TlsConnector(tls)),
@@ -356,8 +358,11 @@ mod unsafe_certs {
   }
 }
 
+type Sleep = Arc<dyn Fn(Duration) + Send + Sync>;
+
 pub struct RealUrlDownloader {
   request_timeout: Duration,
+  sleep: Sleep,
   progress_bars: Option<Arc<dyn ProgressReporter>>,
   agent_store: AgentStore<RealProxyUrlProvider>,
   logger: Arc<Logger>,
@@ -372,6 +377,7 @@ impl RealUrlDownloader {
   ) -> Result<Self> {
     Ok(Self {
       request_timeout: Duration::from_secs(60),
+      sleep: Arc::new(std::thread::sleep),
       progress_bars,
       agent_store: AgentStore {
         agents: Default::default(),
@@ -392,36 +398,44 @@ impl RealUrlDownloader {
     self
   }
 
-  /// DNS, retries and reading the response share one deadline. A caller
-  /// with less time left (for example an editor refresh) wins.
-  pub fn download(&self, url: &Url, deadline: Option<Instant>, max_len: Option<usize>) -> Result<Option<DownloadedFile>> {
+  /// Waits with `sleep` rather than blocking the thread.
+  #[cfg(test)]
+  fn with_sleep(mut self, sleep: Sleep) -> Self {
+    self.sleep = sleep;
+    self
+  }
+
+  /// DNS, retries, the waits before them and reading the response share one
+  /// deadline. A caller with less time left (for example an editor refresh)
+  /// wins. Without `may_wait` the retries follow at once.
+  pub fn download(&self, url: &Url, deadline: Option<Instant>, max_len: Option<usize>, may_wait: bool) -> Result<Option<DownloadedFile>> {
     let limit = Instant::now() + self.request_timeout;
     let deadline = deadline.map_or(limit, |earlier| earlier.min(limit));
     let agent = self.get_agent(url)?;
-    self.download_with_retries(url, deadline, max_len, &agent)
+    self.download_with_retries(url, deadline, max_len, may_wait, &agent)
   }
 
-  fn download_with_retries(&self, url: &Url, deadline: Instant, max_len: Option<usize>, agent: &ureq::Agent) -> Result<Option<DownloadedFile>> {
-    let mut last_error = None;
-    for retry_count in 0..(MAX_RETRIES + 1) {
-      match self.inner_download(url, retry_count, Some(deadline), max_len, agent) {
+  fn download_with_retries(&self, url: &Url, deadline: Instant, max_len: Option<usize>, may_wait: bool, agent: &ureq::Agent) -> Result<Option<DownloadedFile>> {
+    let fits_deadline = |wait: &Duration| *wait < deadline.saturating_duration_since(Instant::now());
+    let mut retry_count = 0;
+    loop {
+      let attempt = match self.inner_download(url, retry_count, Some(deadline), max_len, agent) {
         Ok(result) => return Ok(result),
-        Err(attempt) => {
-          if retry_count < MAX_RETRIES {
-            log_debug!(self.logger, "Error downloading {} ({}/{}): {:#}", url, retry_count, MAX_RETRIES, attempt.error);
-          }
-          // retrying doesn't extend the deadline: an attempt that timed out
-          // had what was left to it, so the deadline is reached, whatever
-          // the timers say of the last few milliseconds
-          let deadline_reached = attempt.timed_out || Instant::now() >= deadline;
-          last_error = Some(attempt.error);
-          if deadline_reached {
-            break;
-          }
+        Err(attempt) => attempt,
+      };
+      let Some(wait) = attempt.failure.wait_before_retry(retry_count, may_wait).filter(fits_deadline) else {
+        return Err(attempt.error);
+      };
+      log_debug!(self.logger, "Error downloading {} ({}/{}): {:#}", url, retry_count, MAX_RETRIES, attempt.error);
+      if !wait.is_zero() {
+        log_warn!(self.logger, "Failed downloading {}. Trying again in {}s.", download_label(url), wait.as_secs());
+        if !fits_deadline(&wait) {
+          return Err(attempt.error);
         }
+        (self.sleep)(wait);
       }
+      retry_count += 1;
     }
-    Err(last_error.unwrap())
   }
 
   #[cfg(test)]
@@ -465,17 +479,29 @@ impl RealUrlDownloader {
     }
     let resp = match BoundedResolver::with_request_deadline(deadline, || request.call().map_err(Box::new)) {
       Ok(resp) => resp,
-      Err(err) if matches!(err.as_ref(), ureq::Error::StatusCode(404)) => {
-        return Ok(None);
-      }
       Err(err) => {
-        let timed_out = is_timeout(&err);
+        let failure = AttemptFailure::of_request(&err);
         let error = anyhow::anyhow!("Error downloading {} - Error: {:#}", url, err);
-        return Err(AttemptError { error, timed_out });
+        return Err(AttemptError { error, failure });
       }
     };
 
     let status = resp.status().as_u16();
+    if status == 404 {
+      return Ok(None);
+    }
+    if status >= 400 {
+      let failure = if status == 429 || status >= 500 {
+        let retry_after = resp.headers().get("retry-after").and_then(|value| value.to_str().ok()?.parse().ok());
+        AttemptFailure::Temporary {
+          retry_after: retry_after.map(Duration::from_secs),
+        }
+      } else {
+        AttemptFailure::Permanent
+      };
+      let error = anyhow::anyhow!("Error downloading {} - Error: {}", url, ureq::Error::StatusCode(status));
+      return Err(AttemptError { error, failure });
+    }
     let headers: HashMap<String, String> = resp
       .headers()
       .keys()
@@ -511,9 +537,9 @@ impl RealUrlDownloader {
     ) {
       Ok(content) => content,
       Err(err) => {
-        let timed_out = err.downcast_ref::<std::io::Error>().is_some_and(is_io_timeout);
+        let failure = err.downcast_ref::<std::io::Error>().map_or(AttemptFailure::Permanent, AttemptFailure::of_io);
         let error = anyhow::anyhow!("Error downloading {} - {:#}", url, err);
-        return Err(AttemptError { error, timed_out });
+        return Err(AttemptError { error, failure });
       }
     };
     // or by how much of it there turns out to be, of which only a byte over
@@ -527,43 +553,81 @@ impl RealUrlDownloader {
   }
 }
 
-/// Reads the response, and at most a byte more than `max_len` when that's
-/// given, so the caller can tell it's over the limit.
-/// A failed attempt to download, and whether it timed out, which with a
-/// deadline means the deadline is reached (the attempt's time limit is
-/// what was left to it), so another attempt would only time out too.
+/// A failed attempt to download, and whether another one may succeed.
 struct AttemptError {
   error: anyhow::Error,
-  timed_out: bool,
+  failure: AttemptFailure,
 }
 
 impl AttemptError {
   fn timed_out(error: anyhow::Error) -> Self {
-    Self { error, timed_out: true }
+    Self {
+      error,
+      failure: AttemptFailure::TimedOut,
+    }
   }
 }
 
 impl From<anyhow::Error> for AttemptError {
   fn from(error: anyhow::Error) -> Self {
-    Self { error, timed_out: false }
+    Self {
+      error,
+      failure: AttemptFailure::Permanent,
+    }
   }
 }
 
-/// Whether a request failed by timing out: by the request's time limit, or
-/// by the host lookup's (see [`BoundedResolver`]).
-fn is_timeout(err: &ureq::Error) -> bool {
-  match err {
-    ureq::Error::Timeout(_) => true,
-    ureq::Error::Io(err) => is_io_timeout(err),
-    _ => false,
+#[derive(Debug, Clone, Copy)]
+enum AttemptFailure {
+  /// The attempt's time limit is what was left to the deadline, so the
+  /// deadline is reached, whatever the timers say of the last few
+  /// milliseconds.
+  TimedOut,
+  /// The server is unavailable or can't be connected to.
+  Temporary { retry_after: Option<Duration> },
+  /// The proxy refused to connect. ureq gives its status only as text.
+  ProxyRefused,
+  /// Another attempt would fail the same way.
+  Permanent,
+}
+
+impl AttemptFailure {
+  fn of_request(err: &ureq::Error) -> Self {
+    match err {
+      ureq::Error::Timeout(_) => Self::TimedOut,
+      ureq::Error::Io(err) => Self::of_io(err),
+      ureq::Error::HostNotFound | ureq::Error::ConnectionFailed => Self::Temporary { retry_after: None },
+      ureq::Error::ConnectProxyFailed(_) => Self::ProxyRefused,
+      _ => Self::Permanent,
+    }
+  }
+
+  fn of_io(err: &std::io::Error) -> Self {
+    if let Some(err) = err.get_ref().and_then(|err| err.downcast_ref::<ureq::Error>()) {
+      return Self::of_request(err);
+    }
+    if err.get_ref().is_some_and(|err| err.is::<rustls::Error>()) {
+      return Self::Permanent;
+    }
+    match err.kind() {
+      std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock => Self::TimedOut,
+      _ => Self::Temporary { retry_after: None },
+    }
+  }
+
+  /// How long to wait before the next attempt, when there should be one.
+  fn wait_before_retry(self, retry_count: u8, may_wait: bool) -> Option<Duration> {
+    let wait = *WAITS_BEFORE_RETRY.get(usize::from(retry_count))?;
+    match self {
+      Self::Temporary { retry_after } if may_wait => Some(retry_after.map_or(wait, |retry_after| retry_after.max(wait))),
+      Self::Temporary { .. } | Self::ProxyRefused => Some(Duration::ZERO),
+      Self::TimedOut | Self::Permanent => None,
+    }
   }
 }
 
-fn is_io_timeout(err: &std::io::Error) -> bool {
-  matches!(err.kind(), std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock)
-    || matches!(err.get_ref().and_then(|err| err.downcast_ref::<ureq::Error>()), Some(ureq::Error::Timeout(_)))
-}
-
+/// Reads the response, and at most a byte more than `max_len` when that's
+/// given, so the caller can tell it's over the limit.
 fn read_response(
   url: &Url,
   retry_count: u8,
@@ -600,6 +664,7 @@ fn read_response(
 #[cfg(test)]
 mod test {
   use kprint_owned_child::OwnedChild;
+  use std::io::BufRead;
   use std::io::ErrorKind;
   use std::io::Read;
   use std::io::Write;
@@ -612,6 +677,8 @@ mod test {
   use std::sync::atomic::Ordering;
   use std::time::Duration;
   use std::time::Instant;
+
+  use parking_lot::Mutex;
 
   use crate::terminal::url::ProxyProvider;
   use crate::utils::LogLevel;
@@ -742,6 +809,16 @@ mod test {
     .unwrap()
   }
 
+  /// A downloader that records its waits rather than sleeping.
+  fn create_downloader_recording_waits() -> (RealUrlDownloader, Arc<Mutex<Vec<Duration>>>) {
+    let waits = Arc::new(Mutex::new(Vec::new()));
+    let downloader = create_silent_downloader().with_sleep({
+      let waits = waits.clone();
+      Arc::new(move |wait| waits.lock().push(wait))
+    });
+    (downloader, waits)
+  }
+
   /// Starts a local server that does `respond` with each connection, and
   /// counts the connections.
   fn start_local_server(respond: impl Fn(TcpStream) + Copy + Send + 'static) -> (String, Arc<AtomicUsize>) {
@@ -771,7 +848,7 @@ mod test {
     let url = url::Url::parse(url).unwrap();
     std::thread::spawn(move || {
       let start = Instant::now();
-      let result = downloader.download(&url, Some(start + deadline), None);
+      let result = downloader.download(&url, Some(start + deadline), None, true);
       sender.send((result.map(|file| file.map(|file| file.content)), start.elapsed())).unwrap();
     });
     receiver.recv_timeout(deadline + Duration::from_secs(10)).expect("the download didn't give up")
@@ -782,7 +859,7 @@ mod test {
   fn download_at_most(url: &str, max_len: usize) -> Result<Option<Vec<u8>>, String> {
     let url = url::Url::parse(url).unwrap();
     create_silent_downloader()
-      .download(&url, None, Some(max_len))
+      .download(&url, None, Some(max_len), true)
       .map(|file| file.map(|file| file.content))
       .map_err(|err| err.to_string())
   }
@@ -797,7 +874,9 @@ mod test {
         let _ = stream.read(&mut [0; 1024]);
         stream.write_all(response).unwrap();
       });
-      let result = create_silent_downloader().download(&super::Url::parse(&url).unwrap(), None, None).unwrap();
+      let result = create_silent_downloader()
+        .download(&super::Url::parse(&url).unwrap(), None, None, true)
+        .unwrap();
       match expected_location {
         Some(location) => {
           let file = result.unwrap();
@@ -967,14 +1046,15 @@ mod test {
       })
     });
     let url = super::Url::parse("http://timing-out.invalid/schema.json").unwrap();
-    assert!(downloader.download(&url, None, None).is_err());
+    assert!(downloader.download(&url, None, None, true).is_err());
     assert_eq!(lookups.load(Ordering::SeqCst), 1);
   }
 
   #[test]
   fn transient_errors_still_retry_with_the_default_deadline() {
     let lookups = Arc::new(AtomicUsize::new(0));
-    let downloader = create_silent_downloader().with_lookup({
+    let (downloader, waits) = create_downloader_recording_waits();
+    let downloader = downloader.with_lookup({
       let lookups = lookups.clone();
       Arc::new(move |_| {
         lookups.fetch_add(1, Ordering::SeqCst);
@@ -982,8 +1062,184 @@ mod test {
       })
     });
     let url = super::Url::parse("http://reset.invalid/schema.json").unwrap();
-    assert!(downloader.download(&url, None, None).is_err());
+    assert!(downloader.download(&url, None, None, true).is_err());
     assert_eq!(lookups.load(Ordering::SeqCst), usize::from(super::MAX_RETRIES) + 1);
+    assert_eq!(*waits.lock(), super::WAITS_BEFORE_RETRY);
+  }
+
+  fn empty_response(status: &str, headers: &str) -> &'static [u8] {
+    format!("HTTP/1.1 {status}\r\n{headers}Connection: close\r\nContent-Length: 0\r\n\r\n")
+      .leak()
+      .as_bytes()
+  }
+
+  fn start_server_responding(response: &'static [u8]) -> (String, Arc<AtomicUsize>) {
+    start_local_server(move |mut stream| {
+      let _ = stream.read(&mut [0; 1024]);
+      let _ = stream.write_all(response);
+    })
+  }
+
+  #[test]
+  fn waits_before_retrying_only_what_can_pass() {
+    for (status, headers, expected_waits) in [
+      ("503 Service Unavailable", "", [1, 2, 4].as_slice()),
+      ("429 Too Many Requests", "", &[1, 2, 4]),
+      ("429 Too Many Requests", "Retry-After: 5\r\n", &[5, 5, 5]),
+      ("503 Service Unavailable", "Retry-After: 2\r\n", &[2, 2, 4]),
+      ("503 Service Unavailable", "Retry-After: Fri, 25 Dec 2026 12:00:00 GMT\r\n", &[1, 2, 4]),
+      // past the default deadline
+      ("503 Service Unavailable", "Retry-After: 120\r\n", &[]),
+      ("503 Service Unavailable", "Retry-After: 18446744073709551615\r\n", &[]),
+      ("400 Bad Request", "", &[]),
+      ("403 Forbidden", "Retry-After: 1\r\n", &[]),
+    ] {
+      let (url, requests) = start_server_responding(empty_response(status, headers));
+      let (downloader, waits) = create_downloader_recording_waits();
+      let Err(err) = downloader.download(&super::Url::parse(&url).unwrap(), None, None, true) else {
+        panic!("expected {status} to fail")
+      };
+      assert_eq!(err.to_string(), format!("Error downloading {} - Error: http status: {}", url, &status[..3]));
+      let waits = waits.lock().iter().map(Duration::as_secs).collect::<Vec<_>>();
+      assert_eq!(waits, expected_waits, "{status} {headers}");
+      assert_eq!(requests.load(Ordering::SeqCst), expected_waits.len() + 1, "{status} {headers}");
+    }
+  }
+
+  #[test]
+  fn downloads_once_the_server_is_available_again() {
+    static REQUESTS: AtomicUsize = AtomicUsize::new(0);
+    let unavailable = empty_response("503 Service Unavailable", "");
+    let (url, _) = start_local_server(move |mut stream| {
+      let _ = stream.read(&mut [0; 1024]);
+      let _ = stream.write_all(if REQUESTS.fetch_add(1, Ordering::SeqCst) < 2 {
+        unavailable
+      } else {
+        b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{}"
+      });
+    });
+    let (downloader, waits) = create_downloader_recording_waits();
+    let file = downloader.download(&super::Url::parse(&url).unwrap(), None, None, true).unwrap().unwrap();
+    assert_eq!(file.content, b"{}");
+    assert_eq!(*waits.lock(), super::WAITS_BEFORE_RETRY[..2]);
+  }
+
+  #[test]
+  fn never_waits_past_the_deadline() {
+    for (time_left, expected_waits) in [(Duration::from_millis(900), 0), (Duration::from_millis(3500), 2)] {
+      let (url, requests) = start_server_responding(empty_response("503 Service Unavailable", ""));
+      let (downloader, waits) = create_downloader_recording_waits();
+      let (result, elapsed) = download_before_with(downloader, &url, time_left);
+      assert!(result.unwrap_err().to_string().contains("http status: 503"));
+      assert!(elapsed < time_left, "{:?}", elapsed);
+      assert_eq!(*waits.lock(), super::WAITS_BEFORE_RETRY[..expected_waits]);
+      assert_eq!(requests.load(Ordering::SeqCst), expected_waits + 1);
+    }
+  }
+
+  #[test]
+  fn doesnt_wait_when_logging_used_up_the_time_for_it() {
+    let (url, requests) = start_server_responding(empty_response("503 Service Unavailable", ""));
+    let url = super::Url::parse(&url).unwrap();
+    let logger = Arc::new(Logger::new(&LoggerOptions {
+      initial_context_name: "kprint".to_string(),
+      is_stdout_machine_readable: true,
+      log_level: LogLevel::Warn,
+    }));
+    let (mut downloader, waits) = create_downloader_recording_waits();
+    downloader.logger = logger.clone();
+    let held_output = logger.hold_output();
+    let download = std::thread::spawn(move || {
+      let deadline = Instant::now() + Duration::from_millis(1300);
+      downloader.download(&url, Some(deadline), None, true).map(|file| file.map(|file| file.content))
+    });
+    while requests.load(Ordering::SeqCst) == 0 {
+      std::thread::sleep(Duration::from_millis(5));
+    }
+    std::thread::sleep(Duration::from_millis(600));
+    drop(held_output);
+    let err = download.join().unwrap().unwrap_err().to_string();
+    assert!(err.contains("http status: 503"), "{}", err);
+    assert!(waits.lock().is_empty());
+    assert_eq!(requests.load(Ordering::SeqCst), 1);
+  }
+
+  #[test]
+  fn retries_at_once_when_the_proxy_refuses_to_connect() {
+    struct LocalProxyProvider(&'static str);
+    impl ProxyProvider for LocalProxyProvider {
+      fn get_proxy(&self, _kind: super::AgentKind) -> Option<&'static str> {
+        Some(self.0)
+      }
+    }
+
+    for status in ["407 Proxy Authentication Required", "503 Service Unavailable"] {
+      let response = empty_response(status, "");
+      let (proxy_url, requests) = start_local_server(move |mut stream| {
+        let _ = std::io::BufReader::new(&stream)
+          .lines()
+          .take_while(|line| line.as_ref().is_ok_and(|line| !line.is_empty()))
+          .count();
+        let _ = stream.write_all(response);
+      });
+      let (downloader, waits) = create_downloader_recording_waits();
+      let url = super::Url::parse("https://proxied.invalid/schema.json").unwrap();
+      let agent = AgentStore {
+        agents: Default::default(),
+        logger: downloader.logger.clone(),
+        no_proxy: NoProxy::from_string(""),
+        proxy_url_provider: LocalProxyProvider(proxy_url.leak()),
+        unsafely_ignore_certificates: None,
+        resolver: BoundedResolver::system(),
+      }
+      .get(super::AgentKind::Https, &url)
+      .unwrap();
+      let deadline = Instant::now() + Duration::from_secs(60);
+      let Err(err) = downloader.download_with_retries(&url, deadline, None, true, &agent) else {
+        panic!("expected {status} to fail")
+      };
+      assert!(
+        err
+          .to_string()
+          .contains(&format!("CONNECT proxy failed: proxy server responded {}", &status[..3])),
+        "{}",
+        err
+      );
+      assert!(waits.lock().is_empty(), "{status}");
+      assert_eq!(requests.load(Ordering::SeqCst), usize::from(super::MAX_RETRIES) + 1, "{status}");
+    }
+  }
+
+  #[test]
+  fn retries_at_once_when_it_may_not_wait() {
+    let (url, requests) = start_server_responding(empty_response("503 Service Unavailable", "Retry-After: 5\r\n"));
+    let (downloader, waits) = create_downloader_recording_waits();
+    assert!(downloader.download(&super::Url::parse(&url).unwrap(), None, None, false).is_err());
+    assert!(waits.lock().is_empty());
+    assert_eq!(requests.load(Ordering::SeqCst), usize::from(super::MAX_RETRIES) + 1);
+  }
+
+  #[test]
+  fn doesnt_retry_a_failed_tls_handshake() {
+    let (url, connections) = start_local_server(|mut stream| {
+      let _ = stream.read(&mut [0; 16 * 1024]);
+      let _ = stream.write_all(b"HTTP/1.1 400 Bad Request\r\n\r\n");
+      let _ = stream.read_to_end(&mut Vec::new());
+    });
+    let (downloader, waits) = create_downloader_recording_waits();
+    let url = super::Url::parse(&url.replace("http://", "https://")).unwrap();
+    assert!(downloader.download(&url, None, None, true).is_err());
+    assert!(waits.lock().is_empty());
+    assert_eq!(connections.load(Ordering::SeqCst), 1);
+  }
+
+  #[test]
+  fn retries_a_response_that_was_cut_off() {
+    let (url, connections) = start_server_responding(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{");
+    let (downloader, waits) = create_downloader_recording_waits();
+    assert!(downloader.download(&super::Url::parse(&url).unwrap(), None, None, true).is_err());
+    assert_eq!(*waits.lock(), super::WAITS_BEFORE_RETRY);
+    assert_eq!(connections.load(Ordering::SeqCst), usize::from(super::MAX_RETRIES) + 1);
   }
 
   #[test]
@@ -998,7 +1254,7 @@ mod test {
     let mut downloader = create_silent_downloader();
     downloader.request_timeout = Duration::from_millis(500);
     let start = Instant::now();
-    let Err(err) = downloader.download(&super::Url::parse(&url).unwrap(), None, None) else {
+    let Err(err) = downloader.download(&super::Url::parse(&url).unwrap(), None, None, true) else {
       panic!("expected a timeout")
     };
     let elapsed = start.elapsed();

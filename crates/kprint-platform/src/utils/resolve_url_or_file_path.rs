@@ -175,7 +175,8 @@ async fn resolve_url_to_file_with_cache<TEnvironment: Environment>(
     }
 
     // download
-    let result = match environment.download_file_once(&current_url, None).await {
+    let has_cached_fallback = stale_entry.is_some() || previous_chain.is_some();
+    let result = match super::with_download_waits(!has_cached_fallback, environment.download_file_once(&current_url, None)).await {
       Ok(Some(result)) => result,
       Ok(None) => bail!("Error downloading {} - 404 Not Found", url),
       Err(err) if err.is::<kprint_host_api::editor_policy::EditorApprovalRequired>() => return Err(err),
@@ -617,11 +618,13 @@ mod tests {
       let base = PathSource::new_local(CanonicalizedPathBuf::new_for_testing("/"));
       let result = resolve_url_or_file_path_to_file_with_cache(url, &base, &environment).await.unwrap();
       assert_eq!(result.content, "1".as_bytes());
+      assert_eq!(environment.take_downloads_that_may_wait(), vec![url.to_string()]);
 
       environment.add_remote_file_error(url, "network down");
       environment.set_fs_time(START + REMOTE_FILE_MAX_AGE_SECS);
       let result = resolve_url_or_file_path_to_file_with_cache(url, &base, &environment).await.unwrap();
       assert_eq!(result.content, "1".as_bytes());
+      assert_eq!(environment.take_downloads_that_may_wait(), Vec::<String>::new());
       assert_eq!(result.is_first_download, false);
       assert_eq!(result.source, PathSource::new_remote(Url::parse(url).unwrap()));
       assert_eq!(
@@ -799,12 +802,14 @@ mod tests {
     environment.clone().run_in_runtime(async move {
       let base = PathSource::new_local(CanonicalizedPathBuf::new_for_testing("/"));
       resolve_url_or_file_path_to_file_with_cache(url, &base, &environment).await.unwrap();
+      assert_eq!(environment.take_downloads_that_may_wait(), vec![url.to_string(), v1_url.to_string()]);
 
       // the redirect now points at a target that can't be downloaded
       environment.add_remote_file_redirect(url, v2_url);
       environment.add_remote_file_error(v2_url, "network down");
       environment.set_fs_time(START + REMOTE_FILE_MAX_AGE_SECS);
       let result = resolve_url_or_file_path_to_file_with_cache(url, &base, &environment).await.unwrap();
+      assert_eq!(environment.take_downloads_that_may_wait(), Vec::<String>::new());
       assert_eq!(result.content, "v1".as_bytes());
       assert_eq!(result.is_first_download, false);
       assert_eq!(result.source, PathSource::new_remote(Url::parse(v1_url).unwrap()));

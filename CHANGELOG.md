@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- A download survives a short outage of the server. After a 5xx or 429 response or a connection error, kprint waits 1, 2 and 4 seconds before trying again, or as long as the server's `Retry-After` header asks. Editors and checks of a cached configuration for changes don't wait. Other 4xx responses fail at once.
+
 ## [0.72.0] - 2026-12-23
 
 ### Fixed
