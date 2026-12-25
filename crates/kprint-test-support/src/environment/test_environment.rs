@@ -161,6 +161,7 @@ pub struct TestEnvironment {
   remote_file_delays: Arc<Mutex<HashMap<String, Option<std::time::Duration>>>>,
   /// How many times each URL was downloaded.
   remote_file_downloads: Arc<Mutex<HashMap<String, usize>>>,
+  downloads_that_may_wait: Arc<Mutex<Vec<String>>>,
   /// Paths that can't be renamed to, which an atomic write does.
   failing_rename_targets: Arc<Mutex<Vec<PathBuf>>>,
   file_change_ids: Arc<Mutex<HashMap<PathBuf, FileChangeId>>>,
@@ -222,6 +223,7 @@ impl TestEnvironment {
       remote_file_redirects: Default::default(),
       remote_file_delays: Default::default(),
       remote_file_downloads: Default::default(),
+      downloads_that_may_wait: Default::default(),
       failing_rename_targets: Default::default(),
       file_change_ids: Default::default(),
       file_read_counts: Default::default(),
@@ -352,6 +354,12 @@ impl TestEnvironment {
   /// How many times the url was downloaded.
   pub fn remote_file_download_count(&self, url: &str) -> usize {
     self.remote_file_downloads.lock().get(url).copied().unwrap_or(0)
+  }
+
+  /// The urls downloaded since this was last called that may wait before
+  /// trying again.
+  pub fn take_downloads_that_may_wait(&self) -> Vec<String> {
+    self.downloads_that_may_wait.lock().drain(..).collect()
   }
 
   /// The deadline of each wasm plugin compile since this was last called.
@@ -659,6 +667,9 @@ impl SystemTimeNow for TestEnvironment {
 impl UrlDownloader for TestEnvironment {
   async fn download_file_no_redirects(&self, url: &Url, max_len: Option<usize>) -> Result<Option<DownloadedFile>> {
     *self.remote_file_downloads.lock().entry(url.to_string()).or_default() += 1;
+    if crate::utils::downloads_may_wait() {
+      self.downloads_that_may_wait.lock().push(url.to_string());
+    }
     let wait_until_removed = async {
       while self.unresponsive_remote_files.lock().iter().any(|u| u == url.as_str()) {
         tokio::time::sleep(std::time::Duration::from_millis(10)).await;
