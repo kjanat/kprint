@@ -45,7 +45,7 @@ jobs:
           fi
           relevant="$(jq -r --argjson limit "${limit}" '
             def metadata: test("^(docs/|deployment/|website/|[.]github/ISSUE_TEMPLATE/|[.]github/PULL_REQUEST_TEMPLATE[.]md$|renovate[.]json$)");
-            def deno: . == "deno.lock" or . == "deno.jsonc";
+            def deno: IN("deno.lock", "deno.jsonc", "mise.toml");
             def routing: IN(".github/workflows/ci.yml", ".github/workflows/bench.yml", ".github/workflows/preview.yml", ".github/workflows/cancel-closed-pr.yml");
             def trace: startswith("crates/kprint-development/trace_analyzer/");
             def embedded: IN("crates/kprint-development/trace_analyzer/app.js", "crates/kprint-development/trace_analyzer/app.css");
@@ -54,7 +54,7 @@ jobs:
             | (length == 0 or length >= $limit) as $unknown
             | ($unknown or any($paths[]; (metadata or deno or routing or (trace and (embedded | not))) | not)) as $code
             | any($paths[]; deno) as $tooling
-            | [$code, ($code or $tooling or any($paths[]; startswith("deployment/"))), ($unknown or any($paths[]; trace or . == ".github/workflows/ci.yml"))] | @tsv
+            | [$code, ($code or $tooling or any($paths[]; startswith("deployment/"))), ($unknown or any($paths[]; trace or IN("mise.toml", ".github/workflows/ci.yml")))] | @tsv
           ' <<< "${files}")"
           IFS=$'\t' read -r code npm trace <<< "${relevant}"
           printf 'code=%s\nnpm=%s\ntrace=%s\n' "${code}" "${npm}" "${trace}" >> "${GITHUB_OUTPUT}"
@@ -140,8 +140,8 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with: { persist-credentials: false }
-      - uses: denoland/setup-deno@22d081ff2d3a40755e97629de92e3bcbfa7cf2ed # v2
-        with: { deno-version: v2.9.8 }
+      - uses: kjanat/mise-action@f60f3913dadcd73bd6bc07982ece93d705bf74bc # v6
+        with: { install_args: deno }
       - name: Check the generated trace analyzer script
         working-directory: crates/kprint-development/trace_analyzer
         run: |
@@ -159,7 +159,8 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with: { persist-credentials: false }
-      - uses: denoland/setup-deno@22d081ff2d3a40755e97629de92e3bcbfa7cf2ed # v2
+      - uses: kjanat/mise-action@f60f3913dadcd73bd6bc07982ece93d705bf74bc # v6
+        with: { install_args: deno }
       - name: Install release validation dependencies
         run: deno install --frozen --entrypoint deployment/npm/build.ts deployment/npm/pack_test.ts
       - run: deno task --cwd deployment/npm check
