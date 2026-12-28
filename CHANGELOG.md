@@ -4,7 +4,7 @@
 
 ### Fixed
 
-- On the first temporary failure from raw.githubusercontent.com, kprint tries jsDelivr once. It retries GitHub only if jsDelivr also fails. It looks up Git refs once per repository per run. After a successful fallback, relative files such as `configFile = "tombi.toml"` go directly to jsDelivr at the same commit for the rest of the run. If jsDelivr is temporarily unavailable for a relative file, kprint requests that commit from raw GitHub without another lookup. If the lookup failed, kprint uses the original branch or tag on jsDelivr. URLs with credentials or query strings stay on GitHub.
+- After the first temporary failure from raw.githubusercontent.com, kprint races a GitHub retry against jsDelivr and keeps the first complete, nonempty response. If jsDelivr wins, relative files such as `tombi.toml` race both hosts from the start. Both use the same commit when Git ref discovery succeeds, or the original branch or tag when it fails. kprint looks up refs once per repository per run. URLs with credentials or query strings stay on GitHub.
 
 - A download survives a short outage of the server. After a 5xx or 429 response or a connection error, kprint waits 1, 2 and 4 seconds before trying again, or as long as the server's `Retry-After` header asks. Editors and checks of a cached configuration for changes don't wait. Other 4xx responses fail at once.
 
