@@ -1,24 +1,27 @@
 #:schema https://mise.jdx.dev/schema/mise.json
 #:tombi toml-version = "v1.1.0"
 
-[settings]
+[settings]  # tombi: format.rules.table-keys-order = "ascending"
 experimental                        = true
 idiomatic_version_file_enable_tools = ["rust"]
 
-[tools]
-tombi         = "latest"
-runner-run    = "latest"
-deno          = "preview-jsr-subpaths-f66078a"
-cargo-nextest = "latest"
-kprint        = "latest"
+[settings.cargo]
+binstall_native = true
 
-[tool_alias]
-deno          = "github:kjanat/deno"
+[tools]  # tombi: format.rules.table-keys-order = "ascending"
+cargo-nextest = "latest"
+deno          = "preview-jsr-subpaths-f66078a"
+kprint        = "latest"
+runner-run    = "latest"
+tombi         = "latest"
+
+[tool_alias]  # tombi: format.rules.table-keys-order = "ascending"
 cargo-nextest = "cargo:cargo-nextest[bin=cargo-nextest]"
+deno          = "github:kjanat/deno"
 kprint        = "github:kjanat/kprint[minimum_release_age=0s,bin=kprint]"
 runner-run    = "github:kjanat/runner[minimum_release_age=0s,bin='runner,run']"
 
-[env]
+[env]  # tombi: format.rules.table-keys-order = "ascending"
 _.path = "./bin/"
 
 [wrappers.kprint]
@@ -30,5 +33,5 @@ args    = ["run-kprint"]
 command = "run"
 args    = ["run-kprint"]
 
-[tasks]
+[tasks]  # tombi: format.rules.table-keys-order = "ascending"
 fmt = { run = "bin/kfmt", alias = ["fmt", "f", "format"] }
