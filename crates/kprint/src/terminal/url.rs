@@ -361,6 +361,8 @@ mod unsafe_certs {
 type Sleep = Arc<dyn Fn(Duration) + Send + Sync>;
 
 pub struct RealUrlDownloader {
+  #[cfg(test)]
+  test_routes: HashMap<Url, String>,
   request_timeout: Duration,
   sleep: Sleep,
   progress_bars: Option<Arc<dyn ProgressReporter>>,
@@ -376,6 +378,8 @@ impl RealUrlDownloader {
     unsafely_ignore_certificates: Option<UnsafelyIgnoreCertificates>,
   ) -> Result<Self> {
     Ok(Self {
+      #[cfg(test)]
+      test_routes: Default::default(),
       request_timeout: Duration::from_secs(60),
       sleep: Arc::new(std::thread::sleep),
       progress_bars,
@@ -405,17 +409,67 @@ impl RealUrlDownloader {
     self
   }
 
+  /// Keep the requested URL as the cache key and base for relative references.
+  /// Only the transport sees the mirror, which shares the original deadline.
+  pub async fn download_with_fallback(
+    self: Arc<Self>,
+    url: &Url,
+    deadline: Option<Instant>,
+    max_len: Option<usize>,
+    may_wait: bool,
+  ) -> Result<Option<DownloadedFile>> {
+    let deadline = self.deadline(deadline);
+    let downloader = self.clone();
+    let source = url.clone();
+    let result = kprint_async_runtime::spawn_blocking(move || downloader.download_from(&source, deadline, max_len, may_wait)).await?;
+    let attempt = match result {
+      Ok(file) => return Ok(file),
+      Err(attempt) => attempt,
+    };
+    let Some(mirror) = attempt.fallback_url(url, deadline) else {
+      return Err(attempt.error);
+    };
+
+    kprint_platform::editor_policy::authorize_download(&mirror).await?;
+    log_warn!(self.logger, "Failed downloading {}. Trying jsDelivr.", download_label(url));
+    let result = kprint_async_runtime::spawn_blocking(move || {
+      let agent = self.get_agent(&mirror)?;
+      self.inner_download(&mirror, 0, Some(deadline), max_len, &agent)
+    })
+    .await?;
+    match result {
+      Ok(Some(file)) if !file.headers.contains_key("location") => Ok(Some(file)),
+      // A missing file or redirect on the mirror says nothing about the original URL.
+      Ok(_) => Err(attempt.error),
+      Err(err) => Err(err.error.context(format!("{:#}. The jsDelivr fallback also failed", attempt.error))),
+    }
+  }
+
+  fn deadline(&self, deadline: Option<Instant>) -> Instant {
+    let limit = Instant::now() + self.request_timeout;
+    deadline.map_or(limit, |earlier| earlier.min(limit))
+  }
+
   /// DNS, retries, the waits before them and reading the response share one
   /// deadline. A caller with less time left (for example an editor refresh)
   /// wins. Without `may_wait` the retries follow at once.
   pub fn download(&self, url: &Url, deadline: Option<Instant>, max_len: Option<usize>, may_wait: bool) -> Result<Option<DownloadedFile>> {
-    let limit = Instant::now() + self.request_timeout;
-    let deadline = deadline.map_or(limit, |earlier| earlier.min(limit));
+    self.download_from(url, self.deadline(deadline), max_len, may_wait).map_err(|err| err.error)
+  }
+
+  fn download_from(&self, url: &Url, deadline: Instant, max_len: Option<usize>, may_wait: bool) -> Result<Option<DownloadedFile>, AttemptError> {
     let agent = self.get_agent(url)?;
     self.download_with_retries(url, deadline, max_len, may_wait, &agent)
   }
 
-  fn download_with_retries(&self, url: &Url, deadline: Instant, max_len: Option<usize>, may_wait: bool, agent: &ureq::Agent) -> Result<Option<DownloadedFile>> {
+  fn download_with_retries(
+    &self,
+    url: &Url,
+    deadline: Instant,
+    max_len: Option<usize>,
+    may_wait: bool,
+    agent: &ureq::Agent,
+  ) -> Result<Option<DownloadedFile>, AttemptError> {
     let fits_deadline = |wait: &Duration| *wait < deadline.saturating_duration_since(Instant::now());
     let mut retry_count = 0;
     loop {
@@ -424,13 +478,13 @@ impl RealUrlDownloader {
         Err(attempt) => attempt,
       };
       let Some(wait) = attempt.failure.wait_before_retry(retry_count, may_wait).filter(fits_deadline) else {
-        return Err(attempt.error);
+        return Err(attempt);
       };
       log_debug!(self.logger, "Error downloading {} ({}/{}): {:#}", url, retry_count, MAX_RETRIES, attempt.error);
       if !wait.is_zero() {
         log_warn!(self.logger, "Failed downloading {}. Trying again in {}s.", download_label(url), wait.as_secs());
         if !fits_deadline(&wait) {
-          return Err(attempt.error);
+          return Err(attempt);
         }
         (self.sleep)(wait);
       }
@@ -468,7 +522,10 @@ impl RealUrlDownloader {
     max_len: Option<usize>,
     agent: &ureq::Agent,
   ) -> Result<Option<DownloadedFile>, AttemptError> {
-    let mut request = agent.get(url.as_str());
+    let target = url.as_str();
+    #[cfg(test)]
+    let target = if self.test_routes.is_empty() { target } else { &self.test_routes[url] };
+    let mut request = agent.get(target);
     if let Some(deadline) = deadline {
       // the whole request, reading the response included, gives up at the
       // deadline, and so does looking up the host (see `BoundedResolver`)
@@ -554,12 +611,33 @@ impl RealUrlDownloader {
 }
 
 /// A failed attempt to download, and whether another one may succeed.
+#[derive(Debug, thiserror::Error)]
+#[error("{error}")]
 struct AttemptError {
   error: anyhow::Error,
   failure: AttemptFailure,
 }
 
 impl AttemptError {
+  fn fallback_url(&self, url: &Url, deadline: Instant) -> Option<Url> {
+    if !matches!(self.failure, AttemptFailure::Temporary { .. }) || Instant::now() >= deadline {
+      return None;
+    }
+    // Never pass credentials or signed query parameters to another host.
+    if &url[..url::Position::BeforePath] != "https://raw.githubusercontent.com" || url.query().is_some() {
+      return None;
+    }
+    let path = url.path().strip_prefix('/')?;
+    let (owner, path) = path.split_once('/')?;
+    let (repo, path) = path.split_once('/')?;
+    let path = path.strip_prefix("refs/heads/").or_else(|| path.strip_prefix("refs/tags/")).unwrap_or(path);
+    let (revision, file) = path.split_once('/')?;
+    if owner.is_empty() || repo.is_empty() || revision.is_empty() || file.is_empty() {
+      return None;
+    }
+    Url::parse(&format!("https://cdn.jsdelivr.net/gh/{owner}/{repo}@{revision}/{file}")).ok()
+  }
+
   fn timed_out(error: anyhow::Error) -> Self {
     Self {
       error,
@@ -803,7 +881,8 @@ mod test {
         is_stdout_machine_readable: true,
         log_level: LogLevel::Silent,
       })),
-      NoProxy::from_string(""),
+      // Local test servers and fake DNS lookups must not use the system proxy.
+      NoProxy::from_string("127.0.0.1,*"),
       None,
     )
     .unwrap()
@@ -1078,6 +1157,112 @@ mod test {
       let _ = stream.read(&mut [0; 1024]);
       let _ = stream.write_all(response);
     })
+  }
+
+  #[test]
+  fn raw_github_outage_uses_jsdelivr_for_config_and_relative_file() {
+    use kprint_config::PluginConfigFile;
+    use kprint_config::options::ConfigArg;
+    use kprint_config::options::SessionOptions;
+    use kprint_config::resolution::ConfigMapValue;
+    use kprint_config::resolution::resolve_config_from_args;
+
+    let environment = crate::environment::TestEnvironment::new();
+    let (github, attempts) = start_server_responding(empty_response("503 Service Unavailable", ""));
+    let (config, configs) = start_server_responding(b"HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n{\"toml\":{\"configFile\":\"tombi.toml\"}}");
+    let (tombi, files) = start_server_responding(b"HTTP/1.1 200 OK\r\nConnection: close\r\n\r\nindent = 2");
+    let source = super::Url::parse("https://raw.githubusercontent.com/kjanat/kjanat/refs/heads/master/configs/dprint.remote.json").unwrap();
+    let mirror = super::Url::parse("https://cdn.jsdelivr.net/gh/kjanat/kjanat@master/configs/dprint.remote.json").unwrap();
+    let (mut downloader, waits) = create_downloader_recording_waits();
+    downloader.test_routes = [
+      (source.clone(), github.clone()),
+      (source.join("tombi.toml").unwrap(), github),
+      (mirror.join("tombi.toml").unwrap(), tombi),
+      (mirror, config),
+    ]
+    .into();
+    let downloader = Arc::new(downloader);
+    environment.run_in_runtime(async {
+      let file = downloader.clone().download_with_fallback(&source, None, None, true).await.unwrap().unwrap();
+      environment.add_remote_file_bytes(source.as_str(), file.content);
+      let args = SessionOptions {
+        config: Some(ConfigArg::PathOrUrl(source.to_string())),
+        ..Default::default()
+      };
+      let resolved = resolve_config_from_args(&args, &environment).await.unwrap();
+      let ConfigMapValue::PluginConfig(config) = &resolved.plugins.config["toml"] else {
+        panic!("missing toml config")
+      };
+      let Some(PluginConfigFile::RemotePath { url, .. }) = &config.config_file else {
+        panic!("expected remote configFile")
+      };
+      let relative = super::Url::parse(url).unwrap();
+      assert_eq!(relative, source.join("tombi.toml").unwrap());
+      let file = downloader.download_with_fallback(&relative, None, None, false).await.unwrap().unwrap();
+      assert_eq!(file.content, b"indent = 2");
+    });
+    assert_eq!(attempts.load(Ordering::SeqCst), 2 * (usize::from(super::MAX_RETRIES) + 1));
+    assert_eq!(configs.load(Ordering::SeqCst), 1);
+    assert_eq!(files.load(Ordering::SeqCst), 1);
+    assert_eq!(*waits.lock(), super::WAITS_BEFORE_RETRY);
+  }
+
+  #[test]
+  fn jsdelivr_failure_preserves_the_original_error_and_size_limit() {
+    let source = super::Url::parse("https://raw.githubusercontent.com/org/repo/main/file").unwrap();
+    let mirror = super::Url::parse("https://cdn.jsdelivr.net/gh/org/repo@main/file").unwrap();
+    let (github, _) = start_server_responding(empty_response("503 Service Unavailable", "Retry-After: 120\r\n"));
+    for response in [
+      empty_response("404 Not Found", ""),
+      empty_response("503 Service Unavailable", ""),
+      b"HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\ndata",
+    ] {
+      let (cdn, requests) = start_server_responding(response);
+      let mut downloader = create_silent_downloader();
+      downloader.test_routes = [(source.clone(), github.clone()), (mirror.clone(), cdn)].into();
+      let runtime = tokio::runtime::Builder::new_current_thread().build().unwrap();
+      let Err(err) = runtime.block_on(Arc::new(downloader).download_with_fallback(&source, None, Some(3), true)) else {
+        panic!("expected the mirror to fail")
+      };
+      assert!(err.to_string().contains("http status: 503"), "{err}");
+      assert_eq!(requests.load(Ordering::SeqCst), 1);
+      if response.starts_with(b"HTTP/1.1 200") {
+        assert!(format!("{err:#}").contains("over the limit of 3 bytes"));
+      }
+    }
+  }
+
+  #[test]
+  fn jsdelivr_only_mirrors_public_raw_files_after_temporary_failures() {
+    let mut attempt = super::AttemptError {
+      failure: super::AttemptFailure::Temporary { retry_after: None },
+      error: anyhow::anyhow!("unavailable"),
+    };
+    let deadline = Instant::now() + Duration::from_secs(60);
+    let raw = super::Url::parse("https://raw.githubusercontent.com/org/repo/main/file.json").unwrap();
+    for (path, expected) in [
+      ("main/file.json", "main/file.json"),
+      ("refs/tags/v1/a%20b#part", "v1/a%20b"),
+      ("abc123/file", "abc123/file"),
+    ] {
+      let url = raw.join(&format!("/org/repo/{path}")).unwrap();
+      assert_eq!(
+        attempt.fallback_url(&url, deadline).unwrap().as_str(),
+        format!("https://cdn.jsdelivr.net/gh/org/repo@{expected}")
+      );
+    }
+    for url in [
+      "https://raw.githubusercontent.com.example.org/org/repo/main/file",
+      "https://user@raw.githubusercontent.com/org/repo/main/file",
+      "https://raw.githubusercontent.com/org/repo/main/file?token=secret",
+      "https://raw.githubusercontent.com/org/repo/refs/heads/main",
+      "https://raw.githubusercontent.com/org/repo/main",
+    ] {
+      assert!(attempt.fallback_url(&super::Url::parse(url).unwrap(), deadline).is_none());
+    }
+    assert!(attempt.fallback_url(&raw, Instant::now()).is_none());
+    attempt.failure = super::AttemptFailure::Permanent;
+    assert!(attempt.fallback_url(&raw, deadline).is_none());
   }
 
   #[test]

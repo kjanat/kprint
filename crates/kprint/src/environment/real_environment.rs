@@ -120,16 +120,15 @@ impl UrlDownloader for CliServices {
     let label = download_label(url);
     log_debug!(self, "Downloading url: {}", label);
     let downloader = self.url_downloader.clone();
-    let url = url.clone();
     let deadline = crate::utils::current_deadline();
     let may_wait = crate::utils::downloads_may_wait();
-    let mut download = kprint_async_runtime::spawn_blocking(move || downloader.download(&url, deadline, max_len, may_wait));
+    let mut download = std::pin::pin!(downloader.download_with_fallback(url, deadline, max_len, may_wait));
     // Keep waiting on the same worker. The transport enforces the deadline.
     match tokio::time::timeout(Duration::from_secs(10), &mut download).await {
-      Ok(result) => result?,
+      Ok(result) => result,
       Err(_) => {
         log_warn!(self, "Still downloading {} after 10s.", label);
-        download.await?
+        download.await
       }
     }
   }
