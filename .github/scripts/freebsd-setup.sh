@@ -51,8 +51,8 @@ unpack() {
 
 (
 	# renovate: devel/git
-	unpack https://www.kernel.org/pub/software/scm/git/git-2.56.1.tar.xz \
-		f0b0bf89264b9bd2e1c640363e7529643989da76281600473c50745cd34a607f
+	unpack https://www.kernel.org/pub/software/scm/git/git-2.98.0.tar.xz \
+		e47d8a27b093a7f1c3bb7dd0b11af9a9f187b14b62349033f45e7e3c7ad15725
 	gmake -j 2 PROFILE= prefix="$tools" CURL_CONFIG="$tools/bin/curl-config" \
 		NO_EXPAT=YesPlease NO_GETTEXT=YesPlease NO_ICONV=YesPlease \
 		NO_PERL=YesPlease NO_PYTHON=YesPlease NO_RUST=YesPlease NO_TCLTK=YesPlease install
