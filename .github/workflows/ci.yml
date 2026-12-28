@@ -46,7 +46,8 @@ jobs:
           relevant="$(jq -r --argjson limit "${limit}" '
             def metadata: test("^(docs/|deployment/|website/|[.]github/ISSUE_TEMPLATE/|[.]github/PULL_REQUEST_TEMPLATE[.]md$|renovate[.]json$)");
             def deno: IN("deno.lock", "deno.jsonc", "mise.toml");
-            def routing: IN(".github/workflows/ci.yml", ".github/workflows/bench.yml", ".github/workflows/preview.yml", ".github/workflows/cancel-closed-pr.yml");
+            def npm_workflow: IN(".github/workflows/ci.yml", ".github/workflows/binaries.yml", ".github/workflows/preview.yml", ".github/workflows/publish.yml");
+            def routing: npm_workflow or IN(".github/workflows/bench.yml", ".github/workflows/cancel-closed-pr.yml", ".github/workflows/website.yml");
             def trace: startswith("crates/kprint-development/trace_analyzer/");
             def embedded: IN("crates/kprint-development/trace_analyzer/app.js", "crates/kprint-development/trace_analyzer/app.css");
             flatten
@@ -54,7 +55,7 @@ jobs:
             | (length == 0 or length >= $limit) as $unknown
             | ($unknown or any($paths[]; (metadata or deno or routing or (trace and (embedded | not))) | not)) as $code
             | any($paths[]; deno) as $tooling
-            | [$code, ($code or $tooling or any($paths[]; startswith("deployment/"))), ($unknown or any($paths[]; trace or IN("mise.toml", ".github/workflows/ci.yml")))] | @tsv
+            | [$code, ($code or $tooling or any($paths[]; npm_workflow or startswith("deployment/"))), ($unknown or any($paths[]; trace or IN("mise.toml", ".github/workflows/ci.yml")))] | @tsv
           ' <<< "${files}")"
           IFS=$'\t' read -r code npm trace <<< "${relevant}"
           printf 'code=%s\nnpm=%s\ntrace=%s\n' "${code}" "${npm}" "${trace}" >> "${GITHUB_OUTPUT}"
