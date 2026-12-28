@@ -437,7 +437,19 @@ impl RealUrlDownloader {
       let snapshot = refs.as_ref().and_then(|refs| refs.get()).and_then(Option::as_ref);
       let mirror = file.mirror(snapshot)?;
       if self.mirrored_refs.lock().contains(&mirror.key) {
-        return self.download_mirror(mirror.url, deadline, max_len).await;
+        let failure = match self.clone().download_mirror(mirror.url, deadline, max_len).await {
+          Ok(file) => return Ok(file),
+          Err(failure) => failure,
+        };
+        // A mutable ref could have moved since the parent was downloaded.
+        // Only switch hosts when we can request the exact same commit.
+        let Some(raw) = mirror.pinned_raw.filter(|_| matches!(failure.failure, AttemptFailure::Temporary { .. })) else {
+          return Err(failure.error);
+        };
+        kprint_platform::editor_policy::authorize_download(&raw).await?;
+        log_warn!(self.logger, "jsDelivr is unavailable. Trying {}.", download_label(&raw));
+        // Use the ordinary retry loop directly so we never cycle back to the mirror.
+        return kprint_async_runtime::spawn_blocking(move || self.download(&raw, Some(deadline), max_len, may_wait)).await?;
       }
     }
     let downloader = self.clone();
@@ -467,8 +479,8 @@ impl RealUrlDownloader {
           return Ok(Some(file));
         }
         Ok(None) => {}
-        Err(err) if err.is::<kprint_platform::editor_policy::EditorApprovalRequired>() => return Err(err),
-        Err(err) => mirror_error = Some(err),
+        Err(err) if err.error.is::<kprint_platform::editor_policy::EditorApprovalRequired>() => return Err(err.error),
+        Err(err) => mirror_error = Some(err.error),
       }
     }
     if attempt.failure.wait_before_retry(0, may_wait).is_none() {
@@ -487,17 +499,18 @@ impl RealUrlDownloader {
     .await?
   }
 
-  async fn download_mirror(self: Arc<Self>, mirror: Url, deadline: Instant, max_len: Option<usize>) -> Result<Option<DownloadedFile>> {
+  async fn download_mirror(self: Arc<Self>, mirror: Url, deadline: Instant, max_len: Option<usize>) -> Result<Option<DownloadedFile>, AttemptError> {
     kprint_platform::editor_policy::authorize_download(&mirror).await?;
     kprint_async_runtime::spawn_blocking(move || {
       let agent = self.get_agent(&mirror)?;
-      let file = self.inner_download(&mirror, 0, Some(deadline), max_len, &agent).map_err(|err| err.error)?;
+      let file = self.inner_download(&mirror, 0, Some(deadline), max_len, &agent)?;
       if file.as_ref().is_some_and(|file| file.headers.contains_key("location")) {
-        bail!("Unexpected redirect from {}", mirror);
+        return Err(anyhow::anyhow!("Unexpected redirect from {}", mirror).into());
       }
       Ok(file)
     })
-    .await?
+    .await
+    .map_err(anyhow::Error::from)?
   }
 
   async fn github_mirror(self: &Arc<Self>, source: &GithubFile<'_>, deadline: Instant) -> Result<GithubMirror> {
@@ -713,6 +726,7 @@ struct AttemptError {
 }
 
 struct GithubMirror {
+  pinned_raw: Option<Url>,
   key: String,
   url: Url,
 }
@@ -730,12 +744,14 @@ impl<'a> GithubFile<'a> {
   }
 
   fn mirror(&self, refs: Option<&git_remote_refs::RefList>) -> Result<GithubMirror> {
-    let (name, revision) = refs
-      .filter(|_| !self.is_pinned())
-      .and_then(|refs| self.resolve_ref(refs))
-      .unwrap_or_else(|| (self.revision, self.revision.to_owned()));
+    let resolved = refs.filter(|_| !self.is_pinned()).and_then(|refs| self.resolve_ref(refs));
+    let pinned = resolved.is_some() || self.is_pinned();
+    let (name, revision) = resolved.unwrap_or_else(|| (self.revision, self.revision.to_owned()));
     let file = &self.path[name.len()..];
     Ok(GithubMirror {
+      pinned_raw: pinned
+        .then(|| Url::parse(&format!("https://raw.githubusercontent.com/{}/{revision}{file}", self.repository)))
+        .transpose()?,
       key: format!("{}/{}{name}", self.repository.to_ascii_lowercase(), self.namespace),
       url: Url::parse(&format!("https://cdn.jsdelivr.net/gh/{}@{revision}{file}", self.repository))?,
     })
@@ -1318,6 +1334,15 @@ mod test {
 
   #[test]
   fn raw_github_outage_uses_jsdelivr_for_config_and_relative_file() {
+    check_relative_download(false);
+  }
+
+  #[test]
+  fn jsdelivr_outage_for_relative_file_uses_pinned_github_without_rediscovery() {
+    check_relative_download(true);
+  }
+
+  fn check_relative_download(cdn_outage: bool) {
     use kprint_config::PluginConfigFile;
     use kprint_config::options::ConfigArg;
     use kprint_config::options::SessionOptions;
@@ -1335,13 +1360,18 @@ mod test {
     );
     let mirror = super::Url::parse("https://cdn.jsdelivr.net/gh/kjanat/kjanat@1111111111111111111111111111111111111111/configs/dprint.remote.json").unwrap();
     let (mut downloader, waits) = create_downloader_recording_waits();
-    downloader.test_routes = [
-      (discovery, advertisement),
-      (source.clone(), github),
-      (mirror.join("tombi.toml").unwrap(), tombi),
-      (mirror, config),
-    ]
-    .into();
+    downloader.test_routes = [(discovery, advertisement), (source.clone(), github), (mirror.clone(), config)].into();
+    let child = mirror.join("tombi.toml").unwrap();
+    let cdn_attempts = if cdn_outage {
+      let (unavailable, requests) = start_server_responding(empty_response("503 Service Unavailable", ""));
+      let pinned = super::Url::parse("https://raw.githubusercontent.com/kjanat/kjanat/1111111111111111111111111111111111111111/configs/tombi.toml").unwrap();
+      downloader.test_routes.insert(child, unavailable);
+      downloader.test_routes.insert(pinned, tombi);
+      requests
+    } else {
+      downloader.test_routes.insert(child, tombi);
+      files.clone()
+    };
     let downloader = Arc::new(downloader);
     environment.run_in_runtime(async {
       let file = downloader.clone().download_with_fallback(&source, None, None, true).await.unwrap().unwrap();
@@ -1365,6 +1395,7 @@ mod test {
     assert_eq!(attempts.load(Ordering::SeqCst), 1);
     assert_eq!(lookups.load(Ordering::SeqCst), 1);
     assert_eq!(configs.load(Ordering::SeqCst), 1);
+    assert_eq!(cdn_attempts.load(Ordering::SeqCst), 1);
     assert_eq!(files.load(Ordering::SeqCst), 1);
     assert!(waits.lock().is_empty());
   }
