@@ -879,6 +879,14 @@ impl<S: NativeServices> InteractionEnvironment for NativeEnvironment<S> {
 
 #[async_trait(?Send)]
 impl<S: NativeServices> UrlDownloader for NativeEnvironment<S> {
+  /// Share revision pins across one configuration and its dependencies.
+  async fn with_download_session<T>(&self, future: impl std::future::Future<Output = T>) -> T
+  where
+    Self: Sized,
+  {
+    self.services.with_download_session(future).await
+  }
+
   async fn download_file_no_redirects(&self, url: &Url, max_len: Option<usize>) -> Result<Option<DownloadedFile>> {
     self.services.download_file_no_redirects(url, max_len).await
   }

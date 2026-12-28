@@ -116,6 +116,14 @@ impl kprint_platform::environment::InteractionEnvironment for CliServices {
 }
 #[async_trait(?Send)]
 impl UrlDownloader for CliServices {
+  /// Share revision pins across one configuration and its dependencies.
+  async fn with_download_session<T>(&self, future: impl std::future::Future<Output = T>) -> T
+  where
+    Self: Sized,
+  {
+    RealUrlDownloader::with_session(future).await
+  }
+
   async fn download_file_no_redirects(&self, url: &Url, max_len: Option<usize>) -> Result<Option<DownloadedFile>> {
     let label = download_label(url);
     log_debug!(self, "Downloading url: {}", label);

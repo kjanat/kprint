@@ -76,14 +76,24 @@ impl<TEnvironment: Environment> HostSession<TEnvironment> {
     let Some(config_file_bytes) = config_file_bytes else {
       return Ok(None);
     };
-    let config = resolve_config_with_ancestors_from_path_with_bytes(&config_file_bytes, &self.environment).await?;
-    self.resolve_config(config, || {}).await.map(Some)
+    self
+      .environment
+      .with_download_session(async {
+        let config = resolve_config_with_ancestors_from_path_with_bytes(&config_file_bytes, &self.environment).await?;
+        self.resolve_config(config, || {}).await.map(Some)
+      })
+      .await
   }
 
   /// Resolves an explicit frontend request, refreshing changed configuration.
   pub async fn resolve_from_options(&self, options: &dyn ConfigOptions, on_change: impl FnOnce()) -> Result<Rc<PluginsScope<TEnvironment>>> {
-    let config = resolve_config_from_args(options, &self.environment).await?;
-    self.refresh_scope(config, self.options_scope.clone(), on_change).await
+    self
+      .environment
+      .with_download_session(async {
+        let config = resolve_config_from_args(options, &self.environment).await?;
+        self.refresh_scope(config, self.options_scope.clone(), on_change).await
+      })
+      .await
   }
 
   /// Reuses a scope with the same effective configuration. The callback cancels
