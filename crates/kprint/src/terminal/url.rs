@@ -442,30 +442,49 @@ impl RealUrlDownloader {
     }
     let downloader = self.clone();
     let source = url.clone();
-    let result = kprint_async_runtime::spawn_blocking(move || downloader.download_from(&source, deadline, max_len, may_wait)).await?;
+    let result = kprint_async_runtime::spawn_blocking(move || {
+      let agent = downloader.get_agent(&source)?;
+      downloader.inner_download(&source, 0, Some(deadline), max_len, &agent)
+    })
+    .await?;
     let attempt = match result {
       Ok(file) => return Ok(file),
       Err(attempt) => attempt,
     };
-    let Some(source) = attempt.github_file(url, deadline) else {
-      return Err(attempt.error);
-    };
 
-    let mirror = match tokio::time::timeout_at(deadline.into(), self.github_mirror(&source, deadline)).await {
-      Ok(mirror) => mirror?,
-      Err(_) => return Err(attempt.error),
-    };
-    log_warn!(self.logger, "Failed downloading {}. Trying jsDelivr.", download_label(url));
-    match self.clone().download_mirror(mirror.url, deadline, max_len).await {
-      Ok(Some(file)) => {
-        self.mirrored_refs.lock().insert(mirror.key);
-        Ok(Some(file))
+    // Try the mirror once before spending any of the retry budget. Keep
+    // GitHub's failure (including Retry-After) for the normal retry loop.
+    let mut mirror_error = None;
+    if let Some(source) = attempt.github_file(url, deadline) {
+      let mirror = match tokio::time::timeout_at(deadline.into(), self.github_mirror(&source, deadline)).await {
+        Ok(mirror) => mirror?,
+        Err(_) => return Err(attempt.error),
+      };
+      log_warn!(self.logger, "Failed downloading {}. Trying jsDelivr.", download_label(url));
+      match self.clone().download_mirror(mirror.url, deadline, max_len).await {
+        Ok(Some(file)) => {
+          self.mirrored_refs.lock().insert(mirror.key);
+          return Ok(Some(file));
+        }
+        Ok(None) => {}
+        Err(err) if err.is::<kprint_platform::editor_policy::EditorApprovalRequired>() => return Err(err),
+        Err(err) => mirror_error = Some(err),
       }
-      // A missing file on the mirror says nothing about the original URL.
-      Ok(None) => Err(attempt.error),
-      Err(err) if err.is::<kprint_platform::editor_policy::EditorApprovalRequired>() => Err(err),
-      Err(err) => Err(err.context(format!("{:#}. The jsDelivr fallback also failed", attempt.error))),
     }
+    if attempt.failure.wait_before_retry(0, may_wait).is_none() {
+      return Err(attempt.error);
+    }
+    let source = url.clone();
+    kprint_async_runtime::spawn_blocking(move || {
+      let agent = self.get_agent(&source)?;
+      self
+        .retry_download(&source, deadline, max_len, may_wait, &agent, attempt)
+        .map_err(|err| match mirror_error {
+          Some(mirror) => mirror.context(format!("{:#}. The jsDelivr fallback also failed", err.error)),
+          None => err.error,
+        })
+    })
+    .await?
   }
 
   async fn download_mirror(self: Arc<Self>, mirror: Url, deadline: Instant, max_len: Option<usize>) -> Result<Option<DownloadedFile>> {
@@ -531,13 +550,23 @@ impl RealUrlDownloader {
     may_wait: bool,
     agent: &ureq::Agent,
   ) -> Result<Option<DownloadedFile>, AttemptError> {
+    self
+      .inner_download(url, 0, Some(deadline), max_len, agent)
+      .or_else(|attempt| self.retry_download(url, deadline, max_len, may_wait, agent, attempt))
+  }
+
+  fn retry_download(
+    &self,
+    url: &Url,
+    deadline: Instant,
+    max_len: Option<usize>,
+    may_wait: bool,
+    agent: &ureq::Agent,
+    mut attempt: AttemptError,
+  ) -> Result<Option<DownloadedFile>, AttemptError> {
     let fits_deadline = |wait: &Duration| *wait < deadline.saturating_duration_since(Instant::now());
     let mut retry_count = 0;
     loop {
-      let attempt = match self.inner_download(url, retry_count, Some(deadline), max_len, agent) {
-        Ok(result) => return Ok(result),
-        Err(attempt) => attempt,
-      };
       let Some(wait) = attempt.failure.wait_before_retry(retry_count, may_wait).filter(fits_deadline) else {
         return Err(attempt);
       };
@@ -550,6 +579,10 @@ impl RealUrlDownloader {
         (self.sleep)(wait);
       }
       retry_count += 1;
+      attempt = match self.inner_download(url, retry_count, Some(deadline), max_len, agent) {
+        Ok(result) => return Ok(result),
+        Err(attempt) => attempt,
+      };
     }
   }
 
@@ -1329,11 +1362,44 @@ mod test {
       let file = downloader.download_with_fallback(&relative, None, None, false).await.unwrap().unwrap();
       assert_eq!(file.content, b"indent = 2");
     });
-    assert_eq!(attempts.load(Ordering::SeqCst), usize::from(super::MAX_RETRIES) + 1);
+    assert_eq!(attempts.load(Ordering::SeqCst), 1);
     assert_eq!(lookups.load(Ordering::SeqCst), 1);
     assert_eq!(configs.load(Ordering::SeqCst), 1);
     assert_eq!(files.load(Ordering::SeqCst), 1);
-    assert_eq!(*waits.lock(), super::WAITS_BEFORE_RETRY);
+    assert!(waits.lock().is_empty());
+  }
+
+  #[test]
+  fn github_retries_only_after_the_mirror_fails() {
+    static ATTEMPTS: AtomicUsize = AtomicUsize::new(0);
+    let unavailable = empty_response("503 Service Unavailable", "Retry-After: 3\r\n");
+    let (github, requests) = start_local_server(move |mut stream| {
+      let _ = stream.read(&mut [0; 1024]);
+      let _ = stream.write_all(if ATTEMPTS.fetch_add(1, Ordering::SeqCst) == 0 {
+        unavailable
+      } else {
+        b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{}"
+      });
+    });
+    let (cdn, mirrors) = start_server_responding(empty_response("503 Service Unavailable", ""));
+    let source = super::Url::parse("https://raw.githubusercontent.com/org/repo/1111111111111111111111111111111111111111/file").unwrap();
+    let mirror = super::Url::parse("https://cdn.jsdelivr.net/gh/org/repo@1111111111111111111111111111111111111111/file").unwrap();
+    let mut downloader = create_silent_downloader().with_sleep(Arc::new({
+      let mirrors = mirrors.clone();
+      move |wait| {
+        assert_eq!(mirrors.load(Ordering::SeqCst), 1);
+        assert_eq!(wait, Duration::from_secs(3));
+      }
+    }));
+    downloader.test_routes = [(source.clone(), github), (mirror, cdn)].into();
+    let runtime = tokio::runtime::Builder::new_current_thread().enable_time().build().unwrap();
+    let file = runtime
+      .block_on(Arc::new(downloader).download_with_fallback(&source, None, None, true))
+      .unwrap()
+      .unwrap();
+    assert_eq!(file.content, b"{}");
+    assert_eq!(requests.load(Ordering::SeqCst), 2);
+    assert_eq!(mirrors.load(Ordering::SeqCst), 1);
   }
 
   #[test]
