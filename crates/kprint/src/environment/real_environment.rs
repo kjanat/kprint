@@ -116,20 +116,27 @@ impl kprint_platform::environment::InteractionEnvironment for CliServices {
 }
 #[async_trait(?Send)]
 impl UrlDownloader for CliServices {
+  /// Share revision pins across one configuration and its dependencies.
+  async fn with_download_session<T>(&self, future: impl std::future::Future<Output = T>) -> T
+  where
+    Self: Sized,
+  {
+    RealUrlDownloader::with_session(future).await
+  }
+
   async fn download_file_no_redirects(&self, url: &Url, max_len: Option<usize>) -> Result<Option<DownloadedFile>> {
     let label = download_label(url);
     log_debug!(self, "Downloading url: {}", label);
     let downloader = self.url_downloader.clone();
-    let url = url.clone();
     let deadline = crate::utils::current_deadline();
     let may_wait = crate::utils::downloads_may_wait();
-    let mut download = kprint_async_runtime::spawn_blocking(move || downloader.download(&url, deadline, max_len, may_wait));
+    let mut download = std::pin::pin!(downloader.download_with_fallback(url, deadline, max_len, may_wait));
     // Keep waiting on the same worker. The transport enforces the deadline.
     match tokio::time::timeout(Duration::from_secs(10), &mut download).await {
-      Ok(result) => result?,
+      Ok(result) => result,
       Err(_) => {
         log_warn!(self, "Still downloading {} after 10s.", label);
-        download.await?
+        download.await
       }
     }
   }

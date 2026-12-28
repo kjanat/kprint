@@ -104,6 +104,14 @@ pub fn response_too_large_error(url: &Url, len: Option<usize>, max_len: usize) -
 
 #[async_trait(?Send)]
 pub trait UrlDownloader {
+  /// Share revision pins across one configuration and its dependencies.
+  async fn with_download_session<T>(&self, future: impl std::future::Future<Output = T>) -> T
+  where
+    Self: Sized,
+  {
+    future.await
+  }
+
   /// Downloads a file without following redirects. Returns the raw response
   /// headers and content. A redirect response will have a `location` header
   /// and empty content. A response over `max_len` bytes, when that's given,
