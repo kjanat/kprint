@@ -1,5 +1,6 @@
 use std::cell::Cell;
 use std::collections::HashMap;
+use std::collections::HashSet;
 use std::io::Read;
 use std::net::SocketAddr;
 use std::net::ToSocketAddrs;
@@ -366,6 +367,7 @@ type GithubRefs = Arc<tokio::sync::OnceCell<Option<git_remote_refs::RefList>>>;
 
 pub struct RealUrlDownloader {
   github_refs: Mutex<HashMap<String, GithubRefs>>,
+  mirrored_refs: Mutex<HashSet<String>>,
   #[cfg(test)]
   test_routes: HashMap<Url, String>,
   request_timeout: Duration,
@@ -386,6 +388,7 @@ impl RealUrlDownloader {
       #[cfg(test)]
       test_routes: Default::default(),
       github_refs: Default::default(),
+      mirrored_refs: Default::default(),
       request_timeout: Duration::from_secs(60),
       sleep: Arc::new(std::thread::sleep),
       progress_bars,
@@ -425,21 +428,20 @@ impl RealUrlDownloader {
     may_wait: bool,
   ) -> Result<Option<DownloadedFile>> {
     let deadline = self.deadline(deadline);
+    // Relative URLs retain their GitHub identity, but after a successful
+    // fallback all files at that ref go straight to the same CDN revision.
+    if !self.mirrored_refs.lock().is_empty()
+      && let Some(file) = GithubFile::parse(url)
+    {
+      let refs = self.github_refs.lock().get(&file.repository.to_ascii_lowercase()).cloned();
+      let snapshot = refs.as_ref().and_then(|refs| refs.get()).and_then(Option::as_ref);
+      let mirror = file.mirror(snapshot)?;
+      if self.mirrored_refs.lock().contains(&mirror.key) {
+        return self.download_mirror(mirror.url, deadline, max_len).await;
+      }
+    }
     let downloader = self.clone();
-    // If raw GitHub recovers after the parent fell back, it must still
-    // serve the relative file from the same commit as the parent.
-    let pinned = GithubFile::parse(url).and_then(|file| {
-      let refs = self.github_refs.lock().get(&file.repository.to_ascii_lowercase()).cloned()?;
-      let path = file.resolved_path(refs.get()?.as_ref()?)?;
-      Some(format!("https://raw.githubusercontent.com/{}/{path}", file.repository))
-    });
-    let source = if let Some(pinned) = pinned {
-      let pinned = Url::parse(&pinned)?;
-      kprint_platform::editor_policy::authorize_download(&pinned).await?;
-      pinned
-    } else {
-      url.clone()
-    };
+    let source = url.clone();
     let result = kprint_async_runtime::spawn_blocking(move || downloader.download_from(&source, deadline, max_len, may_wait)).await?;
     let attempt = match result {
       Ok(file) => return Ok(file),
@@ -453,22 +455,33 @@ impl RealUrlDownloader {
       Ok(mirror) => mirror?,
       Err(_) => return Err(attempt.error),
     };
-    kprint_platform::editor_policy::authorize_download(&mirror).await?;
     log_warn!(self.logger, "Failed downloading {}. Trying jsDelivr.", download_label(url));
-    let result = kprint_async_runtime::spawn_blocking(move || {
-      let agent = self.get_agent(&mirror)?;
-      self.inner_download(&mirror, 0, Some(deadline), max_len, &agent)
-    })
-    .await?;
-    match result {
-      Ok(Some(file)) if !file.headers.contains_key("location") => Ok(Some(file)),
-      // A missing file or redirect on the mirror says nothing about the original URL.
-      Ok(_) => Err(attempt.error),
-      Err(err) => Err(err.error.context(format!("{:#}. The jsDelivr fallback also failed", attempt.error))),
+    match self.clone().download_mirror(mirror.url, deadline, max_len).await {
+      Ok(Some(file)) => {
+        self.mirrored_refs.lock().insert(mirror.key);
+        Ok(Some(file))
+      }
+      // A missing file on the mirror says nothing about the original URL.
+      Ok(None) => Err(attempt.error),
+      Err(err) if err.is::<kprint_platform::editor_policy::EditorApprovalRequired>() => Err(err),
+      Err(err) => Err(err.context(format!("{:#}. The jsDelivr fallback also failed", attempt.error))),
     }
   }
 
-  async fn github_mirror(self: &Arc<Self>, source: &GithubFile<'_>, deadline: Instant) -> Result<Url> {
+  async fn download_mirror(self: Arc<Self>, mirror: Url, deadline: Instant, max_len: Option<usize>) -> Result<Option<DownloadedFile>> {
+    kprint_platform::editor_policy::authorize_download(&mirror).await?;
+    kprint_async_runtime::spawn_blocking(move || {
+      let agent = self.get_agent(&mirror)?;
+      let file = self.inner_download(&mirror, 0, Some(deadline), max_len, &agent).map_err(|err| err.error)?;
+      if file.as_ref().is_some_and(|file| file.headers.contains_key("location")) {
+        bail!("Unexpected redirect from {}", mirror);
+      }
+      Ok(file)
+    })
+    .await?
+  }
+
+  async fn github_mirror(self: &Arc<Self>, source: &GithubFile<'_>, deadline: Instant) -> Result<GithubMirror> {
     if source.is_pinned() {
       return source.mirror(None);
     }
@@ -666,6 +679,11 @@ struct AttemptError {
   failure: AttemptFailure,
 }
 
+struct GithubMirror {
+  key: String,
+  url: Url,
+}
+
 struct GithubFile<'a> {
   repository: &'a str,
   namespace: &'a str,
@@ -678,13 +696,19 @@ impl<'a> GithubFile<'a> {
     self.namespace.is_empty() && git_remote_refs::ObjectId::from_hex(self.revision.as_bytes()).is_some()
   }
 
-  fn mirror(&self, refs: Option<&git_remote_refs::RefList>) -> Result<Url> {
-    let resolved = refs.and_then(|refs| self.resolved_path(refs));
-    let path = resolved.as_deref().unwrap_or(self.path);
-    Ok(Url::parse(&format!("https://cdn.jsdelivr.net/gh/{}@{path}", self.repository))?)
+  fn mirror(&self, refs: Option<&git_remote_refs::RefList>) -> Result<GithubMirror> {
+    let (name, revision) = refs
+      .filter(|_| !self.is_pinned())
+      .and_then(|refs| self.resolve_ref(refs))
+      .unwrap_or_else(|| (self.revision, self.revision.to_owned()));
+    let file = &self.path[name.len()..];
+    Ok(GithubMirror {
+      key: format!("{}/{}{name}", self.repository.to_ascii_lowercase(), self.namespace),
+      url: Url::parse(&format!("https://cdn.jsdelivr.net/gh/{}@{revision}{file}", self.repository))?,
+    })
   }
 
-  fn resolved_path(&self, refs: &git_remote_refs::RefList) -> Option<String> {
+  fn resolve_ref(&self, refs: &git_remote_refs::RefList) -> Option<(&'a str, String)> {
     // Branches and tags may contain slashes. Match the advertised name
     // before deciding where the file path starts.
     for (end, _) in self.path.match_indices('/') {
@@ -701,7 +725,7 @@ impl<'a> GithubFile<'a> {
         target.clone()
       };
       let commit = target.peeled.unwrap_or(target.oid);
-      return Some(format!("{commit}{}", &self.path[end..]));
+      return Some((name, commit.to_string()));
     }
     None
   }
@@ -1280,11 +1304,7 @@ mod test {
     let (mut downloader, waits) = create_downloader_recording_waits();
     downloader.test_routes = [
       (discovery, advertisement),
-      (source.clone(), github.clone()),
-      (
-        super::Url::parse("https://raw.githubusercontent.com/kjanat/kjanat/1111111111111111111111111111111111111111/configs/tombi.toml").unwrap(),
-        github,
-      ),
+      (source.clone(), github),
       (mirror.join("tombi.toml").unwrap(), tombi),
       (mirror, config),
     ]
@@ -1309,7 +1329,7 @@ mod test {
       let file = downloader.download_with_fallback(&relative, None, None, false).await.unwrap().unwrap();
       assert_eq!(file.content, b"indent = 2");
     });
-    assert_eq!(attempts.load(Ordering::SeqCst), 2 * (usize::from(super::MAX_RETRIES) + 1));
+    assert_eq!(attempts.load(Ordering::SeqCst), usize::from(super::MAX_RETRIES) + 1);
     assert_eq!(lookups.load(Ordering::SeqCst), 1);
     assert_eq!(configs.load(Ordering::SeqCst), 1);
     assert_eq!(files.load(Ordering::SeqCst), 1);
@@ -1334,8 +1354,8 @@ mod test {
       runtime.block_on(async {
         let deadline = Instant::now() + Duration::from_secs(60);
         let (first, second) = tokio::join!(downloader.github_mirror(&branch, deadline), downloader.github_mirror(&tag, deadline));
-        assert_eq!(first.unwrap().path(), "/gh/org/repo@1111111111111111111111111111111111111111/config.json");
-        assert_eq!(second.unwrap().path(), "/gh/org/repo@2222222222222222222222222222222222222222/tombi.toml");
+        assert_eq!(first.unwrap().url.path(), "/gh/org/repo@1111111111111111111111111111111111111111/config.json");
+        assert_eq!(second.unwrap().url.path(), "/gh/org/repo@2222222222222222222222222222222222222222/tombi.toml");
       });
       assert_eq!(lookups.load(Ordering::SeqCst), run);
     }
@@ -1352,15 +1372,29 @@ mod test {
       let mirror = super::Url::parse(&format!("https://cdn.jsdelivr.net/gh/org/repo@{revision}/file")).unwrap();
       let discovery = super::Url::parse("https://github.com/org/repo.git/info/refs?service=git-upload-pack").unwrap();
       let mut downloader = create_silent_downloader();
-      downloader.test_routes = [(source.clone(), github.clone()), (discovery, unavailable.clone()), (mirror, cdn.clone())].into();
-      let file = runtime
-        .block_on(Arc::new(downloader).download_with_fallback(&source, None, None, false))
-        .unwrap()
-        .unwrap();
-      assert_eq!(file.content, b"{}");
+      let other = source.join("../another-branch/file").unwrap();
+      let (raw, other_requests) = start_server_responding(b"HTTP/1.1 200 OK\r\nContent-Length: 3\r\n\r\nraw");
+      downloader.test_routes = [
+        (source.clone(), github.clone()),
+        (discovery, unavailable.clone()),
+        (mirror.join("relative.toml").unwrap(), cdn.clone()),
+        (mirror, cdn.clone()),
+        (other.clone(), raw),
+      ]
+      .into();
+      let downloader = Arc::new(downloader);
+      runtime.block_on(async {
+        for url in [&source, &source.join("relative.toml").unwrap()] {
+          let file = downloader.clone().download_with_fallback(url, None, None, false).await.unwrap().unwrap();
+          assert_eq!(file.content, b"{}");
+        }
+        let file = downloader.download_with_fallback(&other, None, None, false).await.unwrap().unwrap();
+        assert_eq!(file.content, b"raw");
+      });
+      assert_eq!(other_requests.load(Ordering::SeqCst), 1);
     }
     assert_eq!(lookups.load(Ordering::SeqCst), 1);
-    assert_eq!(requests.load(Ordering::SeqCst), 2);
+    assert_eq!(requests.load(Ordering::SeqCst), 4);
   }
 
   #[test]
@@ -1387,7 +1421,7 @@ mod test {
       let url = super::Url::parse(&format!("https://raw.githubusercontent.com/org/repo/{revision}/configs/a%20b")).unwrap();
       let source = attempt.github_file(&url, deadline).unwrap();
       assert_eq!(
-        source.mirror(Some(&refs)).unwrap().as_str(),
+        source.mirror(Some(&refs)).unwrap().url.as_str(),
         format!("https://cdn.jsdelivr.net/gh/org/repo@{expected}/configs/a%20b")
       );
     }
@@ -1408,10 +1442,12 @@ mod test {
       let discovery = super::Url::parse("https://github.com/org/repo.git/info/refs?service=git-upload-pack").unwrap();
       downloader.test_routes = [(source.clone(), github.clone()), (discovery, github.clone()), (mirror.clone(), cdn)].into();
       let runtime = tokio::runtime::Builder::new_current_thread().enable_time().build().unwrap();
-      let Err(err) = runtime.block_on(Arc::new(downloader).download_with_fallback(&source, None, Some(3), true)) else {
+      let downloader = Arc::new(downloader);
+      let Err(err) = runtime.block_on(downloader.clone().download_with_fallback(&source, None, Some(3), true)) else {
         panic!("expected the mirror to fail")
       };
       assert!(err.to_string().contains("http status: 503"), "{err}");
+      assert!(downloader.mirrored_refs.lock().is_empty());
       assert_eq!(requests.load(Ordering::SeqCst), 1);
       if response.starts_with(b"HTTP/1.1 200") {
         assert!(format!("{err:#}").contains("over the limit of 3 bytes"));
@@ -1434,7 +1470,7 @@ mod test {
     ] {
       let url = raw.join(&format!("/org/repo/{path}")).unwrap();
       assert_eq!(
-        attempt.github_file(&url, deadline).unwrap().mirror(None).unwrap().as_str(),
+        attempt.github_file(&url, deadline).unwrap().mirror(None).unwrap().url.as_str(),
         format!("https://cdn.jsdelivr.net/gh/org/repo@{expected}")
       );
     }
