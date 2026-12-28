@@ -66,7 +66,7 @@
     "npm:json5@2.2.3": "2.2.3",
     "npm:lightningcss-wasm@1.33.0": "1.33.0",
     "npm:lz-string@1.5.0": "1.5.0",
-    "npm:markdown-it-anchor@10.1.0": "10.1.0_markdown-it@15.0.2",
+    "npm:markdown-it-anchor@10.1.1": "10.1.1_markdown-it@15.0.2",
     "npm:markdown-it-attrs@5.0.1": "5.0.1_markdown-it@15.0.2",
     "npm:markdown-it-deflist@4.0.0": "4.0.0",
     "npm:markdown-it@15.0.2": "15.0.2",
@@ -886,8 +886,8 @@
         "pify@3.0.0"
       ]
     },
-    "markdown-it-anchor@10.1.0_markdown-it@15.0.2": {
-      "integrity": "sha512-htMTOUnoGqoWguddWO+NBrOEdh3dt9k1RIhTlr2CQTJOPiLZglDDGADu+Ch+47roTO6nxl2aJfSYykmOhdJCew==",
+    "markdown-it-anchor@10.1.1_markdown-it@15.0.2": {
+      "integrity": "sha512-fMikfNCUaSAOJgW+ohMyaNTXjDBW8CUYf8M0eQDxN8WT8xZDjxLfBCvJdwuOwn8Q590TkTsM/dZ+NMwwhLYE5w==",
       "dependencies": [
         "markdown-it"
       ]
@@ -1324,7 +1324,7 @@
       "website": {
         "dependencies": [
           "jsr:@deno-library/compress@0.5.6",
-          "npm:markdown-it-anchor@10.1.0"
+          "npm:markdown-it-anchor@10.1.1"
         ]
       },
       "website/playground": {
