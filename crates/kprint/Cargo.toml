@@ -41,6 +41,7 @@ crossterm           = { workspace = true }
 deno_semver         = { workspace = true }
 deno_terminal       = { workspace = true }
 fujo                = { workspace = true }
+git-remote-refs     = { workspace = true }
 indexmap            = { workspace = true }
 jsonc-parser        = { workspace = true, features = ["cst", "preserve_order"] }
 once_cell           = { workspace = true }
