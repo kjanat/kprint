@@ -1209,8 +1209,8 @@ mod test {
 
   #[test]
   fn jsdelivr_failure_preserves_the_original_error_and_size_limit() {
-    let source = super::Url::parse("https://raw.githubusercontent.com/org/repo/main/file").unwrap();
-    let mirror = super::Url::parse("https://cdn.jsdelivr.net/gh/org/repo@main/file").unwrap();
+    let source = super::Url::parse("https://raw.githubusercontent.com/org/repo/master/file").unwrap();
+    let mirror = super::Url::parse("https://cdn.jsdelivr.net/gh/org/repo@master/file").unwrap();
     let (github, _) = start_server_responding(empty_response("503 Service Unavailable", "Retry-After: 120\r\n"));
     for response in [
       empty_response("404 Not Found", ""),
@@ -1239,9 +1239,9 @@ mod test {
       error: anyhow::anyhow!("unavailable"),
     };
     let deadline = Instant::now() + Duration::from_secs(60);
-    let raw = super::Url::parse("https://raw.githubusercontent.com/org/repo/main/file.json").unwrap();
+    let raw = super::Url::parse("https://raw.githubusercontent.com/org/repo/master/file.json").unwrap();
     for (path, expected) in [
-      ("main/file.json", "main/file.json"),
+      ("master/file.json", "master/file.json"),
       ("refs/tags/v1/a%20b#part", "v1/a%20b"),
       ("abc123/file", "abc123/file"),
     ] {
@@ -1252,11 +1252,11 @@ mod test {
       );
     }
     for url in [
-      "https://raw.githubusercontent.com.example.org/org/repo/main/file",
-      "https://user@raw.githubusercontent.com/org/repo/main/file",
-      "https://raw.githubusercontent.com/org/repo/main/file?token=secret",
-      "https://raw.githubusercontent.com/org/repo/refs/heads/main",
-      "https://raw.githubusercontent.com/org/repo/main",
+      "https://raw.githubusercontent.com.example.org/org/repo/master/file",
+      "https://user@raw.githubusercontent.com/org/repo/master/file",
+      "https://raw.githubusercontent.com/org/repo/master/file?token=secret",
+      "https://raw.githubusercontent.com/org/repo/refs/heads/master",
+      "https://raw.githubusercontent.com/org/repo/master",
     ] {
       assert!(attempt.fallback_url(&super::Url::parse(url).unwrap(), deadline).is_none());
     }
