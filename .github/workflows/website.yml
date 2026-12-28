@@ -58,12 +58,6 @@ jobs:
         # runner would also pick cargo for the repository's Cargo.toml
         env: { RUNNER_PM: deno }
         run: |
-          if [[ "${GITHUB_EVENT_NAME}" == pull_request ]]; then
-            deno install --frozen=false --entrypoint lume.ts _config.ts
-            echo 'BEGIN DENO LOCK'
-            base64 ../deno.lock
-            echo 'END DENO LOCK'
-          fi
           deno install --frozen --entrypoint lume.ts _config.ts
           runner run -s playground:build playground:test build:ci
       - name: Upload artifact
