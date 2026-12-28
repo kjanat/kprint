@@ -6,14 +6,17 @@ experimental                        = true
 idiomatic_version_file_enable_tools = ["rust"]
 
 [tools]
-deno          = "latest"
 tombi         = "latest"
 runner-run    = "latest"
+deno          = "preview-jsr-subpaths-f66078a"
 cargo-nextest = "latest"
+kprint        = "latest"
 
 [tool_alias]
-cargo-nextest = "aqua:nextest-rs/nextest/cargo-nextest"
-runner-run    = "github:kjanat/runner"
+deno          = "github:kjanat/deno"
+cargo-nextest = "cargo:cargo-nextest[bin=cargo-nextest]"
+kprint        = "github:kjanat/kprint[minimum_release_age=0s,bin=kprint]"
+runner-run    = "github:kjanat/runner[minimum_release_age=0s,bin='runner,run']"
 
 [env]
 _.path = "./bin/"
