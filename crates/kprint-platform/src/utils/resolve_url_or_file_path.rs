@@ -203,13 +203,19 @@ async fn resolve_url_to_file_with_cache<TEnvironment: Environment>(
           return Ok(None);
         }
         chain.push_back((next, entry));
-        // Simulate each hop, including pins introduced by earlier redirects.
-        // Leave the actual selection to the normal fresh/stale cache path.
+        // A later target can select a revision for an earlier alias. Stage
+        // all selections first, then check every hop against the final set.
         let checkpoint = RevisionRoutes::checkpoint();
         let eligible = chain.iter().all(|(url, entry)| {
-          let revision = entry.metadata.revision.as_ref();
-          environment.download_revision(url).is_none_or(|pin| Some(&pin) == revision)
-            && revision.is_none_or(|pin| environment.restore_download_revision(url, pin).is_ok())
+          entry
+            .metadata
+            .revision
+            .as_ref()
+            .is_none_or(|pin| environment.restore_download_revision(url, pin).is_ok())
+        }) && chain.iter().all(|(url, entry)| {
+          environment
+            .download_revision(url)
+            .is_none_or(|pin| entry.metadata.revision.as_ref() == Some(&pin))
         });
         RevisionRoutes::rollback(checkpoint);
         if !eligible {

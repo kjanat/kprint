@@ -4,6 +4,8 @@
 
 ### Fixed
 
+- Editors reload remote plugin settings and schemas when a parent selects a different GitHub revision. Checksum-pinned downloads validate the full cached redirect chain against the selected revisions. Failed downloads discard tentative revisions, and kprint caches each redirect only after writing its target. [#225](https://github.com/kjanat/kprint/pull/225)
+
 - After a temporary failure from raw.githubusercontent.com, kprint starts the first GitHub retry and a jsDelivr request together after ref discovery. A GitHub 404 or redirect ends the race immediately. Relative files and their cache entries use the parent’s selected revision, even if discovery finishes late. When the ref boundary is ambiguous, kprint retries GitHub alone.
 
 - Downloads normally retry after 1, 2 and 4 seconds on a 5xx, 429 or connection error. The first retry for an eligible raw GitHub URL skips the one-second delay. A positive `Retry-After` can extend the wait. Editors and checks for changes to cached files skip these waits.

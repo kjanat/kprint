@@ -1822,6 +1822,59 @@ mod test {
   }
 
   #[test]
+  fn checksum_rechecks_unpinned_alias_against_revision_selected_by_cached_target() {
+    use crate::environment::DirectoriesEnvironment;
+    use kprint_platform::cache::EnvironmentHttpCacheSys;
+    use kprint_platform::cache::HttpCache;
+    use kprint_platform::utils::PathSource;
+    use kprint_platform::utils::RemoteCacheMode;
+    use kprint_platform::utils::resolve_path_source_with_cache_policy as resolve;
+    let fs = crate::environment::TestEnvironment::new();
+    let target = super::Url::parse("https://raw.githubusercontent.com/org/repo/refs/heads/master/target.json").unwrap();
+    let alias = target.join("alias.json").unwrap();
+    let checksum = kprint_platform::utils::get_sha256_checksum(b"{}");
+    let (body, requests) = start_server_responding(b"HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n{}");
+    let sha = "1".repeat(40);
+    let pinned = super::Url::parse(&target.as_str().replace("refs/heads/master", &sha)).unwrap();
+    let mirror = super::Url::parse(&format!("https://cdn.jsdelivr.net/gh/org/repo@{sha}/target.json")).unwrap();
+    let mut downloader = create_silent_downloader();
+    downloader
+      .restore_download_revision(
+        &target,
+        &super::DownloadRevision {
+          name: "master".into(),
+          commit: Some(sha),
+          github_only: false,
+        },
+      )
+      .unwrap();
+    downloader.test_routes = [
+      (pinned, body.clone()),
+      (mirror, start_server_responding(empty_response("503 Service Unavailable", "")).0),
+      (alias.clone(), body),
+    ]
+    .into();
+    let downloader = Arc::new(downloader);
+    let env = fs.clone().with_downloader(Arc::new(crate::environment::CliServices::for_downloads(
+      downloader.clone(),
+      downloader.logger.clone(),
+    )));
+    fs.run_in_runtime(async {
+      resolve(PathSource::new_remote(target.clone()), &env, RemoteCacheMode::Use, None).await.unwrap();
+      let cache = HttpCache::new(EnvironmentHttpCacheSys(fs.clone()), fs.get_cache_dir().join("remote"));
+      cache.set(&alias, [("location".into(), target.to_string())].into(), &[]).unwrap();
+      RealUrlDownloader::with_session(async {
+        let origin = PathSource::new_remote(alias.clone());
+        let file = resolve(origin.clone(), &env, RemoteCacheMode::Use, Some(&checksum)).await.unwrap();
+        assert_eq!(file.source, origin);
+        assert!(downloader.download_revision(&alias).is_none());
+        assert_eq!(requests.load(Ordering::SeqCst), 2);
+      })
+      .await;
+    });
+  }
+
+  #[test]
   fn failed_uncached_redirect_keeps_only_the_accepted_parent_pin() {
     use crate::environment::UrlDownloader;
     let parent = super::Url::parse("https://raw.githubusercontent.com/org/parent/master/config.json").unwrap();
