@@ -1624,8 +1624,14 @@ mod test {
       let config = PathSource::new_remote(parent.clone());
       assert_eq!(resolve(relative.clone(), &a).await.unwrap().content, b"old");
       assert!(!resolve(relative.clone(), &a).await.unwrap().is_first_download);
+      // Cache an unpinned redirect to the old child. Only the target has a
+      // revision, and neither pinned downloader has an alias network route.
+      let alias = child.join("alias.toml").unwrap();
+      fs.add_remote_file_redirect(alias.as_str(), "tombi.toml");
+      let redirect = PathSource::new_remote(alias.clone());
+      assert_eq!(resolve(redirect.clone(), &fs).await.unwrap().content, b"old");
       resolve(config.clone(), &b).await.unwrap();
-      let file = resolve(relative.clone(), &b).await.unwrap();
+      let file = resolve(redirect.clone(), &b).await.unwrap();
       assert_eq!(file.content, b"new");
       assert_eq!(file.source, relative);
       assert_eq!(fs.remote_file_download_count(child.as_str()), 2);
@@ -1635,7 +1641,9 @@ mod test {
         assert!(b.download_revision(&child).is_none());
         assert!(!resolve(config, &b).await.unwrap().is_first_download);
         assert_eq!(b.download_revision(&child).unwrap().commit, Some("2".repeat(40)));
-        assert!(!resolve(relative, &b).await.unwrap().is_first_download);
+        assert!(!resolve(redirect, &b).await.unwrap().is_first_download);
+        assert_eq!(fs.remote_file_download_count(alias.as_str()), 1);
+        assert_eq!(fs.remote_file_download_count(child.as_str()), 2);
       })
       .await;
     });
@@ -1694,7 +1702,9 @@ mod test {
 
       let (child_env, inherited) = setup(branch.clone());
       inherited.restore_download_revision(&source.join("parent.json").unwrap(), &pin).unwrap();
+      let before = fs.remote_file_download_count(source.as_str());
       let err = resolve_config_from_args(&args, &child_env).await.unwrap_err();
+      assert_eq!(fs.remote_file_download_count(source.as_str()), before + 1);
       assert!(format!("{err:#}").contains("Invalid checksum"), "{err:#}");
       assert_eq!(inherited.download_revision(&source), Some(pin));
       assert_eq!(requests.load(Ordering::SeqCst), 0);
@@ -1734,14 +1744,14 @@ mod test {
   #[test]
   fn cached_refs_in_different_namespaces_do_not_overlap() {
     let unqualified = super::Url::parse("https://raw.githubusercontent.com/org/repo/refs/config.json").unwrap();
-    let qualified = super::Url::parse("https://raw.githubusercontent.com/org/repo/refs/heads/main/config.json").unwrap();
+    let qualified = super::Url::parse("https://raw.githubusercontent.com/org/repo/refs/heads/master/config.json").unwrap();
     let revision = |name: &str, digit: &str| super::DownloadRevision {
       name: name.to_owned(),
       commit: Some(digit.repeat(40)),
       github_only: false,
     };
     let unqualified = (unqualified, revision("refs", "1"));
-    let qualified = (qualified, revision("main", "2"));
+    let qualified = (qualified, revision("master", "2"));
     for (first, second) in [(&unqualified, &qualified), (&qualified, &unqualified)] {
       let downloader = create_silent_downloader();
       for (url, pin) in [first, second] {

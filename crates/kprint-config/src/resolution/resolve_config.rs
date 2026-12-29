@@ -634,7 +634,12 @@ async fn resolve_extended_file(
     .await?
   };
   if let Some(checksum) = &reference.checksum {
-    if verify_sha256_checksum(&file.content, checksum).is_err() && reference.target.is_remote() {
+    // Cache admission already rejected mismatched content. Rechecking a
+    // redirect can find a new target, but a pinned origin cannot move.
+    if let PathSource::Remote(remote) = &reference.target
+      && verify_sha256_checksum(&file.content, checksum).is_err()
+      && environment.download_revision(&remote.url).is_none_or(|revision| revision.commit.is_none())
+    {
       file = resolve_path_source_with_cache_policy(reference.target.clone(), environment, RemoteCacheMode::Reload, Some(checksum)).await?;
     }
     verify_sha256_checksum(&file.content, checksum)

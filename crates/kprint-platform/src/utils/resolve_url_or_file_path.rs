@@ -127,12 +127,12 @@ async fn resolve_url_to_file_with_cache<TEnvironment: Environment>(
   }
 
   fn use_cache_entry(environment: &impl Environment, current_url: &Url, entry: CacheEntry, is_first_download: bool) -> Result<CachedFile> {
-    if let Some(revision) = &entry.metadata.revision {
-      environment.restore_download_revision(current_url, revision)?;
-    }
     if let Some(location) = entry.metadata.headers.get("location") {
       // cached redirect — follow it
       return Ok(CachedFile::Redirect(current_url.join(location)?));
+    }
+    if let Some(revision) = &entry.metadata.revision {
+      environment.restore_download_revision(current_url, revision)?;
     }
     // cached content
     let resolved_url = Url::parse(&entry.metadata.url).unwrap_or_else(|_| current_url.clone());
@@ -174,13 +174,11 @@ async fn resolve_url_to_file_with_cache<TEnvironment: Environment>(
     let mut stale_entry = None;
     // A stale entry for another commit is just as unsafe as a fresh one.
     if let Some(entry) = cache.get(&key)?
-      // Restoring a rejected entry would pin the retry to the old commit.
-      // A checksum applies to the final content, not the redirect chain.
+      // Redirects have no content pin. Each target is checked on its own
+      // iteration before its revision can be restored.
       && (entry.metadata.headers.contains_key("location")
-        || expected_checksum.is_none_or(|expected| super::verify_sha256_checksum(&entry.content, expected).is_ok()))
-      && environment
-        .download_revision(&current_url)
-        .is_none_or(|pin| entry.metadata.revision.as_ref() == Some(&pin))
+        || (environment.download_revision(&current_url).is_none_or(|pin| entry.metadata.revision.as_ref() == Some(&pin))
+          && expected_checksum.is_none_or(|expected| super::verify_sha256_checksum(&entry.content, expected).is_ok())))
     {
       if mode == RemoteCacheMode::Use && is_cache_entry_fresh(&entry, now_secs) {
         match use_cache_entry(environment, &current_url, entry, chain_changed)? {
