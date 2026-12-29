@@ -4,10 +4,10 @@ use anyhow::bail;
 use url::Url;
 
 use super::PathSource;
+use super::RevisionRoutes;
 use crate::cache::CacheEntry;
 use crate::cache::HeadersMap;
 use crate::cache::HttpCache;
-use crate::environment::DownloadRevision;
 use crate::environment::DownloadedFile;
 use crate::environment::PlatformEnvironment as Environment;
 use crate::utils::RemotePathSource;
@@ -102,7 +102,9 @@ pub async fn resolve_path_source_with_cache_policy<TEnvironment: Environment>(
   expected_checksum: Option<&str>,
 ) -> Result<ResolvedFilePathWithBytes> {
   match &path_source {
-    PathSource::Remote(remote_path_source) => resolve_url_to_file_with_cache(&remote_path_source.url, environment, mode, expected_checksum).await,
+    PathSource::Remote(remote_path_source) => {
+      RevisionRoutes::scope(resolve_url_to_file_with_cache(&remote_path_source.url, environment, mode, expected_checksum)).await
+    }
     PathSource::Local(local_path_source) => {
       let content = environment.read_file_bytes(&local_path_source.path)?;
       Ok(ResolvedFilePathWithBytes {
@@ -115,58 +117,7 @@ pub async fn resolve_path_source_with_cache_policy<TEnvironment: Environment>(
   }
 }
 
-// A redirect can select a revision before we know whether its target
-// is usable. Keep those selections local to this chain until we accept it.
-#[derive(Default)]
-pub struct PendingRevisions(Vec<(String, Url, DownloadRevision)>);
-
-tokio::task_local! {
-  static PENDING: std::cell::RefCell<PendingRevisions>;
-}
-
-impl PendingRevisions {
-  pub fn get(key: &str) -> Option<DownloadRevision> {
-    PENDING
-      .try_with(|pending| pending.borrow().0.iter().find(|(k, _, _)| k == key).map(|(_, _, pin)| pin.clone()))
-      .ok()
-      .flatten()
-  }
-
-  /// Returns false outside cached resolution, where pins take effect immediately.
-  pub fn stage(key: &str, url: &Url, revision: &DownloadRevision, overlaps: impl Fn(&str) -> bool) -> Result<bool> {
-    PENDING
-      .try_with(|pending| {
-        let mut pending = pending.borrow_mut();
-        if pending.0.iter().any(|(k, _, _)| overlaps(k)) {
-          bail!("Overlapping GitHub refs for {}", url);
-        }
-        pending.0.push((key.to_owned(), url.clone(), revision.clone()));
-        Ok(true)
-      })
-      .unwrap_or(Ok(false))
-  }
-}
-
 async fn resolve_url_to_file_with_cache<TEnvironment: Environment>(
-  url: &Url,
-  environment: &TEnvironment,
-  mode: RemoteCacheMode,
-  expected_checksum: Option<&str>,
-) -> Result<ResolvedFilePathWithBytes> {
-  let (file, pending) = PENDING
-    .scope(Default::default(), async {
-      let file = resolve_redirect_chain(url, environment, mode, expected_checksum).await;
-      (file, PENDING.with(|pending| pending.take()))
-    })
-    .await;
-  let file = file?;
-  for (_, origin, revision) in pending.0 {
-    environment.restore_download_revision(&origin, &revision)?;
-  }
-  Ok(file)
-}
-
-async fn resolve_redirect_chain<TEnvironment: Environment>(
   url: &Url,
   environment: &TEnvironment,
   mode: RemoteCacheMode,
@@ -270,6 +221,7 @@ async fn resolve_redirect_chain<TEnvironment: Environment>(
             continue;
           }
           CachedFile::Content(file) => {
+            RevisionRoutes::commit()?;
             write_pending_redirects(&pending_redirects);
             return Ok(file);
           }
@@ -280,7 +232,7 @@ async fn resolve_redirect_chain<TEnvironment: Environment>(
     }
 
     // download
-    let checkpoint = PENDING.with(|pending| pending.borrow().0.len());
+    let checkpoint = RevisionRoutes::checkpoint();
     let has_cached_fallback = stale_entry.is_some() || previous_chain.is_some();
     let result = match super::with_download_waits(!has_cached_fallback, environment.download_file_once(&current_url, None)).await {
       Ok(Some(result)) => result,
@@ -293,7 +245,7 @@ async fn resolve_redirect_chain<TEnvironment: Environment>(
           Some(entry) => use_cache_entry(environment, &current_url, entry, chain_changed)?,
           None => match previous_chain.take() {
             Some((previous_url, entry, checkpoint)) => {
-              PENDING.with(|pending| pending.borrow_mut().0.truncate(checkpoint));
+              RevisionRoutes::rollback(checkpoint);
               chain_changed = false;
               use_cache_entry(environment, &previous_url, entry, false)?
             }
@@ -312,7 +264,10 @@ async fn resolve_redirect_chain<TEnvironment: Environment>(
             current_url = location;
             continue;
           }
-          CachedFile::Content(file) => return Ok(file),
+          CachedFile::Content(file) => {
+            RevisionRoutes::commit()?;
+            return Ok(file);
+          }
         }
       }
     };
@@ -343,10 +298,9 @@ async fn resolve_redirect_chain<TEnvironment: Environment>(
 
     // Leave the previous chain intact if the caller will reject the download.
     if expected_checksum.is_none_or(|expected| super::verify_sha256_checksum(&result.content, expected).is_ok()) {
+      RevisionRoutes::commit()?;
       write_pending_redirects(&pending_redirects);
       _ = cache.set_with_revision(&current_url, result.headers, &result.content, result.revision);
-    } else {
-      PENDING.with(|pending| pending.borrow_mut().0.clear());
     }
 
     return Ok(ResolvedFilePathWithBytes {

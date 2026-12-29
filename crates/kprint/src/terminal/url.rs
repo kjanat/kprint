@@ -35,9 +35,9 @@ use crate::environment::DownloadedFile;
 use crate::environment::download_label;
 use crate::environment::response_too_large_error;
 use kprint_platform::utils::NoProxy;
-use kprint_platform::utils::PendingRevisions;
 use kprint_platform::utils::ProgressBarStyle;
 use kprint_platform::utils::ProgressReporter;
+use kprint_platform::utils::RevisionRoutes;
 
 const MAX_RETRIES: u8 = 3;
 const WAITS_BEFORE_RETRY: [Duration; MAX_RETRIES as usize] = [Duration::from_secs(1), Duration::from_secs(2), Duration::from_secs(4)];
@@ -385,7 +385,7 @@ type GithubRefs = tokio::sync::watch::Receiver<Option<Arc<git_remote_refs::RefLi
 #[derive(Default)]
 struct GithubSession {
   refs: Mutex<HashMap<String, GithubRefs>>,
-  routes: Mutex<HashMap<String, DownloadRevision>>,
+  routes: RevisionRoutes,
 }
 
 tokio::task_local! {
@@ -454,11 +454,10 @@ impl RealUrlDownloader {
   pub(crate) fn download_revision(&self, url: &Url) -> Option<DownloadRevision> {
     let source = GithubFile::parse(url)?;
     let session = self.session();
-    let routes = session.routes.lock();
-    source.path.rmatch_indices('/').find_map(|(end, _)| {
-      let key = source.key(&source.path[..end]);
-      routes.get(&key).cloned().or_else(|| PendingRevisions::get(&key))
-    })
+    source
+      .path
+      .rmatch_indices('/')
+      .find_map(|(end, _)| session.routes.get(&source.key(&source.path[..end])))
   }
 
   pub(crate) fn restore_download_revision(&self, url: &Url, revision: &DownloadRevision) -> Result<()> {
@@ -466,26 +465,7 @@ impl RealUrlDownloader {
       bail!("Invalid revision metadata for {}", url);
     };
     source.for_revision(revision.clone())?;
-    let session = self.session();
-    let mut routes = session.routes.lock();
-    let key = source.key(&revision.name);
-    if let Some(selected) = routes.get(&key).cloned().or_else(|| PendingRevisions::get(&key)) {
-      if &selected != revision {
-        bail!("Conflicting revisions for {}", url);
-      }
-      return Ok(());
-    }
-    // A child of either parent could otherwise match both routes. Reject the
-    // second selection before accepting its content, including stale fallback.
-    let nested = |a: &str, b: &str| a.strip_prefix(b).is_some_and(|rest| rest.starts_with('/'));
-    let overlaps = |other: &str| nested(other, &key) || nested(&key, other);
-    if routes.keys().any(|other| overlaps(other)) {
-      bail!("Overlapping GitHub refs for {}", url);
-    }
-    if !PendingRevisions::stage(&key, url, revision, overlaps)? {
-      routes.insert(key, revision.clone());
-    }
-    Ok(())
+    self.session().routes.select(source.key(&revision.name), url, revision)
   }
 
   /// The original URL remains the base for relative references. Once a race
@@ -2461,7 +2441,7 @@ mod test {
         panic!("expected the mirror to fail")
       };
       assert!(err.to_string().contains("http status: 503"), "{err}");
-      assert!(downloader.session.routes.lock().is_empty());
+      assert!(downloader.download_revision(&source).is_none());
       assert_eq!(requests.load(Ordering::SeqCst), 1);
       if response.starts_with(b"HTTP/1.1 200") {
         assert!(format!("{err:#}").contains("over the limit of 3 bytes"));
