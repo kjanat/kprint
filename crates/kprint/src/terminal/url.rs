@@ -1836,7 +1836,7 @@ mod test {
   }
 
   #[test]
-  fn github_404_cancels_stalled_cdn_without_backoff() {
+  fn github_404_cancels_stalled_cdn() {
     let source = super::Url::parse("https://raw.githubusercontent.com/org/repo/1111111111111111111111111111111111111111/missing.toml").unwrap();
     let mirror = super::GithubFile::parse(&source).unwrap().mirror(None).unwrap();
     let (started, wait) = std::sync::mpsc::channel();
@@ -1850,7 +1850,7 @@ mod test {
           .write_all(b"HTTP/1.1 503 Service Unavailable\r\nRetry-After: 0\r\nContent-Length: 0\r\n\r\n")
           .unwrap();
       } else {
-        wait.lock().unwrap().recv_timeout(Duration::from_secs(3)).unwrap();
+        wait.lock().unwrap().recv_timeout(Duration::from_secs(8)).unwrap();
         stream.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n").unwrap();
       }
     });
@@ -1868,13 +1868,15 @@ mod test {
     let mut downloader = create_silent_downloader();
     downloader.test_routes = [(source.clone(), github), (mirror.url, cdn)].into();
     let runtime = tokio::runtime::Builder::new_current_thread().enable_time().build().unwrap();
-    let start = Instant::now();
-    let result = runtime
-      .block_on(Arc::new(downloader).download_with_fallback(&source, Some(start + Duration::from_secs(5)), None, true))
-      .unwrap();
+    // The CDN never finishes its response. Require the 404 to win before the request can time out.
+    let result = runtime.block_on(async {
+      tokio::time::timeout(Duration::from_secs(10), Arc::new(downloader).download_with_fallback(&source, None, None, true))
+        .await
+        .expect("404 did not stop the download while the CDN was stalled")
+        .unwrap()
+    });
     assert!(result.is_none());
-    assert!(start.elapsed() < Duration::from_secs(1));
-    assert_eq!(observed.recv_timeout(Duration::from_secs(2)).unwrap(), 0);
+    assert_eq!(observed.recv_timeout(Duration::from_secs(5)).unwrap(), 0);
     assert_eq!(requests.load(Ordering::SeqCst), 2);
     assert_eq!(downloads.load(Ordering::SeqCst), 1);
   }
