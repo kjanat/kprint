@@ -28,7 +28,7 @@ interface Meta {
   shas: Record<Build, string>;
   discovery: Record<Build, string>;
   files: number;
-  expanded?: { edits: number; large: number; cargo: number; rustChanges: number; rustfmt: string; upstream: string; cargoSha: string };
+  expanded?: { edits: number; large: number; cargo: number; rustChanges: number; rustfmt: string; cargoSha: string };
   git: string;
   plugins: string[];
 }
@@ -48,7 +48,6 @@ interface WorkflowRun {
 }
 
 const USAGE = `Usage:
-  bench.ts setup <builds>
   bench.ts bench <corpus> <results> <builds> <pull request number>
   bench.ts report <results> <comment.md>
   bench.ts comment <comment.md>`;
@@ -57,18 +56,6 @@ const NAMES: Name[] = ["official", "master", "pr"];
 const MARKER = "<!-- dprint-bench -->";
 const NBSP = " ";
 const CARGO_SHA = "13e182b5a4a472f72a77f4cebfb5cb4c46ff72d7";
-const HYPERFINE = {
-  url: "https://github.com/sharkdp/hyperfine/releases/download/v2.0.0/hyperfine-v2.0.0-x86_64-unknown-linux-gnu.tar.gz",
-  sha256: "ae2beda2ac99c098427e4f755244552daf20e514422889cca6d44421e2d93c87",
-  member: "hyperfine-v2.0.0-x86_64-unknown-linux-gnu/hyperfine",
-};
-const PLUGINS: [string, string][] = [
-  ["typescript-0.96.1", "9c52244de2c25a33addc7ddacff4443234a2dc4b5d3f34131262d1e0df35007c"],
-  ["json-0.25.2", "811ca4c6f732bcd6f707bc2f42d42395bb4127cdf829960cf628a18fc149777e"],
-  ["markdown-0.26.0", "5cebd0459bf1aa13fb027331720158d03e2a897b1d9f7b3bf93cac661ca4ddbd"],
-  ["toml-0.9.0", "776e088ed4255a51a80e3640e5fd20b15661147e86df3e99611aaa37e9c59852"],
-  ["dockerfile-0.7.0", "04e0bef5fb60355247da7937af0df9641bf93922c60aaa19cc94ca141e293d1d"],
-];
 const SCENARIOS = [
   { name: "check-cold", label: "`check`, empty cache", subcommand: "check", cold: true, rounds: 3, hyperfine: ["--runs", "2"] },
   { name: "check-warm", label: "`check`, warm cache", subcommand: "check", cold: false, rounds: 6, hyperfine: ["--warmup", "1", "--runs", "5"] },
@@ -117,25 +104,6 @@ function quote(value: string): string {
   return `'${value.replaceAll("'", "'\\''")}'`;
 }
 
-async function download(url: string, file: string, sha256?: string): Promise<void> {
-  const response = await fetch(url);
-  if (!response.ok) throw new Error(`${url}: HTTP ${response.status}`);
-  const bytes = new Uint8Array(await response.arrayBuffer());
-  if (sha256) {
-    const actual = createHash("sha256").update(bytes).digest("hex");
-    if (actual !== sha256) throw new Error(`${url}: sha256 ${actual}, expected ${sha256}`);
-  }
-  await writeFile(file, bytes);
-}
-
-async function setup(builds: string): Promise<void> {
-  await mkdir(builds, { recursive: true });
-  const tarball = join(builds, "hyperfine.tar.gz");
-  await download(HYPERFINE.url, tarball, HYPERFINE.sha256);
-  run("tar", ["-xzf", tarball, "-C", builds, "--strip-components=1", HYPERFINE.member]);
-  await rm(tarball);
-}
-
 async function bench(corpus: string, results: string, builds: string, pull: number): Promise<void> {
   const binary = (name: Name) => join(builds, `dprint-${name}`, "dprint");
   const hyperfine = join(builds, "hyperfine");
@@ -143,13 +111,9 @@ async function bench(corpus: string, results: string, builds: string, pull: numb
   await mkdir(results, { recursive: true });
   const work = await mkdtemp(join(tmpdir(), "dprint-bench-"));
   try {
-    await mkdir(join(work, "plugins"));
-    const pluginPaths: string[] = [];
-    for (const [plugin, sha256] of PLUGINS) {
-      const file = join(work, "plugins", `${plugin}.wasm`);
-      await download(`https://plugins.dprint.dev/${plugin}.wasm`, file, sha256);
-      pluginPaths.push(file);
-    }
+    const plugins = (await readdir(join(builds, "plugins"))).filter((file) => file.endsWith(".wasm")).sort();
+    if (!plugins.length) throw new Error("Missing benchmark plugins");
+    const pluginPaths = plugins.map((file) => join(builds, "plugins", file));
     const config = join(corpus, "dprint.json");
     await writeFile(
       config,
@@ -302,11 +266,10 @@ async function bench(corpus: string, results: string, builds: string, pull: numb
         cargo: cargoFiles.length,
         rustChanges: rustChanges.stdout.split("\0").filter(Boolean).length,
         rustfmt: rustfmt.stdout.trim(),
-        upstream: await sha("official"),
         cargoSha: CARGO_SHA,
       },
       git: capture("git", ["--version"]).stdout.trim(),
-      plugins: PLUGINS.map(([plugin]) => plugin),
+      plugins: plugins.map((file) => file.slice(0, -5)),
     };
     await writeFile(join(results, "meta.json"), JSON.stringify(meta, null, 2) + "\n");
   } finally {
@@ -584,7 +547,7 @@ async function render(results: string): Promise<string> {
     "",
     ...(meta.expanded
       ? [
-        `All three binaries built from source with the same Rust toolchain and release settings. [Upstream source](https://github.com/dprint/dprint/commit/${meta.expanded.upstream}).`,
+        "The PR and master use matching release builds. Upstream is the published dprint binary installed by mise.",
         "",
         `The changed run appends blank lines to ${meta.expanded.edits} files before each sample. The large run checks ${meta.expanded.large} files. Native forces compiled plugins for kprint only, in separate caches.`,
         "",
@@ -657,11 +620,6 @@ export default async function main({ core, github, context }: Partial<Actions>, 
   const log: Log = core ? (message) => core.info(message) : console.log;
   const [subcommand, ...args] = argv;
   switch (subcommand) {
-    case "setup": {
-      const [builds] = expectArguments(args, 1);
-      await setup(resolve(builds));
-      return;
-    }
     case "bench": {
       const [corpus, results, builds, pull] = expectArguments(args, 4);
       if (!/^[1-9]\d*$/.test(pull)) throw new Error(`${pull} is not a pull request number`);

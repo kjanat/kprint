@@ -1,6 +1,6 @@
 # Pull request benchmarks
 
-The workflow builds the PR, master and a pinned upstream dprint commit with the same Rust toolchain, release profile and compiler flags. The artifact name `official` identifies the upstream source build. The benchmark runs all three on one runner, rotates their order and keeps separate caches. The report compares PR wall time against each baseline with two-sided Welch tests. Treat the results as exploratory, particularly when looking across many scenarios.
+The workflow builds the PR and master with the same Rust toolchain, release profile and compiler flags. The `official` baseline is the published dprint release. Its compiler settings may differ. The benchmark has its own mise.toml and mise.lock for dprint, hyperfine and Wasm plugins. Refresh the lock with `mise lock --platform linux-x64` in this directory. The benchmark runs all three on one runner, rotates their order and keeps separate caches. The report compares PR wall time against each baseline with two-sided Welch tests. Treat the results as exploratory, particularly when looking across many scenarios.
 
 ## Workloads
 
@@ -9,7 +9,7 @@ The workflow builds the PR, master and a pinned upstream dprint commit with the 
 - Changed-file formatting adds two blank lines to roughly 10% of the files before every sample. The formatter must reproduce the clean output.
 - The exec comparison uses a shallow checkout of rust-lang/cargo at the commit in `bench.ts`. Both tools run the same pinned nightly rustfmt on stdin with the custom root configuration. Two directories containing intentionally invalid Rust fixtures are excluded. The benchmark restores tracked Rust files before every sample and checks a digest of all selected outputs after each run. Setup, restoration and verification are outside the measured interval. The result includes rustfmt execution, process startup and file I/O.
 
-The files in `cargo/` use a `.fixture` suffix so normal discovery in this repository ignores them. Keep the nightly version in both commands, the toolchain fixture and the workflow aligned. When updating the upstream source or exec plugin, pin the new commit or manifest checksum and recheck file and output parity.
+The files in `cargo/` use a `.fixture` suffix so normal discovery in this repository ignores them. Keep the nightly version in both commands, the toolchain fixture and the workflow aligned. When updating the exec plugin, pin the new manifest checksum and recheck file and output parity.
 
 Run the workflow only in a disposable checkout. Its setup formats the corpus and changes local Git settings. To render a downloaded results artifact without running the workloads, use Node 24 or newer.
 
