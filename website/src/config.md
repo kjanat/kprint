@@ -579,6 +579,8 @@ The first complete file wins. If GitHub returns a 404 first, kprint cancels the 
 
 After a successful race, relative files such as `tombi.toml` use the same revision. kprint stores that decision with the cached configuration and ignores cached dependencies from other revisions. A late Git lookup cannot change the selection. A mutable branch or tag can still move between requests, so use a full commit ID when you need reproducible results.
 
+Editors reload remote plugin settings and schemas when the selected revision changes, even if the parent settings are unchanged and the input has not expired. A failed redirect chain leaves existing revision choices intact. For checksum-pinned configurations, kprint refreshes the original URL if any cached redirect or target conflicts with the selected revision.
+
 If discovery fails, use an explicit branch or tag in a nested URL. For example, `refs/heads/master/configs/file.toml` can still use `@master/configs/file.toml` when jsDelivr confirms the branch name and type. An unqualified path like `feature/foo/file.toml` could refer to a tag named `feature` or a branch named `feature/foo`. If kprint cannot establish which ref to use, it retries GitHub alone.
 
 ## Directory Specific Configuration

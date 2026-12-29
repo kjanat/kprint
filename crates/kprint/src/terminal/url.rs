@@ -395,7 +395,9 @@ tokio::task_local! {
 pub struct RealUrlDownloader {
   session: Arc<GithubSession>,
   #[cfg(test)]
-  test_routes: HashMap<Url, String>,
+  test_routes: HashMap<Url, test::TestServer>,
+  #[cfg(test)]
+  race_wait: Option<Sleep>,
   request_timeout: Duration,
   sleep: Sleep,
   progress_bars: Option<Arc<dyn ProgressReporter>>,
@@ -413,6 +415,8 @@ impl RealUrlDownloader {
     Ok(Self {
       #[cfg(test)]
       test_routes: Default::default(),
+      #[cfg(test)]
+      race_wait: None,
       session: Default::default(),
       request_timeout: Duration::from_secs(60),
       sleep: Arc::new(std::thread::sleep),
@@ -526,6 +530,15 @@ impl RealUrlDownloader {
     .await?
   }
 
+  async fn wait_for_race_retry(&self, duration: Duration) {
+    #[cfg(test)]
+    if let Some(record) = &self.race_wait {
+      record(duration);
+      return;
+    }
+    tokio::time::sleep(duration).await;
+  }
+
   /// A fast error, redirect or incomplete body must not beat a complete file.
   /// Race one mirror GET against the remaining GitHub attempts. Related
   /// files start both hosts together with a fresh retry budget.
@@ -549,7 +562,7 @@ impl RealUrlDownloader {
         if delay >= deadline.saturating_duration_since(Instant::now()) {
           return Err(attempt);
         }
-        tokio::time::sleep(delay).await;
+        self.wait_for_race_retry(delay).await;
       }
       loop {
         let attempt = match self.clone().candidate(raw.clone(), retry, deadline, max_len, token.clone()).await {
@@ -565,7 +578,7 @@ impl RealUrlDownloader {
         };
         if !wait.is_zero() {
           log_warn!(self.logger, "Failed downloading {}. Trying again in {}s.", download_label(raw), wait.as_secs());
-          tokio::time::sleep(wait).await;
+          self.wait_for_race_retry(wait).await;
         }
         retry += 1;
       }
@@ -1307,23 +1320,83 @@ mod test {
     (downloader, waits)
   }
 
-  /// Starts a local server that does `respond` with each connection, and
-  /// counts the connections.
-  fn start_local_server(respond: impl Fn(TcpStream) + Clone + Send + 'static) -> (String, Arc<AtomicUsize>) {
+  #[derive(Clone)]
+  pub(super) struct TestServer(Arc<Listener>);
+
+  struct Listener {
+    url: String,
+    stop: std::sync::mpsc::Sender<()>,
+    thread: Option<std::thread::JoinHandle<()>>,
+  }
+
+  impl Drop for Listener {
+    fn drop(&mut self) {
+      let _ = self.stop.send(());
+      if let Some(thread) = self.thread.take() {
+        let _ = thread.join();
+      }
+    }
+  }
+
+  impl std::ops::Deref for TestServer {
+    type Target = str;
+    fn deref(&self) -> &str {
+      &self.0.url
+    }
+  }
+
+  impl std::fmt::Display for TestServer {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+      f.write_str(self)
+    }
+  }
+
+  /// The last URL owner stops and joins the accept loop, including on panic.
+  fn start_local_server(respond: impl Fn(TcpStream) + Clone + Send + 'static) -> (TestServer, Arc<AtomicUsize>) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
     let url = format!("http://{}/schema.json", listener.local_addr().unwrap());
     let connections = Arc::new(AtomicUsize::new(0));
-    std::thread::spawn({
+    let (stop, shutdown) = std::sync::mpsc::channel();
+    let thread = std::thread::spawn({
       let connections = connections.clone();
-      move || {
-        for stream in listener.incoming() {
-          connections.fetch_add(1, Ordering::SeqCst);
-          let respond = respond.clone();
-          std::thread::spawn(move || respond(stream.unwrap()));
+      move || loop {
+        match listener.accept() {
+          Ok((stream, _)) => {
+            stream.set_nonblocking(false).unwrap();
+            connections.fetch_add(1, Ordering::SeqCst);
+            let respond = respond.clone();
+            std::thread::spawn(move || respond(stream));
+          }
+          Err(err) if err.kind() == std::io::ErrorKind::WouldBlock => {
+            if shutdown.recv_timeout(Duration::from_millis(2)).is_ok() {
+              break;
+            }
+          }
+          Err(err) if err.kind() == std::io::ErrorKind::Interrupted => continue,
+          Err(err) => panic!("test server accept failed: {err}"),
         }
       }
     });
-    (url, connections)
+    (
+      TestServer(Arc::new(Listener {
+        url,
+        stop,
+        thread: Some(thread),
+      })),
+      connections,
+    )
+  }
+
+  #[test]
+  fn dropping_last_server_handle_releases_the_listener() {
+    let (server, _) = start_local_server(|_| {});
+    let addr = super::Url::parse(&server).unwrap().socket_addrs(|| None).unwrap()[0];
+    let last = server.clone();
+    drop(server);
+    assert!(TcpListener::bind(addr).is_err());
+    drop(last);
+    TcpListener::bind(addr).unwrap();
   }
 
   /// Downloads the url with the deadline, failing the test when it doesn't
@@ -1562,7 +1635,7 @@ mod test {
       .as_bytes()
   }
 
-  fn start_server_responding(response: &'static [u8]) -> (String, Arc<AtomicUsize>) {
+  fn start_server_responding(response: &'static [u8]) -> (TestServer, Arc<AtomicUsize>) {
     start_local_server(move |mut stream| {
       let _ = stream.read(&mut [0; 1024]);
       let _ = stream.write_all(response);
@@ -1697,6 +1770,99 @@ mod test {
   }
 
   #[test]
+  fn checksum_refreshes_alias_when_cached_target_has_matching_bytes_but_wrong_revision() {
+    use kprint_platform::utils::PathSource;
+    use kprint_platform::utils::RemoteCacheMode;
+    use kprint_platform::utils::resolve_path_source_with_cache_policy as resolve;
+    let fs = crate::environment::TestEnvironment::new();
+    let alias = super::Url::parse("https://example.com/alias").unwrap();
+    let target = super::Url::parse("https://raw.githubusercontent.com/org/repo/refs/heads/master/old.json").unwrap();
+    let replacement = alias.join("replacement.json").unwrap();
+    let checksum = kprint_platform::utils::get_sha256_checksum(b"{}");
+    fs.run_in_runtime(async {
+      for digit in ["1", "2"] {
+        let sha = digit.repeat(40);
+        let mut downloader = create_silent_downloader();
+        let pin = super::DownloadRevision {
+          name: "master".into(),
+          commit: Some(sha.clone()),
+          github_only: false,
+        };
+        downloader.restore_download_revision(&target.join("parent.json").unwrap(), &pin).unwrap();
+        let (body, _) = start_server_responding(b"HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n{}");
+        let location = if digit == "1" {
+          let pinned = super::Url::parse(&target.as_str().replace("refs/heads/master", &sha)).unwrap();
+          let mirror = super::Url::parse(&format!("https://cdn.jsdelivr.net/gh/org/repo@{sha}/old.json")).unwrap();
+          downloader.test_routes.insert(pinned, body);
+          downloader
+            .test_routes
+            .insert(mirror, start_server_responding(empty_response("503 Service Unavailable", "")).0);
+          &target
+        } else {
+          downloader.test_routes.insert(replacement.clone(), body);
+          &replacement
+        };
+        let redirect = empty_response("302 Found", &format!("Location: {location}\r\n"));
+        downloader.test_routes.insert(alias.clone(), start_server_responding(redirect).0);
+        let downloader = Arc::new(downloader);
+        let env = fs.clone().with_downloader(Arc::new(crate::environment::CliServices::for_downloads(
+          downloader.clone(),
+          downloader.logger.clone(),
+        )));
+        let file = resolve(PathSource::new_remote(alias.clone()), &env, RemoteCacheMode::Use, Some(&checksum))
+          .await
+          .unwrap();
+        assert_eq!(file.source, PathSource::new_remote(location.clone()));
+        assert_eq!(downloader.download_revision(&target), Some(pin));
+      }
+      assert_eq!(fs.remote_file_download_count(alias.as_str()), 2);
+      assert_eq!(fs.remote_file_download_count(target.as_str()), 1);
+      assert_eq!(fs.remote_file_download_count(replacement.as_str()), 1);
+    });
+  }
+
+  #[test]
+  fn failed_uncached_redirect_keeps_only_the_accepted_parent_pin() {
+    use crate::environment::UrlDownloader;
+    let parent = super::Url::parse("https://raw.githubusercontent.com/org/parent/master/config.json").unwrap();
+    let source = super::Url::parse("https://raw.githubusercontent.com/org/repo/1111111111111111111111111111111111111111/file").unwrap();
+    let mirror = super::GithubFile::parse(&source).unwrap().mirror(None).unwrap();
+    let attempts = Arc::new(AtomicUsize::new(0));
+    let (github, requests) = start_local_server(move |mut stream| {
+      let _ = stream.read(&mut [0; 1024]);
+      let response = if attempts.fetch_add(1, Ordering::SeqCst) == 0 {
+        empty_response("503 Service Unavailable", "")
+      } else {
+        empty_response("302 Found", "Location: https://example.com/missing\r\n")
+      };
+      stream.write_all(response).unwrap();
+    });
+    let missing = super::Url::parse("https://example.com/missing").unwrap();
+    let (failed, _) = start_server_responding(empty_response("404 Not Found", ""));
+    let mut downloader = create_silent_downloader();
+    downloader.test_routes = [(source.clone(), github), (mirror.url, failed.clone()), (missing, failed)].into();
+    let parent_pin = super::DownloadRevision {
+      name: "master".into(),
+      commit: Some("2".repeat(40)),
+      github_only: false,
+    };
+    downloader.restore_download_revision(&parent, &parent_pin).unwrap();
+    let downloader = Arc::new(downloader);
+    let fs = crate::environment::TestEnvironment::new().with_downloader(Arc::new(crate::environment::CliServices::for_downloads(
+      downloader.clone(),
+      downloader.logger.clone(),
+    )));
+    fs.run_in_runtime(async {
+      let (last, result) = fs.download_file(&source).await.unwrap();
+      assert_eq!(last.as_str(), "https://example.com/missing");
+      assert!(result.is_none());
+      assert_eq!(requests.load(Ordering::SeqCst), 2);
+      assert_eq!(downloader.download_revision(&parent), Some(parent_pin));
+      assert!(downloader.download_revision(&source).is_none());
+    });
+  }
+
+  #[test]
   fn cached_redirects_follow_the_selected_parent_revision() {
     use crate::environment::CliServices;
     use crate::environment::TestEnvironment;
@@ -1776,7 +1942,7 @@ mod test {
     let (outage, _) = start_server_responding(empty_response("503 Service Unavailable", ""));
     let (branch, requests) = start_server_responding(b"HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n{\"lineWidth\":91}");
     let (git, _) = start_server_responding(b"HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n003f1111111111111111111111111111111111111111 refs/heads/master\n0000");
-    let setup = |raw: String| {
+    let setup = |raw: TestServer| {
       let mut downloader = create_silent_downloader();
       downloader.test_routes = [
         (source.clone(), raw),
@@ -1954,6 +2120,13 @@ mod test {
 
   #[test]
   fn github_404_cancels_stalled_cdn() {
+    for headers in ["", "Retry-After: 0\r\n"] {
+      check_immediate_retry_with_stalled_cdn(headers);
+    }
+  }
+
+  fn check_immediate_retry_with_stalled_cdn(headers: &str) {
+    let unavailable = empty_response("503 Service Unavailable", headers);
     let source = super::Url::parse("https://raw.githubusercontent.com/org/repo/1111111111111111111111111111111111111111/missing.toml").unwrap();
     let mirror = super::GithubFile::parse(&source).unwrap().mirror(None).unwrap();
     let (started, wait) = std::sync::mpsc::channel();
@@ -1963,9 +2136,7 @@ mod test {
     let (github, requests) = start_local_server(move |mut stream| {
       let _ = stream.read(&mut [0; 1024]);
       if attempts.fetch_add(1, Ordering::SeqCst) == 0 {
-        stream
-          .write_all(b"HTTP/1.1 503 Service Unavailable\r\nRetry-After: 0\r\nContent-Length: 0\r\n\r\n")
-          .unwrap();
+        stream.write_all(unavailable).unwrap();
       } else {
         wait.lock().unwrap().recv_timeout(Duration::from_secs(8)).unwrap();
         stream.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n").unwrap();
@@ -1982,7 +2153,8 @@ mod test {
       started.send(()).unwrap();
       closed.send(stream.read(&mut [0]).unwrap()).unwrap();
     });
-    let mut downloader = create_silent_downloader();
+    let (mut downloader, waits) = create_downloader_recording_waits();
+    downloader.race_wait = Some(downloader.sleep.clone());
     downloader.test_routes = [(source.clone(), github), (mirror.url, cdn)].into();
     let runtime = tokio::runtime::Builder::new_current_thread().enable_time().build().unwrap();
     // The CDN never finishes its response. Require the 404 to win before the request can time out.
@@ -1993,6 +2165,7 @@ mod test {
         .unwrap()
     });
     assert!(result.is_none());
+    assert!(waits.lock().is_empty(), "the first GitHub retry must start immediately");
     assert_eq!(observed.recv_timeout(Duration::from_secs(5)).unwrap(), 0);
     assert_eq!(requests.load(Ordering::SeqCst), 2);
     assert_eq!(downloads.load(Ordering::SeqCst), 1);
@@ -2189,11 +2362,8 @@ mod test {
         b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{}"
       });
     });
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let cdn = format!("http://{}/file", listener.local_addr().unwrap());
     let (closed, observed) = std::sync::mpsc::channel();
-    std::thread::spawn(move || {
-      let (mut stream, _) = listener.accept().unwrap();
+    let (cdn, _) = start_local_server(move |mut stream| {
       let mut headers = Vec::new();
       while !headers.ends_with(b"\r\n\r\n") {
         let mut byte = [0];
@@ -2590,7 +2760,7 @@ mod test {
         agents: Default::default(),
         logger: downloader.logger.clone(),
         no_proxy: NoProxy::from_string(""),
-        proxy_url_provider: LocalProxyProvider(proxy_url.leak()),
+        proxy_url_provider: LocalProxyProvider(proxy_url.to_string().leak()),
         unsafely_ignore_certificates: None,
         resolver: BoundedResolver::system(),
       }
@@ -2660,7 +2830,7 @@ mod test {
       panic!("expected a timeout")
     };
     let elapsed = start.elapsed();
-    assert!(err.to_string().contains(&url), "{err}");
+    assert!(err.to_string().contains(&*url), "{err}");
     assert!(
       gave_up_at(elapsed, downloader.request_timeout) && elapsed < Duration::from_secs(3),
       "{elapsed:?}"

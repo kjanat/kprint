@@ -81,19 +81,19 @@ impl RevisionRoutes {
     Ok(())
   }
 
-  pub(super) async fn scope<T>(future: impl Future<Output = T>) -> T {
+  pub async fn scope<T>(future: impl Future<Output = T>) -> T {
     PENDING.scope(Default::default(), future).await
   }
 
-  pub(super) fn checkpoint() -> usize {
+  pub fn checkpoint() -> usize {
     PENDING.with(|pending| pending.borrow().len())
   }
 
-  pub(super) fn rollback(checkpoint: usize) {
+  pub fn rollback(checkpoint: usize) {
     PENDING.with(|pending| pending.borrow_mut().truncate(checkpoint));
   }
 
-  pub(super) fn commit() -> Result<()> {
+  pub fn commit() -> Result<()> {
     let pending = PENDING.with(|pending| pending.take());
     let Some((session, _)) = pending.first() else {
       return Ok(());

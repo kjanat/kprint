@@ -53,18 +53,47 @@ fn get_plugin_config_map_inner(plugin: &PluginWrapper, config_map: &mut ConfigMa
 /// process (ex. the language server) resolves it again when it changes.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PluginConfigFileState {
-  Missing { path: PathBuf },
-  Local { path: PathBuf, target: PathBuf, text: String },
-  Confined { directory: PathBuf, path: PathBuf, text: String },
-  Remote { expires_at: u64 },
+  Missing {
+    path: PathBuf,
+  },
+  Local {
+    path: PathBuf,
+    target: PathBuf,
+    text: String,
+  },
+  Confined {
+    directory: PathBuf,
+    path: PathBuf,
+    text: String,
+  },
+  Remote {
+    url: url::Url,
+    revision: Option<crate::environment::DownloadRevision>,
+    expires_at: u64,
+  },
 }
 
 impl PluginConfigFileState {
+  fn record_remote(files: &mut Vec<Self>, origin: &url::Url, target: &url::Url, environment: &impl HostEnvironment) {
+    let expires_at = environment.get_time_secs() + kprint_platform::utils::REMOTE_FILE_MAX_AGE_SECS;
+    let mut record = |url: &url::Url| {
+      files.push(Self::Remote {
+        url: url.clone(),
+        revision: environment.download_revision(url),
+        expires_at,
+      })
+    };
+    record(origin);
+    if target != origin {
+      record(target);
+    }
+  }
+
   pub fn is_current(&self, environment: &impl HostEnvironment) -> bool {
     match self {
       Self::Missing { path } => !environment.path_is_file(path),
       Self::Confined { directory, path, text } => environment.read_file_within(directory, path).is_ok_and(|current| current == *text),
-      Self::Remote { expires_at } => environment.get_time_secs() < *expires_at,
+      Self::Remote { url, revision, expires_at } => environment.get_time_secs() < *expires_at && environment.download_revision(url) == *revision,
       Self::Local { path, target, text } => {
         resolve_directory(environment, path).is_ok_and(|current| current == *target) && environment.read_file(target).is_ok_and(|current| current == *text)
       }
@@ -315,15 +344,13 @@ async fn read_plugin_config(
   if let Ok(uri) = url::Url::parse(&reference.path)
     && matches!(uri.scheme(), "http" | "https")
   {
-    let resolved = kprint_platform::utils::resolve_path_source_to_file_with_cache(kprint_platform::utils::PathSource::new_remote(uri), environment)
+    let resolved = kprint_platform::utils::resolve_path_source_to_file_with_cache(kprint_platform::utils::PathSource::new_remote(uri.clone()), environment)
       .await?
       .into_text()?;
     let kprint_platform::utils::PathSource::Remote(remote) = resolved.source else {
       unreachable!()
     };
-    files_read.push(PluginConfigFileState::Remote {
-      expires_at: environment.get_time_secs() + kprint_platform::utils::REMOTE_FILE_MAX_AGE_SECS,
-    });
+    PluginConfigFileState::record_remote(files_read, &uri, &remote.url, environment);
     let content = parse_config_file(Path::new(remote.url.path()), &resolved.content)?;
     return Ok(Some((content, remote.url, resolved.content)));
   }
@@ -659,9 +686,7 @@ async fn read_config_schemas(
         bail!("Remote schema {uri} may only reference HTTP(S) schemas.");
       }
       pending.extend(references);
-      files_read.push(PluginConfigFileState::Remote {
-        expires_at: environment.get_time_secs() + kprint_platform::utils::REMOTE_FILE_MAX_AGE_SECS,
-      });
+      PluginConfigFileState::record_remote(files_read, &uri, &remote.url, environment);
       schemas.count += 1;
       schemas.sources.insert(uri.to_string(), remote.url.to_string());
       schemas.files.insert(uri.to_string(), resolved.content.clone());

@@ -1855,6 +1855,7 @@ dependencies = [
  "anyhow",
  "kprint-async-runtime",
  "kprint-plugin-types",
+ "parking_lot 0.13.0",
  "serde",
  "sys_traits",
  "tokio",
