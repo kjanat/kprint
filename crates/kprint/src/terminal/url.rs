@@ -964,7 +964,8 @@ impl<'a> GithubFile<'a> {
   }
 
   fn key(&self, name: &str) -> String {
-    format!("{}/{}{name}", self.repository.to_ascii_lowercase(), self.namespace)
+    // Delimit the namespace so prefix checks only compare refs within it.
+    format!("{}/{}:{name}", self.repository.to_ascii_lowercase(), self.namespace)
   }
 
   fn for_revision(&self, revision: DownloadRevision) -> Result<GithubMirror> {
@@ -1727,6 +1728,28 @@ mod test {
       assert_eq!(downloader.download_revision(&child).as_ref(), Some(selected));
       let (sibling, revision) = route("feature2", "3");
       downloader.restore_download_revision(&sibling, &revision).unwrap();
+    }
+  }
+
+  #[test]
+  fn cached_refs_in_different_namespaces_do_not_overlap() {
+    let unqualified = super::Url::parse("https://raw.githubusercontent.com/org/repo/refs/config.json").unwrap();
+    let qualified = super::Url::parse("https://raw.githubusercontent.com/org/repo/refs/heads/main/config.json").unwrap();
+    let revision = |name: &str, digit: &str| super::DownloadRevision {
+      name: name.to_owned(),
+      commit: Some(digit.repeat(40)),
+      github_only: false,
+    };
+    let unqualified = (unqualified, revision("refs", "1"));
+    let qualified = (qualified, revision("main", "2"));
+    for (first, second) in [(&unqualified, &qualified), (&qualified, &unqualified)] {
+      let downloader = create_silent_downloader();
+      for (url, pin) in [first, second] {
+        downloader.restore_download_revision(url, pin).unwrap();
+      }
+      for (url, pin) in [first, second] {
+        assert_eq!(downloader.download_revision(&url.join("child.json").unwrap()).as_ref(), Some(pin));
+      }
     }
   }
 
