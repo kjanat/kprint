@@ -88,8 +88,19 @@ pub async fn resolve_path_source_to_file_with_cache_mode<TEnvironment: Environme
   environment: &TEnvironment,
   mode: RemoteCacheMode,
 ) -> Result<ResolvedFilePathWithBytes> {
+  resolve_path_source_with_cache_policy(path_source, environment, mode, None).await
+}
+
+/// The expected checksum controls cache admission. Callers still verify the
+/// returned bytes, including downloads and local files, before trusting them.
+pub async fn resolve_path_source_with_cache_policy<TEnvironment: Environment>(
+  path_source: PathSource,
+  environment: &TEnvironment,
+  mode: RemoteCacheMode,
+  expected_checksum: Option<&str>,
+) -> Result<ResolvedFilePathWithBytes> {
   match &path_source {
-    PathSource::Remote(remote_path_source) => resolve_url_to_file_with_cache(&remote_path_source.url, environment, mode).await,
+    PathSource::Remote(remote_path_source) => resolve_url_to_file_with_cache(&remote_path_source.url, environment, mode, expected_checksum).await,
     PathSource::Local(local_path_source) => {
       let content = environment.read_file_bytes(&local_path_source.path)?;
       Ok(ResolvedFilePathWithBytes {
@@ -106,6 +117,7 @@ async fn resolve_url_to_file_with_cache<TEnvironment: Environment>(
   url: &Url,
   environment: &TEnvironment,
   mode: RemoteCacheMode,
+  expected_checksum: Option<&str>,
 ) -> Result<ResolvedFilePathWithBytes> {
   const MAX_REDIRECTS: usize = 10;
 
@@ -162,6 +174,10 @@ async fn resolve_url_to_file_with_cache<TEnvironment: Environment>(
     let mut stale_entry = None;
     // A stale entry for another commit is just as unsafe as a fresh one.
     if let Some(entry) = cache.get(&key)?
+      // Restoring a rejected entry would pin the retry to the old commit.
+      // A checksum applies to the final content, not the redirect chain.
+      && (entry.metadata.headers.contains_key("location")
+        || expected_checksum.is_none_or(|expected| super::verify_sha256_checksum(&entry.content, expected).is_ok()))
       && environment
         .download_revision(&current_url)
         .is_none_or(|pin| entry.metadata.revision.as_ref() == Some(&pin))

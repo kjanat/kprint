@@ -616,7 +616,7 @@ async fn resolve_extended_file(
   environment: &impl Environment,
 ) -> Result<crate::utils::ResolvedFilePathWithText> {
   use crate::utils::RemoteCacheMode;
-  use crate::utils::resolve_path_source_to_file_with_cache_mode;
+  use crate::utils::resolve_path_source_with_cache_policy;
   use crate::utils::verify_sha256_checksum;
   let mut file = if let Some(text) = staged_text(staged, &reference.target) {
     crate::utils::ResolvedFilePathWithBytes {
@@ -625,16 +625,17 @@ async fn resolve_extended_file(
       content: text.as_bytes().to_vec(),
     }
   } else {
-    resolve_path_source_to_file_with_cache_mode(
+    resolve_path_source_with_cache_policy(
       reference.target.clone(),
       environment,
       if reload { RemoteCacheMode::Reload } else { RemoteCacheMode::Use },
+      reference.checksum.as_deref(),
     )
     .await?
   };
   if let Some(checksum) = &reference.checksum {
     if verify_sha256_checksum(&file.content, checksum).is_err() && reference.target.is_remote() {
-      file = resolve_path_source_to_file_with_cache_mode(reference.target.clone(), environment, RemoteCacheMode::Reload).await?;
+      file = resolve_path_source_with_cache_policy(reference.target.clone(), environment, RemoteCacheMode::Reload, Some(checksum)).await?;
     }
     verify_sha256_checksum(&file.content, checksum)
       .map_err(|err| anyhow::anyhow!("Invalid checksum for extended configuration '{}'.\n\n{:#}", reference.specifier, err))?;

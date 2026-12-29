@@ -1641,6 +1641,70 @@ mod test {
   }
 
   #[test]
+  fn changed_checksum_reloads_the_branch_unless_a_parent_already_selected_a_commit() {
+    use crate::environment::CliServices;
+    use crate::environment::FileSystemEnvironment;
+    use crate::environment::TestEnvironment;
+    use kprint_config::options::ConfigArg;
+    use kprint_config::options::SessionOptions;
+    use kprint_config::resolution::resolve_config_from_args;
+    use kprint_platform::utils::PathSource;
+    use kprint_platform::utils::resolve_path_source_to_file_with_cache;
+
+    let fs = TestEnvironment::new();
+    let source = super::Url::parse("https://raw.githubusercontent.com/org/repo/refs/heads/master/base.json").unwrap();
+    let sha = "1".repeat(40);
+    let pinned = super::Url::parse(&source.as_str().replace("refs/heads/master", &sha)).unwrap();
+    let mirror = super::Url::parse(&format!("https://cdn.jsdelivr.net/gh/org/repo@{sha}/base.json")).unwrap();
+    let (old, _) = start_server_responding(b"HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n{}");
+    let (outage, _) = start_server_responding(empty_response("503 Service Unavailable", ""));
+    let (branch, requests) = start_server_responding(b"HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n{\"lineWidth\":91}");
+    let (git, _) = start_server_responding(b"HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n003f1111111111111111111111111111111111111111 refs/heads/master\n0000");
+    let setup = |raw: String| {
+      let mut downloader = create_silent_downloader();
+      downloader.test_routes = [
+        (source.clone(), raw),
+        (
+          super::Url::parse("https://github.com/org/repo.git/info/refs?service=git-upload-pack").unwrap(),
+          git.clone(),
+        ),
+        (pinned.clone(), old.clone()),
+        (mirror.clone(), outage.clone()),
+      ]
+      .into();
+      let downloader = Arc::new(downloader);
+      let env = fs
+        .clone()
+        .with_downloader(Arc::new(CliServices::for_downloads(downloader.clone(), downloader.logger.clone())));
+      (env, downloader)
+    };
+    fs.run_in_runtime(async {
+      let (initial, first) = setup(outage.clone());
+      resolve_path_source_to_file_with_cache(PathSource::new_remote(source.clone()), &initial)
+        .await
+        .unwrap();
+      let pin = first.download_revision(&source).unwrap();
+      let hash = kprint_platform::utils::get_sha256_checksum(br#"{"lineWidth":91}"#);
+      fs.write_file("/dprint.json", &format!(r#"{{"extends":"{source}@{hash}"}}"#)).unwrap();
+      let args = SessionOptions {
+        config: Some(ConfigArg::PathOrUrl("/dprint.json".to_owned())),
+        ..Default::default()
+      };
+
+      let (child_env, inherited) = setup(branch.clone());
+      inherited.restore_download_revision(&source.join("parent.json").unwrap(), &pin).unwrap();
+      let err = resolve_config_from_args(&args, &child_env).await.unwrap_err();
+      assert!(format!("{err:#}").contains("Invalid checksum"), "{err:#}");
+      assert_eq!(inherited.download_revision(&source), Some(pin));
+      assert_eq!(requests.load(Ordering::SeqCst), 0);
+
+      let (fresh, _) = setup(branch);
+      resolve_config_from_args(&args, &fresh).await.unwrap();
+      assert_eq!(requests.load(Ordering::SeqCst), 1);
+    });
+  }
+
+  #[test]
   fn overlapping_cached_refs_are_rejected_in_either_order() {
     let root = super::Url::parse("https://raw.githubusercontent.com/org/repo/refs/heads/").unwrap();
     let route = |name: &str, digit: &str| {
