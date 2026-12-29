@@ -562,9 +562,8 @@ impl RealUrlDownloader {
     let _cancel_on_return = token.clone().drop_guard();
     let github = async {
       let mut retry = u8::from(first.is_some());
-      if may_wait
-        && let Some(attempt) = first
-        && let AttemptFailure::Temporary { retry_after: Some(delay) } = attempt.failure
+      if let Some(attempt) = first
+        && let Some(delay) = attempt.failure.wait_before_github_race(may_wait)
       {
         if delay >= deadline.saturating_duration_since(Instant::now()) {
           return Err(attempt);
@@ -620,9 +619,11 @@ impl RealUrlDownloader {
     if let Some(location) = file.headers.get_mut("location") {
       // Relative redirects are relative to the URL actually fetched.
       *location = raw.join(location)?.into();
-      return Ok(Some(file));
+    } else {
+      self.restore_download_revision(url, &mirror.revision)?;
     }
-    self.restore_download_revision(url, &mirror.revision)?;
+    // A redirect belongs to the revision that emitted it, even when its
+    // target is an absolute URL outside the original route.
     file.revision = Some(mirror.revision.clone());
     if mirror.mutable_source {
       // A pinned response's immutable lifetime does not apply to a branch.
@@ -1110,6 +1111,14 @@ impl AttemptFailure {
     match err.kind() {
       std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock => Self::TimedOut,
       _ => Self::Temporary { retry_after: None },
+    }
+  }
+
+  /// Start the first retry alongside the mirror unless GitHub asks us to wait.
+  fn wait_before_github_race(self, may_wait: bool) -> Option<Duration> {
+    match self {
+      Self::Temporary { retry_after } if may_wait => retry_after.filter(|delay| !delay.is_zero()),
+      _ => None,
     }
   }
 
@@ -1624,14 +1633,8 @@ mod test {
       let config = PathSource::new_remote(parent.clone());
       assert_eq!(resolve(relative.clone(), &a).await.unwrap().content, b"old");
       assert!(!resolve(relative.clone(), &a).await.unwrap().is_first_download);
-      // Cache an unpinned redirect to the old child. Only the target has a
-      // revision, and neither pinned downloader has an alias network route.
-      let alias = child.join("alias.toml").unwrap();
-      fs.add_remote_file_redirect(alias.as_str(), "tombi.toml");
-      let redirect = PathSource::new_remote(alias.clone());
-      assert_eq!(resolve(redirect.clone(), &fs).await.unwrap().content, b"old");
       resolve(config.clone(), &b).await.unwrap();
-      let file = resolve(redirect.clone(), &b).await.unwrap();
+      let file = resolve(relative.clone(), &b).await.unwrap();
       assert_eq!(file.content, b"new");
       assert_eq!(file.source, relative);
       assert_eq!(fs.remote_file_download_count(child.as_str()), 2);
@@ -1641,12 +1644,70 @@ mod test {
         assert!(b.download_revision(&child).is_none());
         assert!(!resolve(config, &b).await.unwrap().is_first_download);
         assert_eq!(b.download_revision(&child).unwrap().commit, Some("2".repeat(40)));
-        assert!(!resolve(redirect, &b).await.unwrap().is_first_download);
-        assert_eq!(fs.remote_file_download_count(alias.as_str()), 1);
-        assert_eq!(fs.remote_file_download_count(child.as_str()), 2);
+        assert!(!resolve(relative, &b).await.unwrap().is_first_download);
       })
       .await;
     });
+  }
+
+  #[test]
+  fn cached_redirects_follow_the_selected_parent_revision() {
+    use crate::environment::CliServices;
+    use crate::environment::TestEnvironment;
+    use kprint_platform::utils::PathSource;
+    use kprint_platform::utils::RemoteCacheMode;
+    use kprint_platform::utils::resolve_path_source_with_cache_policy as resolve;
+
+    let parent = super::Url::parse("https://raw.githubusercontent.com/org/repo/refs/heads/master/config.json").unwrap();
+    let alias = parent.join("alias.toml").unwrap();
+    let origin = PathSource::new_remote(alias.clone());
+    let checksum = kprint_platform::utils::get_sha256_checksum(b"new");
+    let (redirect, requests) = start_server_responding(empty_response("302 Found", "Location: target.toml\r\n"));
+    let (unavailable, _) = start_server_responding(empty_response("503 Service Unavailable", ""));
+    for expected in [None, Some(checksum.as_str())] {
+      let fs = TestEnvironment::new();
+      fs.run_in_runtime(async {
+        // A legacy redirect without origin metadata cannot prove its revision.
+        fs.add_remote_file_redirect(alias.as_str(), "legacy.toml");
+        fs.add_remote_file(parent.join("legacy.toml").unwrap().as_str(), b"legacy");
+        resolve(origin.clone(), &fs, RemoteCacheMode::Use, None).await.unwrap();
+        for (digit, content, hash) in [("1", "old", None), ("2", "new", expected)] {
+          let sha = digit.repeat(40);
+          let pinned = super::Url::parse(&alias.as_str().replace("refs/heads/master", &sha)).unwrap();
+          let target = pinned.join("target.toml").unwrap();
+          let mirror = super::Url::parse(&format!("https://cdn.jsdelivr.net/gh/org/repo@{sha}/alias.toml")).unwrap();
+          let (body, _) = start_server_responding(format!("HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n{content}").leak().as_bytes());
+          let mut downloader = create_silent_downloader();
+          downloader.test_routes = [(pinned, redirect.clone()), (mirror, unavailable.clone()), (target.clone(), body)].into();
+          let revision = super::DownloadRevision {
+            name: "master".into(),
+            commit: Some(sha),
+            github_only: false,
+          };
+          downloader.restore_download_revision(&parent, &revision).unwrap();
+          let logger = downloader.logger.clone();
+          let env = fs.clone().with_downloader(Arc::new(CliServices::for_downloads(Arc::new(downloader), logger)));
+          let file = resolve(origin.clone(), &env, RemoteCacheMode::Use, hash).await.unwrap();
+          assert_eq!(file.content, content.as_bytes());
+          assert_eq!(file.source, PathSource::new_remote(target));
+          // Matching cached redirects and final content work without a GET.
+          let cached = resolve(origin.clone(), &env, RemoteCacheMode::Use, hash).await.unwrap();
+          assert_eq!(cached.content, file.content);
+          assert!(!cached.is_first_download);
+        }
+      });
+    }
+    assert_eq!(requests.load(Ordering::SeqCst), 4);
+  }
+
+  #[test]
+  fn first_github_retry_waits_only_for_a_positive_retry_after() {
+    let delay = |retry_after, may_wait| super::AttemptFailure::Temporary { retry_after }.wait_before_github_race(may_wait);
+    assert_eq!(delay(None, true), None);
+    assert_eq!(delay(Some(Duration::ZERO), true), None);
+    let positive = Some(Duration::from_secs(3));
+    assert_eq!(delay(positive, true), positive);
+    assert_eq!(delay(positive, false), None);
   }
 
   #[test]

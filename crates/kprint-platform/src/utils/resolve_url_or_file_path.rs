@@ -7,6 +7,7 @@ use super::PathSource;
 use crate::cache::CacheEntry;
 use crate::cache::HeadersMap;
 use crate::cache::HttpCache;
+use crate::environment::DownloadedFile;
 use crate::environment::PlatformEnvironment as Environment;
 use crate::utils::RemotePathSource;
 
@@ -152,11 +153,11 @@ async fn resolve_url_to_file_with_cache<TEnvironment: Environment>(
   // Redirects downloaded on the way to the content. They're only written to the
   // cache once the content is reached so that a failure part way through a
   // re-checked chain leaves the previously cached chain intact to fall back to.
-  let mut pending_redirects: Vec<(Url, HeadersMap)> = Vec::new();
-  let write_pending_redirects = |pending_redirects: &[(Url, HeadersMap)]| {
-    for (redirect_url, headers) in pending_redirects {
+  let mut pending_redirects: Vec<(Url, DownloadedFile)> = Vec::new();
+  let write_pending_redirects = |pending_redirects: &[(Url, DownloadedFile)]| {
+    for (redirect_url, response) in pending_redirects {
       // ignore errors
-      _ = cache.set(redirect_url, headers.clone(), &[]);
+      _ = cache.set_with_revision(redirect_url, response.headers.clone(), &[], response.revision.clone());
     }
   };
   // The previously cached entry of the last re-checked url whose response now
@@ -174,11 +175,11 @@ async fn resolve_url_to_file_with_cache<TEnvironment: Environment>(
     let mut stale_entry = None;
     // A stale entry for another commit is just as unsafe as a fresh one.
     if let Some(entry) = cache.get(&key)?
-      // Redirects have no content pin. Each target is checked on its own
-      // iteration before its revision can be restored.
+      // Redirects must match the origin pin too, since their location can
+      // point directly to an old commit. Only final content has a checksum.
+      && environment.download_revision(&current_url).is_none_or(|pin| entry.metadata.revision.as_ref() == Some(&pin))
       && (entry.metadata.headers.contains_key("location")
-        || (environment.download_revision(&current_url).is_none_or(|pin| entry.metadata.revision.as_ref() == Some(&pin))
-          && expected_checksum.is_none_or(|expected| super::verify_sha256_checksum(&entry.content, expected).is_ok())))
+        || expected_checksum.is_none_or(|expected| super::verify_sha256_checksum(&entry.content, expected).is_ok()))
     {
       if mode == RemoteCacheMode::Use && is_cache_entry_fresh(&entry, now_secs) {
         match use_cache_entry(environment, &current_url, entry, chain_changed)? {
@@ -245,7 +246,7 @@ async fn resolve_url_to_file_with_cache<TEnvironment: Environment>(
           }
         }
       }
-      pending_redirects.push((current_url, result.headers));
+      pending_redirects.push((current_url, result));
       current_url = location;
       continue;
     }
