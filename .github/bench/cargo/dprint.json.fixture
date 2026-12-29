@@ -1,0 +1,26 @@
+{
+  "includes": [
+    "**/*.rs"
+  ],
+  "excludes": [
+    "crates/rustfix/tests/everything/**",
+    "tests/testsuite/script/rustc_fixtures/**"
+  ],
+  "plugins": [
+    "https://plugins.dprint.dev/exec-0.9.2.json@aba85731771fb0e5d19fd3ec7ef32017d32a1f0bceba9acd376fc2f73bede8eb"
+  ],
+  "exec": {
+    "commands": [
+      {
+        "command": "rustfmt +nightly-2026-11-26 --emit stdout --config-path rustfmt.toml",
+        "exts": [
+          "rs"
+        ],
+        "cacheKeyFiles": [
+          "rustfmt.toml",
+          "rust-toolchain.toml"
+        ]
+      }
+    ]
+  }
+}

@@ -30,14 +30,22 @@ jobs:
     strategy:
       matrix:
         include:
+          - { build: official, repository: dprint/dprint, ref: ee554f2ccb0b04b01da4595fdf3018c8cc6807e5 } # 0.67.2
           - { build: master, ref: "${{ github.base_ref == 'master' && github.event.pull_request.base.sha || 'refs/heads/master' }}" }
           - { build: pr, ref: "${{ github.event.pull_request.head.sha }}" }
-    env: { CARGO_INCREMENTAL: 0, LZMA_API_STATIC: 1 }
+    env:
+      CARGO_INCREMENTAL: 0
+      LZMA_API_STATIC: 1
+      RUSTUP_TOOLCHAIN: &toolchain nightly-2026-11-26
+      RUSTFLAGS: "-C opt-level=3"
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with: { ref: "${{ matrix.ref }}", persist-credentials: false }
-      - run: rustup install
+        with:
+          repository: ${{ matrix.repository || github.repository }}
+          ref: ${{ matrix.ref }}
+          persist-credentials: false
+      - run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
       # PR caches live on refs/pull/<number>/merge. Never promote this binary
       # to another PR, a master build or a release.
       - name: Identify the native baseline
@@ -62,7 +70,7 @@ jobs:
               git rev-parse HEAD
               rustc -vV
               cargo -V
-              printf '%s\n' "${ImageOS}" "${ImageVersion}" "${CARGO_INCREMENTAL}" "${LZMA_API_STATIC}" "${RECIPE}"
+              printf '%s\n' "${ImageOS}" "${ImageVersion}" "${CARGO_INCREMENTAL}" "${LZMA_API_STATIC}" "${RUSTFLAGS}" "${RECIPE}"
             } | sha256sum
           )"
           echo "key=bench-master-${PR}-${key%% *}" >> "${GITHUB_OUTPUT}"
@@ -95,7 +103,7 @@ jobs:
     name: Benchmark
     needs: build
     runs-on: *ubuntu
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -112,7 +120,10 @@ jobs:
         with:
           pattern: dprint-*
           path: builds
-      - name: Install the official dprint release and hyperfine
+      - name: Install nightly rustfmt
+        env: { RUSTUP_TOOLCHAIN: *toolchain }
+        run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --component rustfmt
+      - name: Install hyperfine
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:
           script: |
