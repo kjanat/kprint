@@ -6,5 +6,6 @@ pub mod compiler;
 pub mod download_waits;
 pub mod editor_policy;
 pub mod options;
+pub mod revision_routes;
 pub mod selection;
 pub mod ui;

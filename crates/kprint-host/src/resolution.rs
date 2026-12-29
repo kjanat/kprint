@@ -1055,7 +1055,7 @@ fn global_config_only(override_config: &ConfigKeyMap) -> ConfigKeyMap {
 }
 
 impl<TEnvironment: Environment> PluginsScope<TEnvironment> {
-  fn with_plugin_config_files(mut self, plugin_config_files: Vec<PluginConfigFileState>) -> Self {
+  pub(crate) fn with_plugin_config_files(mut self, plugin_config_files: Vec<PluginConfigFileState>) -> Self {
     self.plugin_config_files = plugin_config_files;
     self
   }

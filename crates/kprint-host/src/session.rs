@@ -260,6 +260,92 @@ mod tests {
   }
 
   #[test]
+  fn editor_replaces_unexpired_remote_plugin_input_when_parent_revision_changes() {
+    use crate::environment::DownloadRevision;
+    use crate::environment::DownloadedFile;
+    use crate::environment::UrlDownloader;
+    use std::sync::Arc;
+    use std::sync::atomic::AtomicUsize;
+    use std::sync::atomic::Ordering;
+    use url::Url;
+
+    struct Branch(AtomicUsize);
+    #[kprint_async_runtime::async_trait(?Send)]
+    impl UrlDownloader for Branch {
+      fn download_revision(&self, _: &Url) -> Option<DownloadRevision> {
+        let selected = self.0.load(Ordering::SeqCst);
+        (selected != 0).then(|| DownloadRevision {
+          name: "master".into(),
+          commit: Some(selected.to_string().repeat(40)),
+          github_only: false,
+        })
+      }
+
+      async fn download_file_no_redirects(&self, url: &Url, _: Option<usize>) -> Result<Option<DownloadedFile>> {
+        Ok(Some(DownloadedFile {
+          revision: self.download_revision(url),
+          content: format!("indent = {}", self.0.load(Ordering::SeqCst)).into_bytes(),
+          headers: Default::default(),
+        }))
+      }
+    }
+
+    let branch = Arc::new(Branch(AtomicUsize::new(1)));
+    let environment = TestEnvironment::new().with_downloader(branch.clone());
+    environment.set_fs_time(100);
+    environment.write_file("/dprint.json", "{}").unwrap();
+    environment.run_in_runtime(async {
+      let session = session(&environment);
+      let options = SessionOptions::default();
+      let config = resolve_config_from_args(&options, &environment).await.unwrap();
+      let plugin = crate::plugins::TestPlugin::new("dprint-plugin-tombi", "toml", vec!["toml"], vec![]);
+      let mut info = crate::plugins::PluginWrapper::new(Box::new(plugin)).info().clone();
+      info.config_files = Some(vec!["tombi.toml".into()]);
+      let child = "https://raw.githubusercontent.com/org/repo/master/tombi.toml";
+      let read = async || {
+        let mut files = Vec::new();
+        let properties = crate::resolve_plugin_config_file(
+          &info,
+          Some(kprint_config::PluginConfigFile::Path(child.into())),
+          Default::default(),
+          Path::new("/"),
+          &environment,
+          &mut files,
+        )
+        .await
+        .unwrap();
+        (properties, files)
+      };
+      // Seed the editor with the inputs read for the test plugin at A.
+      let (a, files) = read().await;
+      let first = Rc::new(
+        PluginsScope::new(environment.clone(), vec![], Rc::new(config), vec![])
+          .unwrap()
+          .with_plugin_config_files(files),
+      );
+      *session.options_scope.lock().await = Some(first.clone());
+      let unchanged = session.resolve_from_options(&options, || panic!("same revision")).await.unwrap();
+      assert!(Rc::ptr_eq(&first, &unchanged));
+
+      // A new session for a local parent has no selection for the remote input.
+      branch.0.store(0, Ordering::SeqCst);
+      let unselected = session.resolve_from_options(&options, || panic!("no conflict")).await.unwrap();
+      assert!(Rc::ptr_eq(&first, &unselected));
+      assert_eq!(environment.remote_file_download_count(child), 1);
+
+      branch.0.store(2, Ordering::SeqCst);
+      let second = session.resolve_from_options(&options, || {}).await.unwrap();
+      assert_eq!(first.config, second.config);
+      assert!(!Rc::ptr_eq(&first, &second));
+      let (b, files) = read().await;
+      assert_ne!(a, b);
+      assert!(files.iter().all(|file| file.is_current(&environment)));
+      assert_eq!(environment.remote_file_download_count(child), 2);
+      session.shutdown().await;
+    });
+  }
+
+  #[test]
   fn editor_path_resolution_inherits_and_refreshes_ancestor_configuration() {
     let environment = TestEnvironment::new();
     environment.write_file("/dprint.json", r#"{"incremental": false}"#).unwrap();

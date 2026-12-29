@@ -158,9 +158,14 @@ async fn resolve_url_to_file_with_cache<TEnvironment: Environment>(
   // re-checked chain leaves the previously cached chain intact to fall back to.
   let mut pending_redirects: Vec<(Url, DownloadedFile)> = Vec::new();
   let write_pending_redirects = |pending_redirects: &[(Url, DownloadedFile)]| {
-    for (redirect_url, response) in pending_redirects {
-      // ignore errors
-      _ = cache.set_with_revision(redirect_url, response.headers.clone(), &[], response.revision.clone());
+    // Never publish an alias before its downstream entry is durable.
+    for (redirect_url, response) in pending_redirects.iter().rev() {
+      if cache
+        .set_with_revision(redirect_url, response.headers.clone(), &[], response.revision.clone())
+        .is_err()
+      {
+        break;
+      }
     }
   };
   // The previously cached entry of the last re-checked url whose response now
@@ -198,6 +203,24 @@ async fn resolve_url_to_file_with_cache<TEnvironment: Environment>(
           return Ok(None);
         }
         chain.push_back((next, entry));
+        // A later target can select a revision for an earlier alias. Stage
+        // all selections first, then check every hop against the final set.
+        let checkpoint = RevisionRoutes::checkpoint();
+        let eligible = chain.iter().all(|(url, entry)| {
+          entry
+            .metadata
+            .revision
+            .as_ref()
+            .is_none_or(|pin| environment.restore_download_revision(url, pin).is_ok())
+        }) && chain.iter().all(|(url, entry)| {
+          environment
+            .download_revision(url)
+            .is_none_or(|pin| entry.metadata.revision.as_ref() == Some(&pin))
+        });
+        RevisionRoutes::rollback(checkpoint);
+        if !eligible {
+          return Ok(None);
+        }
         checked = chain;
         return Ok(checked.pop_front().map(|(_, entry)| entry));
       }
@@ -299,8 +322,9 @@ async fn resolve_url_to_file_with_cache<TEnvironment: Environment>(
     // Leave the previous chain intact if the caller will reject the download.
     if expected_checksum.is_none_or(|expected| super::verify_sha256_checksum(&result.content, expected).is_ok()) {
       RevisionRoutes::commit()?;
-      write_pending_redirects(&pending_redirects);
-      _ = cache.set_with_revision(&current_url, result.headers, &result.content, result.revision);
+      if cache.set_with_revision(&current_url, result.headers, &result.content, result.revision).is_ok() {
+        write_pending_redirects(&pending_redirects);
+      }
     }
 
     return Ok(ResolvedFilePathWithBytes {
@@ -853,6 +877,41 @@ mod tests {
       assert_eq!(result.is_first_download, false);
       assert_eq!(environment.take_stderr_messages(), Vec::<String>::new());
     });
+  }
+
+  #[test]
+  fn failed_downstream_write_keeps_the_previous_cached_alias() {
+    for fail_at in ["body", "middle"] {
+      let environment = TestEnvironment::new();
+      let alias = "https://example.com/alias";
+      let old = "https://example.com/old";
+      let middle = "https://example.com/middle";
+      let body = "https://example.com/body";
+      environment.add_remote_file_redirect(alias, old);
+      environment.add_remote_file(old, b"old");
+      let cache = HttpCache::new(
+        crate::cache::EnvironmentHttpCacheSys(environment.clone()),
+        environment.get_cache_dir().join("remote"),
+      );
+      environment.run_in_runtime(async {
+        let origin = PathSource::new_remote(Url::parse(alias).unwrap());
+        resolve_path_source_to_file_with_cache(origin.clone(), &environment).await.unwrap();
+        environment.add_remote_file_redirect(alias, middle);
+        environment.add_remote_file_redirect(middle, body);
+        environment.add_remote_file(body, b"new");
+        let blocked = Url::parse(&format!("https://example.com/{fail_at}")).unwrap();
+        environment.fail_renames_to(cache.local_path_for_url(&blocked).unwrap());
+        let refresh = resolve_path_source_to_file_with_cache_mode(origin.clone(), &environment, RemoteCacheMode::Reload)
+          .await
+          .unwrap();
+        assert_eq!(refresh.content, b"new");
+        assert!(!cache.contains(&Url::parse(middle).unwrap()));
+        assert_eq!(cache.contains(&Url::parse(body).unwrap()), fail_at == "middle");
+        let cached = resolve_path_source_to_file_with_cache(origin, &environment).await.unwrap();
+        assert_eq!(cached.content, b"old");
+        assert_eq!(environment.remote_file_download_count(alias), 2);
+      });
+    }
   }
 
   #[test]

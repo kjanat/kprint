@@ -157,19 +157,24 @@ pub trait UrlDownloader {
   /// [`UrlDownloader::download_file_no_redirects`]), following redirects,
   /// and returns `None` on 404.
   async fn download_file_with_limit<'a>(&self, url: &'a Url, max_len: Option<usize>) -> Result<(Cow<'a, Url>, Option<DownloadedFile>)> {
-    let mut current_url = Cow::Borrowed(url);
-    for _ in 0..=10 {
-      let result = match self.download_file_once(&current_url, max_len).await? {
-        Some(r) => r,
-        None => return Ok((current_url, None)),
-      };
-      if let Some(location) = result.headers.get("location") {
-        current_url = Cow::Owned(current_url.join(location)?);
-        continue;
+    use crate::revision_routes::RevisionRoutes;
+    RevisionRoutes::scope(async {
+      let mut current_url = Cow::Borrowed(url);
+      for _ in 0..=10 {
+        let result = match self.download_file_once(&current_url, max_len).await? {
+          Some(r) => r,
+          None => return Ok((current_url, None)),
+        };
+        if let Some(location) = result.headers.get("location") {
+          current_url = Cow::Owned(current_url.join(location)?);
+          continue;
+        }
+        RevisionRoutes::commit()?;
+        return Ok((current_url, Some(result)));
       }
-      return Ok((current_url, Some(result)));
-    }
-    bail!("Too many redirects for {}", url)
+      bail!("Too many redirects for {}", url)
+    })
+    .await
   }
 
   /// Downloads a file, following redirects, and errors when not found.
