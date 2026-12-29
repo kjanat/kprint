@@ -114,7 +114,10 @@ async fn resolve_url_to_file_with_cache<TEnvironment: Environment>(
     Content(ResolvedFilePathWithBytes),
   }
 
-  fn use_cache_entry(current_url: &Url, entry: CacheEntry, is_first_download: bool) -> Result<CachedFile> {
+  fn use_cache_entry(environment: &impl Environment, current_url: &Url, entry: CacheEntry, is_first_download: bool) -> Result<CachedFile> {
+    if let Some(revision) = &entry.metadata.revision {
+      environment.restore_download_revision(current_url, revision)?;
+    }
     if let Some(location) = entry.metadata.headers.get("location") {
       // cached redirect — follow it
       return Ok(CachedFile::Redirect(current_url.join(location)?));
@@ -157,9 +160,14 @@ async fn resolve_url_to_file_with_cache<TEnvironment: Environment>(
 
     // check cache
     let mut stale_entry = None;
-    if let Some(entry) = cache.get(&key)? {
+    // A stale entry for another commit is just as unsafe as a fresh one.
+    if let Some(entry) = cache.get(&key)?
+      && environment
+        .download_revision(&current_url)
+        .is_none_or(|pin| entry.metadata.revision.as_ref() == Some(&pin))
+    {
       if mode == RemoteCacheMode::Use && is_cache_entry_fresh(&entry, now_secs) {
-        match use_cache_entry(&current_url, entry, chain_changed)? {
+        match use_cache_entry(environment, &current_url, entry, chain_changed)? {
           CachedFile::Redirect(location) => {
             current_url = location;
             continue;
@@ -184,11 +192,11 @@ async fn resolve_url_to_file_with_cache<TEnvironment: Environment>(
         // keep using the previously downloaded file when checking for changes
         // fails (ex. offline). Nothing is written, so it's checked again next time.
         let cached_file = match stale_entry {
-          Some(entry) => use_cache_entry(&current_url, entry, chain_changed)?,
+          Some(entry) => use_cache_entry(environment, &current_url, entry, chain_changed)?,
           None => match previous_chain.take() {
             Some((previous_url, entry)) => {
               chain_changed = false;
-              use_cache_entry(&previous_url, entry, false)?
+              use_cache_entry(environment, &previous_url, entry, false)?
             }
             None => return Err(err),
           },
@@ -236,7 +244,7 @@ async fn resolve_url_to_file_with_cache<TEnvironment: Environment>(
 
     // cache the response and ignore errors
     write_pending_redirects(&pending_redirects);
-    _ = cache.set(&current_url, result.headers.clone(), &result.content);
+    _ = cache.set_with_revision(&current_url, result.headers, &result.content, result.revision);
 
     return Ok(ResolvedFilePathWithBytes {
       source: PathSource::Remote(RemotePathSource { url: current_url }),
@@ -698,6 +706,7 @@ mod tests {
     fn entry(headers: &[(&str, &str)], time: Option<u64>) -> CacheEntry {
       CacheEntry {
         metadata: SerializedCachedUrlMetadata {
+          revision: None,
           headers: headers.iter().map(|(name, value)| (name.to_string(), value.to_string())).collect(),
           url: "https://dprint.dev/test.json".to_string(),
           time,

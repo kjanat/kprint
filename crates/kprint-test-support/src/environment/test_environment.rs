@@ -159,6 +159,7 @@ pub struct TestEnvironment {
   remote_file_redirects: Arc<Mutex<HashMap<String, String>>>,
   /// How long each URL takes to respond, or `None` when it never does.
   remote_file_delays: Arc<Mutex<HashMap<String, Option<std::time::Duration>>>>,
+  downloader: Option<Arc<dyn UrlDownloader + Send + Sync>>,
   /// How many times each URL was downloaded.
   remote_file_downloads: Arc<Mutex<HashMap<String, usize>>>,
   downloads_that_may_wait: Arc<Mutex<Vec<String>>>,
@@ -206,6 +207,12 @@ pub struct TestEnvironment {
 }
 
 impl TestEnvironment {
+  /// Exercise the real transport while keeping filesystem and cache in memory.
+  pub fn with_downloader(mut self, downloader: Arc<dyn UrlDownloader + Send + Sync>) -> Self {
+    self.downloader = Some(downloader);
+    self
+  }
+
   pub fn new() -> TestEnvironment {
     let env = TestEnvironment {
       log_level: Arc::new(Mutex::new(LogLevel::Info)),
@@ -222,6 +229,7 @@ impl TestEnvironment {
       unresponsive_remote_files: Default::default(),
       remote_file_redirects: Default::default(),
       remote_file_delays: Default::default(),
+      downloader: None,
       remote_file_downloads: Default::default(),
       downloads_that_may_wait: Default::default(),
       failing_rename_targets: Default::default(),
@@ -665,8 +673,22 @@ impl SystemTimeNow for TestEnvironment {
 
 #[async_trait(?Send)]
 impl UrlDownloader for TestEnvironment {
+  fn download_revision(&self, url: &Url) -> Option<DownloadRevision> {
+    self.downloader.as_ref()?.download_revision(url)
+  }
+
+  fn restore_download_revision(&self, url: &Url, revision: &DownloadRevision) -> Result<()> {
+    if let Some(downloader) = &self.downloader {
+      downloader.restore_download_revision(url, revision)?;
+    }
+    Ok(())
+  }
+
   async fn download_file_no_redirects(&self, url: &Url, max_len: Option<usize>) -> Result<Option<DownloadedFile>> {
     *self.remote_file_downloads.lock().entry(url.to_string()).or_default() += 1;
+    if let Some(downloader) = &self.downloader {
+      return downloader.download_file_no_redirects(url, max_len).await;
+    }
     if crate::utils::downloads_may_wait() {
       self.downloads_that_may_wait.lock().push(url.to_string());
     }
@@ -706,6 +728,7 @@ impl UrlDownloader for TestEnvironment {
     let redirects = self.remote_file_redirects.lock();
     if let Some(target) = redirects.get(url.as_str()) {
       return Ok(Some(DownloadedFile {
+        revision: None,
         headers: [("location".to_string(), target.clone())].into_iter().collect(),
         content: vec![],
       }));
@@ -722,6 +745,7 @@ impl UrlDownloader for TestEnvironment {
       return Err(super::response_too_large_error(url, Some(content.len()), max_len));
     }
     Ok(Some(DownloadedFile {
+      revision: None,
       headers: Default::default(),
       content,
     }))

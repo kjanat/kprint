@@ -879,6 +879,14 @@ impl<S: NativeServices> InteractionEnvironment for NativeEnvironment<S> {
 
 #[async_trait(?Send)]
 impl<S: NativeServices> UrlDownloader for NativeEnvironment<S> {
+  fn download_revision(&self, url: &Url) -> Option<DownloadRevision> {
+    self.services.download_revision(url)
+  }
+
+  fn restore_download_revision(&self, url: &Url, revision: &DownloadRevision) -> Result<()> {
+    self.services.restore_download_revision(url, revision)
+  }
+
   /// Share revision pins across one configuration and its dependencies.
   async fn with_download_session<T>(&self, future: impl std::future::Future<Output = T>) -> T
   where

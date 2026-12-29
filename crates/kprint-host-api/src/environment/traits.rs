@@ -81,8 +81,17 @@ pub struct TestFilePermissions {
   pub readonly: bool,
 }
 
+/// The source ref selected for a group of related downloads. A missing
+/// commit records an explicit decision to use a mutable ref.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct DownloadRevision {
+  pub name: String,
+  pub commit: Option<String>,
+}
+
 #[derive(Clone)]
 pub struct DownloadedFile {
+  pub revision: Option<DownloadRevision>,
   pub headers: std::collections::HashMap<String, String>,
   pub content: Vec<u8>,
 }
@@ -104,6 +113,16 @@ pub fn response_too_large_error(url: &Url, len: Option<usize>, max_len: usize) -
 
 #[async_trait(?Send)]
 pub trait UrlDownloader {
+  /// Only use entries matching the revision already selected for this URL.
+  fn download_revision(&self, _url: &Url) -> Option<DownloadRevision> {
+    None
+  }
+
+  /// Restore a cached parent's selection before resolving its dependencies.
+  fn restore_download_revision(&self, _url: &Url, _revision: &DownloadRevision) -> Result<()> {
+    Ok(())
+  }
+
   /// Share revision pins across one configuration and its dependencies.
   async fn with_download_session<T>(&self, future: impl std::future::Future<Output = T>) -> T
   where
