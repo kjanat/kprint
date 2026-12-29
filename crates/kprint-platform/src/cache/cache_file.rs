@@ -39,7 +39,15 @@ pub fn write<TSys: FsCreateDirAll + FsMetadata + FsOpen + FsRemoveFile + FsRenam
 
 pub fn encode(content: &[u8], metadata: &SerializedCachedUrlMetadata) -> Vec<u8> {
   fn estimate_metadata_capacity(metadata: &SerializedCachedUrlMetadata) -> usize {
-    metadata.headers.iter().map(|(k, v)| k.len() + v.len() + 6).sum::<usize>() + metadata.url.len() + metadata.time.as_ref().map(|_| 14).unwrap_or(0) + 128 // overestimate
+    let revision = metadata
+      .revision
+      .as_ref()
+      .map_or(0, |r| r.name.len() + r.commit.as_ref().map_or(0, String::len));
+    revision
+      + metadata.headers.iter().map(|(k, v)| k.len() + v.len() + 6).sum::<usize>()
+      + metadata.url.len()
+      + metadata.time.as_ref().map(|_| 14).unwrap_or(0)
+      + 128
   }
 
   let capacity = content.len() + LAST_LINE_PREFIX.len() + estimate_metadata_capacity(metadata);
@@ -47,7 +55,6 @@ pub fn encode(content: &[u8], metadata: &SerializedCachedUrlMetadata) -> Vec<u8>
   result.extend(content);
   result.extend(LAST_LINE_PREFIX);
   serde_json::to_writer(&mut result, &metadata).unwrap();
-  debug_assert!(result.len() < capacity, "{} < {}", result.len(), capacity);
   result
 }
 

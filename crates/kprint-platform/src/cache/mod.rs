@@ -356,6 +356,22 @@ mod test {
   }
 
   #[test]
+  fn cache_round_trips_full_sha_revision() {
+    let cache = create_cache();
+    let sha = "a".repeat(40);
+    let url = Url::parse(&format!("https://raw.githubusercontent.com/org/repo/{sha}/config.json")).unwrap();
+    let revision = crate::environment::DownloadRevision {
+      name: sha.clone(),
+      commit: Some(sha),
+      github_only: false,
+    };
+    cache.set_with_revision(&url, HeadersMap::new(), b"{}", Some(revision.clone())).unwrap();
+    let entry = cache.get(&cache.cache_item_key(&url).unwrap()).unwrap().unwrap();
+    assert_eq!(entry.content, b"{}");
+    assert_eq!(entry.metadata.revision, Some(revision));
+  }
+
+  #[test]
   fn set_and_get() {
     let cache = create_cache();
     let url = test_url("foo.ts");

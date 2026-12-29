@@ -87,6 +87,9 @@ pub struct TestFilePermissions {
 pub struct DownloadRevision {
   pub name: String,
   pub commit: Option<String>,
+  /// Discovery could not establish a safe CDN ref boundary for this route.
+  #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+  pub github_only: bool,
 }
 
 #[derive(Clone)]

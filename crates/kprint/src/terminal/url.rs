@@ -470,10 +470,20 @@ impl RealUrlDownloader {
     source.for_revision(revision.clone())?;
     let session = self.session();
     let mut routes = session.routes.lock();
-    let selected = routes.entry(source.key(&revision.name)).or_insert_with(|| revision.clone());
-    if selected != revision {
-      bail!("Conflicting revisions for {}", url);
+    let key = source.key(&revision.name);
+    if let Some(selected) = routes.get(&key) {
+      if selected != revision {
+        bail!("Conflicting revisions for {}", url);
+      }
+      return Ok(());
     }
+    // A child of either parent could otherwise match both routes. Reject the
+    // second selection before accepting its content, including stale fallback.
+    let nested = |a: &str, b: &str| a.strip_prefix(b).is_some_and(|rest| rest.starts_with('/'));
+    if routes.keys().any(|other| nested(other, &key) || nested(&key, other)) {
+      bail!("Overlapping GitHub refs for {}", url);
+    }
+    routes.insert(key, revision.clone());
     Ok(())
   }
 
@@ -507,7 +517,7 @@ impl RealUrlDownloader {
     };
     if let Some(source) = attempt.github_file(url, deadline) {
       let mirror = self.github_mirror(&source, deadline).await?;
-      if mirror.allow_cdn {
+      if !mirror.revision.github_only {
         log_warn!(self.logger, "Failed downloading {}. Trying GitHub and jsDelivr.", download_label(url));
       }
       return self.race_downloads(url, mirror, Some(attempt), deadline, max_len, may_wait).await;
@@ -581,7 +591,7 @@ impl RealUrlDownloader {
       }
     };
     let cdn = async {
-      if !mirror.allow_cdn {
+      if mirror.revision.github_only {
         return Ok(None);
       }
       let file = self.clone().candidate(mirror.url.clone(), 0, deadline, max_len, token.clone()).await?;
@@ -612,10 +622,8 @@ impl RealUrlDownloader {
       *location = raw.join(location)?.into();
       return Ok(Some(file));
     }
-    if mirror.allow_cdn {
-      self.restore_download_revision(url, &mirror.revision)?;
-      file.revision = Some(mirror.revision.clone());
-    }
+    self.restore_download_revision(url, &mirror.revision)?;
+    file.revision = Some(mirror.revision.clone());
     if mirror.mutable_source {
       // A pinned response's immutable lifetime does not apply to a branch.
       file.headers.remove("cache-control");
@@ -891,7 +899,6 @@ struct AttemptError {
 struct GithubMirror {
   namespace: &'static str,
   revision: DownloadRevision,
-  allow_cdn: bool,
   mutable_source: bool,
   pinned_raw: Option<Url>,
   url: Url,
@@ -936,10 +943,12 @@ impl<'a> GithubFile<'a> {
       Some((name, commit)) => DownloadRevision {
         name: name.to_owned(),
         commit: Some(commit),
+        github_only: false,
       },
       None => DownloadRevision {
         name: self.revision.to_owned(),
         commit: self.is_pinned().then(|| self.revision.to_owned()),
+        github_only: false,
       },
     };
     let mut mirror = self.for_revision(revision)?;
@@ -949,7 +958,7 @@ impl<'a> GithubFile<'a> {
     // discovery returned an advertisement but did not identify one ref.
     let ambiguous = self.namespace.is_empty() && self.path[self.revision.len() + 1..].contains('/');
     if mirror.revision.commit.is_none() && (refs.is_some() || ambiguous) {
-      mirror.allow_cdn = false;
+      mirror.revision.github_only = true;
     }
     Ok(mirror)
   }
@@ -975,7 +984,6 @@ impl<'a> GithubFile<'a> {
     Ok(GithubMirror {
       mutable_source: !self.is_pinned(),
       namespace: self.namespace,
-      allow_cdn: true,
       pinned_raw: revision
         .commit
         .as_ref()
@@ -1633,6 +1641,78 @@ mod test {
   }
 
   #[test]
+  fn overlapping_cached_refs_are_rejected_in_either_order() {
+    let root = super::Url::parse("https://raw.githubusercontent.com/org/repo/refs/heads/").unwrap();
+    let route = |name: &str, digit: &str| {
+      (
+        root.join(&format!("{name}/config.json")).unwrap(),
+        super::DownloadRevision {
+          name: name.to_owned(),
+          commit: Some(digit.repeat(40)),
+          github_only: false,
+        },
+      )
+    };
+    let short = route("feature", "1");
+    let long = route("feature/foo", "2");
+    for ((parent, selected), (other, conflicting)) in [(&long, &short), (&short, &long)] {
+      let downloader = create_silent_downloader();
+      downloader.restore_download_revision(parent, selected).unwrap();
+      assert!(downloader.restore_download_revision(other, conflicting).is_err());
+      let child = root.join("feature/foo/tombi.toml").unwrap();
+      assert_eq!(downloader.download_revision(&child).as_ref(), Some(selected));
+      let (sibling, revision) = route("feature2", "3");
+      downloader.restore_download_revision(&sibling, &revision).unwrap();
+    }
+  }
+
+  #[test]
+  fn github_only_parent_keeps_children_on_origin_after_late_discovery() {
+    let parent = super::Url::parse("https://raw.githubusercontent.com/org/repo/master/configs/project.json").unwrap();
+    let child = parent.join("tombi.toml").unwrap();
+    let attempts = Arc::new(AtomicUsize::new(0));
+    let (github, _) = start_local_server(move |mut stream| {
+      let _ = stream.read(&mut [0; 1024]);
+      let response = if attempts.fetch_add(1, Ordering::SeqCst) == 0 {
+        empty_response("503 Service Unavailable", "")
+      } else {
+        empty_response("200 OK", "")
+      };
+      stream.write_all(response).unwrap();
+    });
+    let (publish, pending) = tokio::sync::watch::channel(None);
+    let mut downloader = create_silent_downloader();
+    downloader.session.refs.lock().insert("org/repo".to_owned(), pending);
+    downloader.test_routes = [(parent.clone(), github.clone()), (child.clone(), github)].into();
+    let downloader = Arc::new(downloader);
+    let runtime = tokio::runtime::Builder::new_current_thread().enable_time().build().unwrap();
+    runtime.block_on(async {
+      let deadline = Instant::now() + Duration::from_secs(1);
+      let file = downloader
+        .clone()
+        .download_with_fallback(&parent, Some(deadline), None, false)
+        .await
+        .unwrap()
+        .unwrap();
+      let revision = file.revision.unwrap();
+      assert_eq!(revision.commit, None);
+      let refs = git_remote_refs::parse_advertisement(b"003f1111111111111111111111111111111111111111 refs/heads/master\n0000").unwrap();
+      publish.send(Some(Arc::new(refs))).unwrap();
+      assert_eq!(downloader.download_revision(&child).as_ref(), Some(&revision));
+      let file = downloader.clone().download_with_fallback(&child, None, None, false).await.unwrap().unwrap();
+      assert_eq!(file.revision.as_ref(), Some(&revision));
+      let restored = create_silent_downloader();
+      restored.restore_download_revision(&parent, &revision).unwrap();
+      let mirror = super::GithubFile::parse(&child)
+        .unwrap()
+        .for_revision(restored.download_revision(&child).unwrap())
+        .unwrap();
+      assert!(mirror.revision.github_only);
+      assert!(mirror.pinned_raw.is_none());
+    });
+  }
+
+  #[test]
   fn late_discovery_does_not_repin_a_mutable_parent() {
     let source = super::Url::parse("https://raw.githubusercontent.com/org/repo/refs/heads/master/config.json").unwrap();
     let mirror = super::Url::parse("https://cdn.jsdelivr.net/gh/org/repo@master/config.json").unwrap();
@@ -1745,8 +1825,8 @@ mod test {
     .unwrap();
     let source = super::Url::parse("https://raw.githubusercontent.com/org/repo/feature/foo/config.json").unwrap();
     let parsed = super::GithubFile::parse(&source).unwrap();
-    assert!(!parsed.mirror(None).unwrap().allow_cdn);
-    assert!(!parsed.mirror(Some(&refs)).unwrap().allow_cdn);
+    assert!(parsed.mirror(None).unwrap().revision.github_only);
+    assert!(parsed.mirror(Some(&refs)).unwrap().revision.github_only);
     let branch = super::Url::parse("https://raw.githubusercontent.com/org/repo/refs/heads/feature/foo/config.json").unwrap();
     let parsed = super::GithubFile::parse(&branch).unwrap();
     assert_eq!(parsed.mirror(Some(&refs)).unwrap().revision.commit, Some("2".repeat(40)));
