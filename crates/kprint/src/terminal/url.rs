@@ -619,9 +619,8 @@ impl RealUrlDownloader {
     if let Some(location) = file.headers.get_mut("location") {
       // Relative redirects are relative to the URL actually fetched.
       *location = raw.join(location)?.into();
-    } else {
-      self.restore_download_revision(url, &mirror.revision)?;
     }
+    self.restore_download_revision(url, &mirror.revision)?;
     // A redirect belongs to the revision that emitted it, even when its
     // target is an absolute URL outside the original route.
     file.revision = Some(mirror.revision.clone());
@@ -1962,18 +1961,37 @@ mod test {
       if attempts.fetch_add(1, Ordering::SeqCst) == 0 {
         stream.write_all(b"HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\n\r\n").unwrap();
       } else {
-        stream.write_all(b"HTTP/1.1 302 Found\r\nLocation: next\r\nContent-Length: 0\r\n\r\n").unwrap();
+        stream
+          .write_all(b"HTTP/1.1 302 Found\r\nLocation: https://example.com/next\r\nContent-Length: 0\r\n\r\n")
+          .unwrap();
       }
     });
     let (cdn, _) = start_server_responding(empty_response("302 Found", "Location: wrong\r\n"));
     let mut downloader = create_silent_downloader();
     downloader.test_routes = [(source.clone(), github), (mirror.url, cdn)].into();
-    let runtime = tokio::runtime::Builder::new_current_thread().enable_time().build().unwrap();
-    let file = runtime
-      .block_on(Arc::new(downloader).download_with_fallback(&source, None, None, true))
-      .unwrap()
-      .unwrap();
-    assert_eq!(file.headers["location"], source.join("next").unwrap().as_str());
+    let target = super::Url::parse("https://example.com/next").unwrap();
+    let (body, requests) = start_server_responding(b"HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n{}");
+    downloader.test_routes.insert(target.clone(), body);
+    let downloader = Arc::new(downloader);
+    let fs = crate::environment::TestEnvironment::new().with_downloader(Arc::new(crate::environment::CliServices::for_downloads(
+      downloader.clone(),
+      downloader.logger.clone(),
+    )));
+    fs.run_in_runtime(async {
+      use kprint_platform::utils::PathSource;
+      use kprint_platform::utils::resolve_path_source_to_file_with_cache as resolve;
+      for cached in [false, true] {
+        RealUrlDownloader::with_session(async {
+          assert!(downloader.download_revision(&source).is_none());
+          let file = resolve(PathSource::new_remote(source.clone()), &fs).await.unwrap();
+          assert_eq!(file.source, PathSource::new_remote(target.clone()));
+          assert_eq!(file.is_first_download, !cached);
+          assert_eq!(downloader.download_revision(&source).unwrap().commit, Some("1".repeat(40)));
+        })
+        .await;
+      }
+    });
+    assert_eq!(requests.load(Ordering::SeqCst), 1);
   }
 
   #[test]

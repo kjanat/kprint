@@ -128,12 +128,12 @@ async fn resolve_url_to_file_with_cache<TEnvironment: Environment>(
   }
 
   fn use_cache_entry(environment: &impl Environment, current_url: &Url, entry: CacheEntry, is_first_download: bool) -> Result<CachedFile> {
+    if let Some(revision) = &entry.metadata.revision {
+      environment.restore_download_revision(current_url, revision)?;
+    }
     if let Some(location) = entry.metadata.headers.get("location") {
       // cached redirect — follow it
       return Ok(CachedFile::Redirect(current_url.join(location)?));
-    }
-    if let Some(revision) = &entry.metadata.revision {
-      environment.restore_download_revision(current_url, revision)?;
     }
     // cached content
     let resolved_url = Url::parse(&entry.metadata.url).unwrap_or_else(|_| current_url.clone());
@@ -168,18 +168,48 @@ async fn resolve_url_to_file_with_cache<TEnvironment: Environment>(
   // leads to is then new for this configuration even when it was already cached.
   let mut chain_changed = false;
 
-  for _ in 0..=MAX_REDIRECTS {
-    let key = cache.cache_item_key(&current_url)?;
+  // With a checksum, admit cached redirects only after verifying the final
+  // cached bytes. An old alias may point at a removed target. Rejecting that
+  // chain here fetches the alias once without restoring any obsolete pins.
+  let mut checked = std::collections::VecDeque::<(Url, CacheEntry)>::new();
+  let mut read_cached = |start: &Url| -> Result<Option<CacheEntry>> {
+    let Some(expected) = expected_checksum else {
+      return Ok(cache.get(&cache.cache_item_key(start)?)?);
+    };
+    if checked.front().is_some_and(|(url, _)| url == start) {
+      return Ok(checked.pop_front().map(|(_, entry)| entry));
+    }
+    checked.clear();
+    let mut chain = std::collections::VecDeque::new();
+    let mut next = start.clone();
+    for _ in 0..=MAX_REDIRECTS {
+      let Some(entry) = cache.get(&cache.cache_item_key(&next)?)? else {
+        return Ok(None);
+      };
+      if let Some(location) = entry.metadata.headers.get("location") {
+        let target = next.join(location)?;
+        chain.push_back((next, entry));
+        next = target;
+      } else {
+        if super::verify_sha256_checksum(&entry.content, expected).is_err() {
+          return Ok(None);
+        }
+        chain.push_back((next, entry));
+        checked = chain;
+        return Ok(checked.pop_front().map(|(_, entry)| entry));
+      }
+    }
+    Ok(None)
+  };
 
-    // check cache
+  for _ in 0..=MAX_REDIRECTS {
     let mut stale_entry = None;
-    // A stale entry for another commit is just as unsafe as a fresh one.
-    if let Some(entry) = cache.get(&key)?
-      // Redirects must match the origin pin too, since their location can
-      // point directly to an old commit. Only final content has a checksum.
-      && environment.download_revision(&current_url).is_none_or(|pin| entry.metadata.revision.as_ref() == Some(&pin))
-      && (entry.metadata.headers.contains_key("location")
-        || expected_checksum.is_none_or(|expected| super::verify_sha256_checksum(&entry.content, expected).is_ok()))
+    // Redirects must match the origin pin too, since their location can
+    // point directly to an old commit. Recheck on each hop as pins change.
+    if let Some(entry) = read_cached(&current_url)?
+      && environment
+        .download_revision(&current_url)
+        .is_none_or(|pin| entry.metadata.revision.as_ref() == Some(&pin))
     {
       if mode == RemoteCacheMode::Use && is_cache_entry_fresh(&entry, now_secs) {
         match use_cache_entry(environment, &current_url, entry, chain_changed)? {
@@ -257,9 +287,11 @@ async fn resolve_url_to_file_with_cache<TEnvironment: Environment>(
         None => true,
       };
 
-    // cache the response and ignore errors
-    write_pending_redirects(&pending_redirects);
-    _ = cache.set_with_revision(&current_url, result.headers, &result.content, result.revision);
+    // Leave the previous chain intact if the caller will reject the download.
+    if expected_checksum.is_none_or(|expected| super::verify_sha256_checksum(&result.content, expected).is_ok()) {
+      write_pending_redirects(&pending_redirects);
+      _ = cache.set_with_revision(&current_url, result.headers, &result.content, result.revision);
+    }
 
     return Ok(ResolvedFilePathWithBytes {
       source: PathSource::Remote(RemotePathSource { url: current_url }),
