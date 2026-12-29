@@ -101,8 +101,8 @@ enum ModuleLoad<T> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Choice {
   engine: FormatEngine,
-  /// The bytes of the files the run formats, which it chose for.
-  bytes_to_format: u64,
+  /// Reserve a compile slot even when the first file runs in the interpreter.
+  background: bool,
 }
 
 /// A module that's loaded the first time it's needed.
@@ -274,6 +274,7 @@ impl<TEnvironment: Environment> Plugin for WasmPlugin<TEnvironment> {
   }
 
   fn choose_format_engine(&self, bytes_to_format: u64) {
+    let forced = engine_choice::forced(&self.environment);
     let engine = if self.formatting.invalid_native.get() {
       // Preserve native cache recovery, but include it in the compile budget.
       if bytes_to_format == 0 {
@@ -282,7 +283,7 @@ impl<TEnvironment: Environment> Plugin for WasmPlugin<TEnvironment> {
         FormatEngine::Native
       }
     } else {
-      engine_choice::forced(&self.environment).unwrap_or_else(|| {
+      forced.unwrap_or_else(|| {
         let module_len = match self.environment.fs_metadata(&self.wasm_module_path) {
           Ok(metadata) => metadata.len(),
           // it's set up again when it's loaded, so this is a guess
@@ -293,11 +294,17 @@ impl<TEnvironment: Environment> Plugin for WasmPlugin<TEnvironment> {
       })
     };
     log_debug!(self.environment, "{} formats {} bytes: {:?}", self.plugin_info.name, bytes_to_format, engine);
-    self.formatting.chosen.set(Some(Choice { engine, bytes_to_format }));
+    let background = engine == FormatEngine::Interpreter && bytes_to_format > 0 && forced.is_none();
+    self.formatting.chosen.set(Some(Choice { engine, background }));
   }
 
   fn compiles_to_format(&self) -> bool {
-    self.formatting.chosen.get().map(|choice| choice.engine) == Some(FormatEngine::Native) && !self.formatting.has_native_code()
+    self
+      .formatting
+      .chosen
+      .get()
+      .is_some_and(|choice| choice.engine == FormatEngine::Native || choice.background)
+      && !self.formatting.has_native_code()
   }
 
   fn format_engine(&self) -> Option<FormatEngine> {
@@ -404,8 +411,7 @@ pub struct InitializedWasmPlugin<TEnvironment: Environment> {
   formatting: Rc<Formatting<TEnvironment>>,
   /// What the plugin formatted in the interpreter in this process.
   interpreted: Arc<parking_lot::Mutex<FormatRate>>,
-  /// Whether the plugin started compiling in the background because it
-  /// formatted enough in the interpreter (see `compile_once_it_pays_off`).
+  /// Start at most one background compile, even if it fails.
   compiling_in_background: Cell<bool>,
   /// That compile, which `shutdown` waits for: it writes the native code to
   /// the cache once it's done, so a run that ends while it compiles would
@@ -414,8 +420,6 @@ pub struct InitializedWasmPlugin<TEnvironment: Environment> {
   /// How long the plugin formats in the interpreter before it compiles in
   /// the background: about as long as compiling it takes.
   compile_after: Duration,
-  /// The size of the plugin's module, which compiling takes time for.
-  module_len: u64,
   environment: TEnvironment,
 }
 
@@ -458,7 +462,6 @@ impl<TEnvironment: Environment> InitializedWasmPlugin<TEnvironment> {
       compiling_in_background: Cell::new(false),
       background_compile: Default::default(),
       compile_after,
-      module_len,
       environment,
     }
   }
@@ -501,6 +504,9 @@ impl<TEnvironment: Environment> InitializedWasmPlugin<TEnvironment> {
       Ok(instance) => instance,
       Err(err) => return Err(CriticalFormatError(FormatError::new(err)).into()),
     };
+    if plugin.engine == FormatEngine::Interpreter && self.formatting.chosen.get().is_some() {
+      self.start_background_compile();
+    }
     let result = action(plugin.sender.clone()).await;
     match result {
       Ok(result) => {
@@ -708,51 +714,25 @@ impl<TEnvironment: Environment> InitializedWasmPlugin<TEnvironment> {
     })
   }
 
-  /// Without a choice for the run (ex. in `dprint lsp`), a plugin formats in
-  /// the interpreter until that took as long as compiling it would, then
-  /// compiles in the background and formats natively once that's done. That
-  /// costs at most about twice what knowing the future would.
-  ///
-  /// A run that chose the interpreter went by an earlier run's rate or a
-  /// default, which can be far off (ex. a plugin that sets up a lot for every
-  /// file formats a few KB for seconds). Once it measured enough, it compiles
-  /// in the background when interpreting the rest of its bytes at that rate
-  /// would take longer than compiling. Only
-  /// `KPRINT_WASM_FORMAT_ENGINE=interpreter` keeps it interpreting.
-  fn compile_once_it_pays_off(&self) {
+  /// File runs budget the compile up front, but start it only when a file
+  /// actually reaches the interpreter. Editors have no file list and use
+  /// elapsed interpreter time to decide when to compile.
+  fn start_background_compile(&self) {
     if self.compiling_in_background.get() || self.formatting.has_native_code() {
       return;
     }
-    if engine_choice::forced(&self.environment).is_some() {
-      return;
-    }
-    let interpreted = *self.interpreted.lock();
-    let pays_off = match self.formatting.chosen.get() {
-      // it compiles anyway
-      Some(Choice {
-        engine: FormatEngine::Native, ..
-      }) => false,
-      Some(Choice {
-        engine: FormatEngine::Interpreter,
-        bytes_to_format,
-      }) => engine_choice::compiling_pays_off(self.module_len, bytes_to_format.saturating_sub(interpreted.bytes), &interpreted),
-      None => Duration::from_nanos(interpreted.nanos) >= self.compile_after,
-    };
-    if !pays_off {
-      return;
+    match self.formatting.chosen.get() {
+      Some(choice) if !choice.background => return,
+      None if engine_choice::forced(&self.environment).is_some() || Duration::from_nanos(self.interpreted.lock().nanos) < self.compile_after => return,
+      _ => {}
     }
     self.compiling_in_background.set(true);
-    log_debug!(
-      self.environment,
-      "Compiling {} in the background after {}ms in the interpreter.",
-      self.info.name,
-      Duration::from_nanos(interpreted.nanos).as_millis()
-    );
+    log_debug!(self.environment, "Compiling {} in the background.", self.info.name);
     let native = self.formatting.native.clone();
     let environment = self.environment.clone();
     let name = self.info.name.clone();
     let compile = kprint_async_runtime::spawn(async move {
-      if let Err(err) = native.get().await {
+      if let Err(err) = super::setup_wasm_plugin::BACKGROUND_COMPILE.scope((), native.get()).await {
         log_debug!(environment, "Error compiling {} in the background: {:#}", name, err);
       }
     });
@@ -817,7 +797,9 @@ impl<TEnvironment: Environment> InitializedPlugin for InitializedWasmPlugin<TEnv
       })
       .await
       .map_err(crate::plugins::anyhow_to_format_error);
-    self.compile_once_it_pays_off();
+    if self.formatting.chosen.get().is_none() {
+      self.start_background_compile();
+    }
     result
   }
 
@@ -1006,9 +988,7 @@ mod test {
   }
 
   #[tokio::test]
-  async fn an_interpreter_chosen_from_an_estimate_compiles_once_interpreting_took_as_long() {
-    // ex. a plugin that formats a few KB for seconds, which the estimate from
-    // its bytes said to interpret
+  async fn small_file_starts_one_background_compile_without_a_rate() {
     let environment = TestEnvironment::new();
     let native_loads = Rc::new(Cell::new(0));
     let load_native: LoadModule<WasmModule> = Box::new({
@@ -1031,61 +1011,18 @@ mod test {
       format_rate_path: PathBuf::from("/plugin.rate.json"),
       chosen: Cell::new(Some(Choice {
         engine: FormatEngine::Interpreter,
-        bytes_to_format: 1024 * 1024,
+        background: true,
       })),
       environment: environment.clone(),
     });
     let log: LogFn = Arc::new(|_| {});
     let interpreter = Arc::new(Interpreter::new(InterpretedModule::new(WASM_PLUGIN_BYTES).unwrap(), log));
     let plugin = InitializedWasmPlugin::new(test_plugin_info(), interpreter, formatting.clone(), environment.clone());
-    // the files it formatted so far took 10s for a KB, so the rest of the
-    // megabyte would take far longer than compiling
-    *plugin.interpreted.lock() = FormatRate {
-      bytes: 1024,
-      nanos: 10_000_000_000,
-    };
     assert_eq!(format_text(&plugin).await.unwrap(), Some(b"text_formatted".to_vec()));
-    while !formatting.native.is_loaded() {
-      tokio::task::yield_now().await;
-    }
+    plugin.shutdown().await;
+    assert_eq!(format_text(&plugin).await.unwrap(), Some(b"text_formatted".to_vec()));
     assert_eq!(native_loads.get(), 1);
     assert_eq!(formatting.engine(), FormatEngine::Native);
-  }
-
-  #[tokio::test]
-  async fn an_interpreter_chosen_from_an_estimate_is_kept_when_it_is_as_fast_as_estimated() {
-    let environment = TestEnvironment::new();
-    let load_native: LoadModule<WasmModule> = Box::new(|| async { Err(anyhow!("not compiled in this test")) }.boxed_local());
-    let formatting = Rc::new(Formatting {
-      native: Rc::new(LazyModule::new(load_native)),
-      load_cached_native: Box::new(|| async { Ok(None) }.boxed_local()),
-      invalid_native: Cell::new(false),
-      native_module_path: PathBuf::from("/plugin.cwasm"),
-      native_exists: Cell::new(None),
-      format_rate_path: PathBuf::from("/plugin.rate.json"),
-      chosen: Cell::new(Some(Choice {
-        engine: FormatEngine::Interpreter,
-        // 1 MB left after the bytes it measured
-        bytes_to_format: 33 * 1024 * 1024,
-      })),
-      environment: environment.clone(),
-    });
-    let log: LogFn = Arc::new(|_| {});
-    let interpreter = Arc::new(Interpreter::new(InterpretedModule::new(WASM_PLUGIN_BYTES).unwrap(), log));
-    let mut plugin = InitializedWasmPlugin::new(test_plugin_info(), interpreter, formatting.clone(), environment.clone());
-    // however long it interpreted, the ski rental of a run without a choice
-    // doesn't apply
-    plugin.compile_after = Duration::ZERO;
-    // a fast rate, measured over so many bytes that formatting one more file
-    // in this test (slow in a debug build) doesn't change it
-    *plugin.interpreted.lock() = FormatRate {
-      bytes: 32 * 1024 * 1024,
-      nanos: 32 * 1024 * 1024 * 100,
-    };
-    assert_eq!(format_text(&plugin).await.unwrap(), Some(b"text_formatted".to_vec()));
-    tokio::task::yield_now().await;
-    assert!(!plugin.compiling_in_background.get());
-    assert_eq!(formatting.engine(), FormatEngine::Interpreter);
   }
 
   #[tokio::test]
@@ -1102,7 +1039,7 @@ mod test {
       format_rate_path: PathBuf::from("/plugin.rate.json"),
       chosen: Cell::new(Some(Choice {
         engine: FormatEngine::Interpreter,
-        bytes_to_format: 4,
+        background: false,
       })),
       environment: environment.clone(),
     });
@@ -1134,7 +1071,7 @@ mod test {
       format_rate_path: PathBuf::from("/plugin.rate.json"),
       chosen: Cell::new(Some(Choice {
         engine: FormatEngine::Interpreter,
-        bytes_to_format: 4,
+        background: false,
       })),
       environment: environment.clone(),
     });
@@ -1211,13 +1148,29 @@ mod test {
       format_rate_path: PathBuf::from("/plugin.rate.json"),
       chosen: Cell::new(Some(Choice {
         engine: FormatEngine::Interpreter,
-        bytes_to_format: 4,
+        background: false,
       })),
       environment: environment.clone(),
     });
     let log: LogFn = Arc::new(|_| {});
     let interpreter = Arc::new(Interpreter::new(InterpretedModule::new(WASM_PLUGIN_BYTES).unwrap(), log));
     InitializedWasmPlugin::new(test_plugin_info(), interpreter, formatting, environment.clone())
+  }
+
+  #[tokio::test]
+  async fn a_failed_background_compile_keeps_formatting_in_the_interpreter() {
+    let environment = TestEnvironment::new();
+    let plugin = interpreting_plugin(&environment);
+    plugin.formatting.chosen.set(Some(Choice {
+      engine: FormatEngine::Interpreter,
+      background: true,
+    }));
+    assert_eq!(format_text(&plugin).await.unwrap(), Some(b"text_formatted".to_vec()));
+    assert!(plugin.compiling_in_background.get());
+    plugin.shutdown().await;
+    assert_eq!(plugin.formatting.engine(), FormatEngine::Interpreter);
+    assert_eq!(format_text(&plugin).await.unwrap(), Some(b"text_formatted".to_vec()));
+    assert!(plugin.background_compile.borrow().is_none());
   }
 
   fn critical_error(message: &'static str) -> anyhow::Error {

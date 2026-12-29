@@ -643,7 +643,7 @@ mod test {
   }
 
   #[tokio::test]
-  async fn should_format_in_the_interpreter_until_it_chooses_to_compile() {
+  async fn small_format_warms_the_native_cache_for_the_next_run() {
     let environment = TestEnvironment::new();
     environment.add_remote_file("https://plugins.dprint.dev/test.wasm", WASM_PLUGIN_BYTES);
     let plugin_cache = Rc::new(PluginCache::new(environment.clone()));
@@ -656,25 +656,19 @@ mod test {
     assert!(plugin.chooses_format_engine());
     assert!(!plugin.compiles_to_format());
 
-    // what comes before formatting doesn't compile it, and neither does
-    // formatting a little
     let initialized = plugin.initialize().await.unwrap();
     assert!(initialized.license_text().await.is_ok());
-    plugin.choose_format_engine(4);
+    plugin.choose_format_engine(0);
     assert!(!plugin.compiles_to_format());
-    assert_eq!(format_with(&initialized).await.unwrap(), Some(b"text_formatted".to_vec()));
-    assert_eq!(environment.take_stderr_messages(), Vec::<String>::new());
     assert!(environment.take_wasm_compile_deadlines().is_empty());
 
-    // formatting a lot does, once
-    plugin.choose_format_engine(100 * 1024 * 1024);
+    plugin.choose_format_engine(4);
     assert!(plugin.compiles_to_format());
+    assert_eq!(plugin.format_engine(), Some(crate::plugins::FormatEngine::Interpreter));
     assert_eq!(format_with(&initialized).await.unwrap(), Some(b"text_formatted".to_vec()));
-    assert_eq!(format_with(&initialized).await.unwrap(), Some(b"text_formatted".to_vec()));
-    assert_eq!(
-      crate::test_helpers::normalize_compile_times(environment.take_stderr_messages()),
-      vec!["Compiling test-plugin 0.2.0", "Compiled test-plugin 0.2.0 in <elapsed>"]
-    );
+    initialized.shutdown().await;
+    assert_eq!(plugin.format_engine(), Some(crate::plugins::FormatEngine::Native));
+    assert!(environment.take_stderr_messages().is_empty());
     assert_eq!(environment.take_wasm_compile_deadlines().len(), 1);
     assert!(environment.path_exists(native_module_path(&cache_item.file_path)));
     assert!(!plugin.compiles_to_format());

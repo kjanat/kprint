@@ -150,11 +150,13 @@ Finding the files to format doesn't use these threads. kprint scans directories 
 
 ## Compiling Wasm Plugins
 
-kprint runs a Wasm plugin in an interpreter until compiling it to native code pays off. Getting its plugin info, resolving its configuration, finding the files it formats and its configuration diagnostics always run in the interpreter. They take milliseconds, so commands that don't format, like `kprint output-file-paths` and `kprint config update`, never compile a plugin.
+When a Wasm plugin has cached native code, kprint uses it. On a cold cache, `fmt` and `check` estimate how long each plugin would spend interpreting the files that need formatting. They skip files already covered by the incremental cache.
 
-Before formatting, kprint adds up the size of the files each plugin will format, leaving out the files the incremental cache knows are formatted. A plugin is compiled when interpreting those bytes would take longer than compiling it, and formats in the interpreter otherwise. So formatting a few files never waits for a compile. kprint keeps how fast each plugin formatted in the interpreter, so later runs choose with the plugin's own speed. Once a plugin is compiled, its native code is cached and always used.
+For large workloads, kprint can compile a plugin before it formats. For smaller workloads, kprint starts compiling in the background when the plugin formats its first file. The interpreter handles files while compilation runs. Once native code is ready, new format requests use it. The command waits for outstanding compiles before exiting so the next run can use the cache immediately. This can make the first run slower. If a background compile fails, formatting can continue in the interpreter.
 
-kprint prints which plugins it compiles before it formats. When that's more than 50, it stops before compiling any, and lists them. Set `KPRINT_MAX_PLUGIN_COMPILES` to allow more (ex. `KPRINT_MAX_PLUGIN_COMPILES=100`). To always interpret or always compile, set `KPRINT_WASM_FORMAT_ENGINE` to `interpreter` or `native`.
+Commands that only inspect plugin metadata, such as `kprint output-file-paths`, do not start background compilation.
+
+kprint prints foreground compiles and logs background compiles at debug level. If more than 50 plugins would compile in total, kprint stops before compiling any and lists them. Set `KPRINT_MAX_PLUGIN_COMPILES` to allow more (ex. `KPRINT_MAX_PLUGIN_COMPILES=100`). To choose how plugins without cached native code run, set `KPRINT_WASM_FORMAT_ENGINE` to `interpreter` or `native`.
 
 The editor integrations (`kprint lsp` and the editor service) format in the interpreter at first. Once a plugin has spent as long in the interpreter as compiling it would take, it compiles in the background and formats natively when that's done.
 

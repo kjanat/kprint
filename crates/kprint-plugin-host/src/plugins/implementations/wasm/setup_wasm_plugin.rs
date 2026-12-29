@@ -86,12 +86,20 @@ pub(crate) fn interpreted_plugin_info(environment: &impl Environment, plugin_dis
   }
 }
 
-/// Compiles a Wasm plugin's module to native code, showing that it does.
+// Only foreground compiles should print progress on stderr. Scope this to
+// the loading task so a concurrent foreground compile keeps its messages.
+tokio::task_local! {
+  pub(super) static BACKGROUND_COMPILE: ();
+}
+
+/// Compiles a Wasm plugin's module to native code.
 pub async fn compile_native_module<TEnvironment: Environment>(plugin_display: &str, wasm_bytes: Vec<u8>, environment: &TEnvironment) -> Result<Vec<u8>> {
+  let foreground = BACKGROUND_COMPILE.try_with(|_| ()).is_err();
   let guard = environment
     .progress_bars()
+    .filter(|_| foreground)
     .map(|pb| pb.add_progress(format!("Compiling {}", plugin_display), crate::utils::ProgressBarStyle::Action, 1));
-  if guard.is_none() {
+  if foreground && guard.is_none() {
     log_stderr_info!(environment, "Compiling {}", plugin_display);
   }
   // what it's compiled for may have to be done by a deadline (ex. formatting
@@ -113,9 +121,11 @@ pub async fn compile_native_module<TEnvironment: Environment>(plugin_display: &s
   .await?;
   // Clear the transient progress display before leaving a permanent timing.
   drop(guard);
-  match &compile_result {
-    Ok(_) => log_stderr_info!(environment, "Compiled {} in {:.3}s", plugin_display, elapsed.as_secs_f64()),
-    Err(_) => log_stderr_info!(environment, "Failed compiling {} after {:.3}s", plugin_display, elapsed.as_secs_f64()),
+  if foreground {
+    match &compile_result {
+      Ok(_) => log_stderr_info!(environment, "Compiled {} in {:.3}s", plugin_display, elapsed.as_secs_f64()),
+      Err(_) => log_stderr_info!(environment, "Failed compiling {} after {:.3}s", plugin_display, elapsed.as_secs_f64()),
+    }
   }
   Ok(compile_result?.bytes)
 }

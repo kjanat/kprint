@@ -128,7 +128,7 @@ impl PluginWrapper {
     self.plugin.choose_format_engine(bytes_to_format)
   }
 
-  /// Whether formatting with the plugin first compiles it to native code.
+  /// Whether formatting can start a foreground or background compile.
   pub fn compiles_to_format(&self) -> bool {
     self.plugin.compiles_to_format()
   }

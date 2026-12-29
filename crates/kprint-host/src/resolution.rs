@@ -1078,7 +1078,8 @@ pub struct PluginsScopeAndPathsCollection<TEnvironment: Environment> {
 impl<TEnvironment: Environment> PluginsScopeAndPathsCollection<TEnvironment> {
   /// Chooses how each Wasm plugin without native code formats, before
   /// anything is formatted: compiled to native code when interpreting what it
-  /// formats would take longer than compiling it. What it formats is the
+  /// formats would take longer than compiling it, otherwise compiled in
+  /// the background on first use. What it formats is the
   /// bytes of its files, without the files `incremental_files` (one per
   /// scope) knows are formatted by their size and modification time. That's
   /// the most it formats, as an unchanged file read in full isn't formatted
@@ -1157,6 +1158,8 @@ impl<TEnvironment: Environment> PluginsScopeAndPathsCollection<TEnvironment> {
         describe(&compiling),
       );
     }
+    // Background work counts toward the limit but stays off stderr.
+    compiling.retain(|(plugin, _)| plugin.format_engine() == Some(crate::plugins::FormatEngine::Native));
     if !compiling.is_empty() {
       log_warn!(
         self.environment,

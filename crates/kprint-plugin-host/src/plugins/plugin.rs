@@ -134,9 +134,8 @@ pub trait Plugin {
   /// files it will format.
   fn choose_format_engine(&self, _bytes_to_format: u64) {}
 
-  /// Whether the plugin is compiled to native code before it formats, as
-  /// `choose_format_engine` chose. Compiling takes up to seconds of every
-  /// core.
+  /// Whether to count this plugin against the compile limit, including
+  /// plugins that start compiling while interpreting their first file.
   fn compiles_to_format(&self) -> bool {
     false
   }
