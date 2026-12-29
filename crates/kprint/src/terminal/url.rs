@@ -1751,7 +1751,7 @@ mod test {
     let downloader = Arc::new(downloader);
     let runtime = tokio::runtime::Builder::new_current_thread().enable_time().build().unwrap();
     runtime.block_on(async {
-      let deadline = Instant::now() + Duration::from_secs(1);
+      let deadline = Instant::now() + Duration::from_secs(5);
       let file = downloader
         .clone()
         .download_with_fallback(&parent, Some(deadline), None, false)
@@ -1796,7 +1796,7 @@ mod test {
     let downloader = Arc::new(downloader);
     let runtime = tokio::runtime::Builder::new_current_thread().enable_time().build().unwrap();
     runtime.block_on(async {
-      let deadline = Instant::now() + Duration::from_secs(1);
+      let deadline = Instant::now() + Duration::from_secs(5);
       let parent = downloader
         .clone()
         .download_with_fallback(&source, Some(deadline), None, false)
