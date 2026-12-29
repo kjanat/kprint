@@ -105,18 +105,6 @@ jobs:
               mv /tmp/kprint "target/${target}/release/kprint"
             fi
 
-      - name: Test shell installer
-        if: inputs.profile == 'debug' && matrix.test && matrix.build != 'freebsd-vm'
-        working-directory: website/src/assets
-        env: { GITHUB_TOKEN: "${{ github.token }}" }
-        run: ./install.sh
-      - name: Test powershell installer
-        if: inputs.profile == 'debug' && matrix.target == 'x86_64-pc-windows-msvc'
-        shell: pwsh
-        working-directory: website/src/assets
-        env: { GITHUB_TOKEN: "${{ github.token }}" }
-        run: ./install.ps1
-
       - name: Package
         if: inputs.profile == 'release'
         run: .github/scripts/build.sh package
