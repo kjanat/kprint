@@ -35,6 +35,7 @@ use crate::environment::DownloadedFile;
 use crate::environment::download_label;
 use crate::environment::response_too_large_error;
 use kprint_platform::utils::NoProxy;
+use kprint_platform::utils::PendingRevisions;
 use kprint_platform::utils::ProgressBarStyle;
 use kprint_platform::utils::ProgressReporter;
 
@@ -454,13 +455,10 @@ impl RealUrlDownloader {
     let source = GithubFile::parse(url)?;
     let session = self.session();
     let routes = session.routes.lock();
-    if routes.is_empty() {
-      return None;
-    }
-    source
-      .path
-      .rmatch_indices('/')
-      .find_map(|(end, _)| routes.get(&source.key(&source.path[..end])).cloned())
+    source.path.rmatch_indices('/').find_map(|(end, _)| {
+      let key = source.key(&source.path[..end]);
+      routes.get(&key).cloned().or_else(|| PendingRevisions::get(&key))
+    })
   }
 
   pub(crate) fn restore_download_revision(&self, url: &Url, revision: &DownloadRevision) -> Result<()> {
@@ -471,8 +469,8 @@ impl RealUrlDownloader {
     let session = self.session();
     let mut routes = session.routes.lock();
     let key = source.key(&revision.name);
-    if let Some(selected) = routes.get(&key) {
-      if selected != revision {
+    if let Some(selected) = routes.get(&key).cloned().or_else(|| PendingRevisions::get(&key)) {
+      if &selected != revision {
         bail!("Conflicting revisions for {}", url);
       }
       return Ok(());
@@ -480,10 +478,13 @@ impl RealUrlDownloader {
     // A child of either parent could otherwise match both routes. Reject the
     // second selection before accepting its content, including stale fallback.
     let nested = |a: &str, b: &str| a.strip_prefix(b).is_some_and(|rest| rest.starts_with('/'));
-    if routes.keys().any(|other| nested(other, &key) || nested(&key, other)) {
+    let overlaps = |other: &str| nested(other, &key) || nested(&key, other);
+    if routes.keys().any(|other| overlaps(other)) {
       bail!("Overlapping GitHub refs for {}", url);
     }
-    routes.insert(key, revision.clone());
+    if !PendingRevisions::stage(&key, url, revision, overlaps)? {
+      routes.insert(key, revision.clone());
+    }
     Ok(())
   }
 
@@ -1646,6 +1647,72 @@ mod test {
         assert!(!resolve(relative, &b).await.unwrap().is_first_download);
       })
       .await;
+    });
+  }
+
+  #[test]
+  fn failed_redirect_refresh_restores_the_cached_revision_without_changing_parent_pins() {
+    use crate::environment::UrlDownloader;
+    use kprint_platform::utils::PathSource;
+    use kprint_platform::utils::resolve_path_source_to_file_with_cache as resolve;
+
+    let fs = crate::environment::TestEnvironment::new();
+    let alias = super::Url::parse("https://raw.githubusercontent.com/org/repo/refs/heads/master/config.json").unwrap();
+    let target = super::Url::parse("https://example.com/unavailable").unwrap();
+    let (outage, _) = start_server_responding(empty_response("503 Service Unavailable", ""));
+    let setup = |digit: &str, response| {
+      let mut downloader = create_silent_downloader().with_sleep(Arc::new(|_| {}));
+      let sha = digit.repeat(40);
+      let refs = git_remote_refs::parse_advertisement(format!("003f{sha} refs/heads/master\n0000").as_bytes()).unwrap();
+      let (_, ready) = tokio::sync::watch::channel(Some(Arc::new(refs)));
+      downloader.session.refs.lock().insert("org/repo".to_owned(), ready);
+      let pinned = super::Url::parse(&alias.as_str().replace("refs/heads/master", &sha)).unwrap();
+      let cdn = super::Url::parse(&format!("https://cdn.jsdelivr.net/gh/org/repo@{sha}/config.json")).unwrap();
+      downloader.test_routes = [
+        (alias.clone(), outage.clone()),
+        (pinned, start_server_responding(response).0),
+        (cdn, outage.clone()),
+        (target.clone(), outage.clone()),
+      ]
+      .into();
+      let logger = downloader.logger.clone();
+      fs.clone()
+        .with_downloader(Arc::new(crate::environment::CliServices::for_downloads(Arc::new(downloader), logger)))
+    };
+    fs.run_in_runtime(async {
+      fs.set_fs_time(100);
+      let source = PathSource::new_remote(alias.clone());
+      let original = setup("1", b"HTTP/1.1 200 OK\r\nConnection: close\r\n\r\nold");
+      assert_eq!(resolve(source.clone(), &original).await.unwrap().content, b"old");
+      fs.set_fs_time(10000);
+      for pinned in [false, true] {
+        let refresh = setup("2", empty_response("302 Found", "Location: https://example.com/unavailable\r\n"));
+        if pinned {
+          let parent = alias.join("parent.json").unwrap();
+          refresh
+            .restore_download_revision(
+              &parent,
+              &super::DownloadRevision {
+                name: "master".into(),
+                commit: Some("2".repeat(40)),
+                github_only: false,
+              },
+            )
+            .unwrap();
+        }
+        let result = resolve(source.clone(), &refresh).await;
+        if pinned {
+          assert!(result.is_err());
+        } else {
+          assert_eq!(result.unwrap().content, b"old");
+          assert!(matches!(refresh.take_stderr_messages().as_slice(), [warning] if warning.contains("Using the cached version")));
+        }
+        assert_eq!(
+          refresh.download_revision(&alias).unwrap().commit,
+          Some(if pinned { "2" } else { "1" }.repeat(40))
+        );
+      }
+      assert_eq!(fs.remote_file_download_count(target.as_str()), 2);
     });
   }
 

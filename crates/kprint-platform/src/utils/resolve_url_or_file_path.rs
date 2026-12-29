@@ -7,6 +7,7 @@ use super::PathSource;
 use crate::cache::CacheEntry;
 use crate::cache::HeadersMap;
 use crate::cache::HttpCache;
+use crate::environment::DownloadRevision;
 use crate::environment::DownloadedFile;
 use crate::environment::PlatformEnvironment as Environment;
 use crate::utils::RemotePathSource;
@@ -114,7 +115,58 @@ pub async fn resolve_path_source_with_cache_policy<TEnvironment: Environment>(
   }
 }
 
+// A redirect can select a revision before we know whether its target
+// is usable. Keep those selections local to this chain until we accept it.
+#[derive(Default)]
+pub struct PendingRevisions(Vec<(String, Url, DownloadRevision)>);
+
+tokio::task_local! {
+  static PENDING: std::cell::RefCell<PendingRevisions>;
+}
+
+impl PendingRevisions {
+  pub fn get(key: &str) -> Option<DownloadRevision> {
+    PENDING
+      .try_with(|pending| pending.borrow().0.iter().find(|(k, _, _)| k == key).map(|(_, _, pin)| pin.clone()))
+      .ok()
+      .flatten()
+  }
+
+  /// Returns false outside cached resolution, where pins take effect immediately.
+  pub fn stage(key: &str, url: &Url, revision: &DownloadRevision, overlaps: impl Fn(&str) -> bool) -> Result<bool> {
+    PENDING
+      .try_with(|pending| {
+        let mut pending = pending.borrow_mut();
+        if pending.0.iter().any(|(k, _, _)| overlaps(k)) {
+          bail!("Overlapping GitHub refs for {}", url);
+        }
+        pending.0.push((key.to_owned(), url.clone(), revision.clone()));
+        Ok(true)
+      })
+      .unwrap_or(Ok(false))
+  }
+}
+
 async fn resolve_url_to_file_with_cache<TEnvironment: Environment>(
+  url: &Url,
+  environment: &TEnvironment,
+  mode: RemoteCacheMode,
+  expected_checksum: Option<&str>,
+) -> Result<ResolvedFilePathWithBytes> {
+  let (file, pending) = PENDING
+    .scope(Default::default(), async {
+      let file = resolve_redirect_chain(url, environment, mode, expected_checksum).await;
+      (file, PENDING.with(|pending| pending.take()))
+    })
+    .await;
+  let file = file?;
+  for (_, origin, revision) in pending.0 {
+    environment.restore_download_revision(&origin, &revision)?;
+  }
+  Ok(file)
+}
+
+async fn resolve_redirect_chain<TEnvironment: Environment>(
   url: &Url,
   environment: &TEnvironment,
   mode: RemoteCacheMode,
@@ -163,7 +215,7 @@ async fn resolve_url_to_file_with_cache<TEnvironment: Environment>(
   // The previously cached entry of the last re-checked url whose response now
   // leads somewhere else (a redirect with a new target, or content that became
   // a redirect), to fall back to when the new target can't be downloaded.
-  let mut previous_chain: Option<(Url, CacheEntry)> = None;
+  let mut previous_chain: Option<(Url, CacheEntry, usize)> = None;
   // Whether a re-checked redirect now points somewhere else. The content it
   // leads to is then new for this configuration even when it was already cached.
   let mut chain_changed = false;
@@ -228,6 +280,7 @@ async fn resolve_url_to_file_with_cache<TEnvironment: Environment>(
     }
 
     // download
+    let checkpoint = PENDING.with(|pending| pending.borrow().0.len());
     let has_cached_fallback = stale_entry.is_some() || previous_chain.is_some();
     let result = match super::with_download_waits(!has_cached_fallback, environment.download_file_once(&current_url, None)).await {
       Ok(Some(result)) => result,
@@ -239,7 +292,8 @@ async fn resolve_url_to_file_with_cache<TEnvironment: Environment>(
         let cached_file = match stale_entry {
           Some(entry) => use_cache_entry(environment, &current_url, entry, chain_changed)?,
           None => match previous_chain.take() {
-            Some((previous_url, entry)) => {
+            Some((previous_url, entry, checkpoint)) => {
+              PENDING.with(|pending| pending.borrow_mut().0.truncate(checkpoint));
               chain_changed = false;
               use_cache_entry(environment, &previous_url, entry, false)?
             }
@@ -268,11 +322,11 @@ async fn resolve_url_to_file_with_cache<TEnvironment: Environment>(
       let location = current_url.join(location)?;
       if let Some(entry) = stale_entry {
         let previous_location = entry.metadata.headers.get("location").map(|l| current_url.join(l)).transpose()?;
-        if previous_location.as_ref() != Some(&location) {
+        if previous_location.as_ref() != Some(&location) || entry.metadata.revision != result.revision {
           chain_changed = true;
           // keep the earliest so the fallback is what the requested url previously resolved to
           if previous_chain.is_none() {
-            previous_chain = Some((current_url.clone(), entry));
+            previous_chain = Some((current_url.clone(), entry, checkpoint));
           }
         }
       }
@@ -291,6 +345,8 @@ async fn resolve_url_to_file_with_cache<TEnvironment: Environment>(
     if expected_checksum.is_none_or(|expected| super::verify_sha256_checksum(&result.content, expected).is_ok()) {
       write_pending_redirects(&pending_redirects);
       _ = cache.set_with_revision(&current_url, result.headers, &result.content, result.revision);
+    } else {
+      PENDING.with(|pending| pending.borrow_mut().0.clear());
     }
 
     return Ok(ResolvedFilePathWithBytes {
