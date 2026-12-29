@@ -93,7 +93,11 @@ impl PluginConfigFileState {
     match self {
       Self::Missing { path } => !environment.path_is_file(path),
       Self::Confined { directory, path, text } => environment.read_file_within(directory, path).is_ok_and(|current| current == *text),
-      Self::Remote { url, revision, expires_at } => environment.get_time_secs() < *expires_at && environment.download_revision(url) == *revision,
+      Self::Remote { url, revision, expires_at } => {
+        // A local parent can start a fresh session without selecting a ref.
+        // Only a selected revision constrains reuse, just as in the HTTP cache.
+        environment.get_time_secs() < *expires_at && environment.download_revision(url).is_none_or(|pin| revision.as_ref() == Some(&pin))
+      }
       Self::Local { path, target, text } => {
         resolve_directory(environment, path).is_ok_and(|current| current == *target) && environment.read_file(target).is_ok_and(|current| current == *text)
       }

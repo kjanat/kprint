@@ -273,9 +273,10 @@ mod tests {
     #[kprint_async_runtime::async_trait(?Send)]
     impl UrlDownloader for Branch {
       fn download_revision(&self, _: &Url) -> Option<DownloadRevision> {
-        Some(DownloadRevision {
+        let selected = self.0.load(Ordering::SeqCst);
+        (selected != 0).then(|| DownloadRevision {
           name: "master".into(),
-          commit: Some(self.0.load(Ordering::SeqCst).to_string().repeat(40)),
+          commit: Some(selected.to_string().repeat(40)),
           github_only: false,
         })
       }
@@ -325,6 +326,12 @@ mod tests {
       *session.options_scope.lock().await = Some(first.clone());
       let unchanged = session.resolve_from_options(&options, || panic!("same revision")).await.unwrap();
       assert!(Rc::ptr_eq(&first, &unchanged));
+
+      // A new session for a local parent has no selection for the remote input.
+      branch.0.store(0, Ordering::SeqCst);
+      let unselected = session.resolve_from_options(&options, || panic!("no conflict")).await.unwrap();
+      assert!(Rc::ptr_eq(&first, &unselected));
+      assert_eq!(environment.remote_file_download_count(child), 1);
 
       branch.0.store(2, Ordering::SeqCst);
       let second = session.resolve_from_options(&options, || {}).await.unwrap();
