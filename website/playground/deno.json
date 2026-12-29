@@ -12,7 +12,7 @@
     "react-dom/": "npm:/react-dom@19.3.0/",
     "monaco-editor": "npm:monaco-editor@0.57.0",
     "monaco-editor/": "npm:/monaco-editor@0.57.0/",
-    "react-spinners": "npm:react-spinners@0.17.1",
+    "react-spinners": "npm:react-spinners@0.20.0",
     "@dprint/formatter": "npm:@dprint/formatter@0.6.0",
     "json5": "npm:json5@2.2.3",
     "lz-string": "npm:lz-string@1.5.0"

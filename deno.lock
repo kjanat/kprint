@@ -72,7 +72,7 @@
     "npm:monaco-editor@0.57.0": "0.57.0",
     "npm:nunjucks@3.2.4": "3.2.4",
     "npm:react-dom@19.3.0": "19.3.0_react@19.3.0",
-    "npm:react-spinners@0.17.1": "0.17.1_react@19.3.0_react-dom@19.3.0",
+    "npm:react-spinners@0.20.0": "0.20.0_react@19.3.0_react-dom@19.3.0",
     "npm:react@19.3.0": "19.3.0",
     "npm:sass@1.104.1": "1.104.1"
   },
@@ -990,8 +990,8 @@
         "scheduler"
       ]
     },
-    "react-spinners@0.17.1_react@19.3.0_react-dom@19.3.0": {
-      "integrity": "sha512-YktwnYeMWpvior5/MCyl+gbFuIK98PLfsZ0sp92t15r4nMpWpXj77YyJiBiD2EM3Lcz1lNjpqICjt8gMGtxclw==",
+    "react-spinners@0.20.0_react@19.3.0_react-dom@19.3.0": {
+      "integrity": "sha512-711LoRPqQJm4Ovfo0YclU4j8tpEuZCGp2C7HICbLoSdbAQyhQbyttbDR3JAdPl9LkF/nTqOdFsZRZrPiV9N61Q==",
       "dependencies": [
         "react",
         "react-dom"
@@ -1331,7 +1331,7 @@
           "npm:lz-string@1.5.0",
           "npm:monaco-editor@0.57.0",
           "npm:react-dom@19.3.0",
-          "npm:react-spinners@0.17.1",
+          "npm:react-spinners@0.20.0",
           "npm:react@19.3.0"
         ]
       }
