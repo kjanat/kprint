@@ -140,8 +140,8 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with: { persist-credentials: false }
-      - uses: denoland/setup-deno@22d081ff2d3a40755e97629de92e3bcbfa7cf2ed # v2
-        with: { deno-version: v2.9.8 }
+      - uses: kjanat/mise-action@f60f3913dadcd73bd6bc07982ece93d705bf74bc # v6
+        with: { install_args: deno }
       - name: Check the generated trace analyzer script
         working-directory: crates/kprint-development/trace_analyzer
         run: |
@@ -159,7 +159,8 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with: { persist-credentials: false }
-      - uses: denoland/setup-deno@22d081ff2d3a40755e97629de92e3bcbfa7cf2ed # v2
+      - uses: kjanat/mise-action@f60f3913dadcd73bd6bc07982ece93d705bf74bc # v6
+        with: { install_args: deno }
       - name: Install release validation dependencies
         run: deno install --frozen --entrypoint deployment/npm/build.ts deployment/npm/pack_test.ts
       - run: deno task --cwd deployment/npm check

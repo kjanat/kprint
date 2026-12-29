@@ -47,8 +47,9 @@ jobs:
       - parallel:
           - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6
             if: steps.paths.outputs.build == 'true'
-          - uses: denoland/setup-deno@22d081ff2d3a40755e97629de92e3bcbfa7cf2ed # v2.0.5
+          - uses: kjanat/mise-action@f60f3913dadcd73bd6bc07982ece93d705bf74bc # v6
             if: steps.paths.outputs.build == 'true'
+            with: { install_args: deno }
           - uses: kjanat/runner@b32ea932a1813ae0be44e755c16df9f9f5ca86a4 # v0.28.0
             if: steps.paths.outputs.build == 'true'
       - name: Do it all
