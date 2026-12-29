@@ -4,9 +4,9 @@
 
 ### Fixed
 
-- After the first temporary failure from raw.githubusercontent.com, kprint races the remaining GitHub retries against one jsDelivr download and keeps the first complete file. Relative files such as `tombi.toml` race both hosts from the start. Both use the same commit when Git ref discovery succeeds, or the original branch or tag when it fails. kprint looks up refs once per repository per CLI run or editor configuration refresh. URLs with credentials or query strings stay on GitHub.
+- After a temporary failure from raw.githubusercontent.com, kprint starts the first GitHub retry and a jsDelivr request together after ref discovery. A GitHub 404 or redirect ends the race immediately. Relative files and their cache entries use the parent’s selected revision, even if discovery finishes late. When the ref boundary is ambiguous, kprint retries GitHub alone.
 
-- A download survives a short outage of the server. After a 5xx or 429 response or a connection error, kprint waits 1, 2 and 4 seconds before trying again, or as long as the server's `Retry-After` header asks. Editors and checks of a cached configuration for changes don't wait. Other 4xx responses fail at once.
+- Downloads normally retry after 1, 2 and 4 seconds on a 5xx, 429 or connection error. The first retry for an eligible raw GitHub URL skips the one-second delay. A positive `Retry-After` can extend the wait. Editors and checks for changes to cached files skip these waits.
 
 ## [0.72.0] - 2026-12-23
 

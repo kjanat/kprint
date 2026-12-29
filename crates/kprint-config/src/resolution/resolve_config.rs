@@ -616,26 +616,26 @@ async fn resolve_extended_file(
   environment: &impl Environment,
 ) -> Result<crate::utils::ResolvedFilePathWithText> {
   use crate::utils::RemoteCacheMode;
-  use crate::utils::resolve_path_source_to_file_with_cache_mode;
+  use crate::utils::resolve_path_source_with_cache_policy;
   use crate::utils::verify_sha256_checksum;
-  let mut file = if let Some(text) = staged_text(staged, &reference.target) {
+  let file = if let Some(text) = staged_text(staged, &reference.target) {
     crate::utils::ResolvedFilePathWithBytes {
       source: reference.target.clone(),
       is_first_download: false,
       content: text.as_bytes().to_vec(),
     }
   } else {
-    resolve_path_source_to_file_with_cache_mode(
+    resolve_path_source_with_cache_policy(
       reference.target.clone(),
       environment,
       if reload { RemoteCacheMode::Reload } else { RemoteCacheMode::Use },
+      reference.checksum.as_deref(),
     )
     .await?
   };
   if let Some(checksum) = &reference.checksum {
-    if verify_sha256_checksum(&file.content, checksum).is_err() && reference.target.is_remote() {
-      file = resolve_path_source_to_file_with_cache_mode(reference.target.clone(), environment, RemoteCacheMode::Reload).await?;
-    }
+    // A mismatched cached chain was already refreshed from the origin.
+    // Never retry the same download or use unverified network bytes.
     verify_sha256_checksum(&file.content, checksum)
       .map_err(|err| anyhow::anyhow!("Invalid checksum for extended configuration '{}'.\n\n{:#}", reference.specifier, err))?;
   }
@@ -824,6 +824,42 @@ mod tests {
         panic!()
       };
       assert!(exec.properties.contains_key("commands"));
+    });
+  }
+
+  #[test]
+  fn checksum_pins_refresh_a_cached_alias_before_contacting_a_removed_target() {
+    TestEnvironment::new().run_in_runtime(async {
+      for valid_checksum in [true, false] {
+        let environment = TestEnvironment::new();
+        let alias = "https://example.com/alias.json";
+        let old = "https://example.com/old.json";
+        let new = "https://example.com/new.json";
+        environment.add_remote_file_redirect(alias, old);
+        environment.add_remote_file(old, b"{}");
+        crate::utils::resolve_path_source_to_file_with_cache(PathSource::new_remote(url::Url::parse(alias).unwrap()), &environment)
+          .await
+          .unwrap();
+        environment.remove_remote_file(old);
+        environment.add_remote_file_redirect(alias, new);
+        let body = br#"{"lineWidth":91}"#;
+        let hash = crate::utils::get_sha256_checksum(body);
+        environment.add_remote_file(new, if valid_checksum { body } else { b"{}" });
+        environment.write_file("/dprint.json", &format!(r#"{{"extends":"{alias}@{hash}"}}"#)).unwrap();
+        let result = get_result("/dprint.json", &environment).await;
+        if valid_checksum {
+          result.unwrap();
+        } else {
+          assert!(result.unwrap_err().to_string().contains("Invalid checksum"));
+          let cached = crate::utils::resolve_path_source_to_file_with_cache(PathSource::new_remote(url::Url::parse(alias).unwrap()), &environment)
+            .await
+            .unwrap();
+          assert_eq!(cached.source, PathSource::new_remote(url::Url::parse(old).unwrap()));
+        }
+        assert_eq!(environment.remote_file_download_count(alias), 2);
+        assert_eq!(environment.remote_file_download_count(old), 1);
+        assert_eq!(environment.remote_file_download_count(new), 1);
+      }
     });
   }
 

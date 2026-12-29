@@ -569,6 +569,18 @@ Remote configuration files are downloaded once and stored in kprint's cache dire
 
 To pick up a change immediately, run `kprint clear-cache`. Note that CDNs have their own caches, so a change to a branch may take longer to appear (ex. jsdelivr serves branch content from its edge cache for up to 12 hours, while `raw.githubusercontent.com` uses a much shorter cache lifetime).
 
+### Raw GitHub downloads
+
+kprint tries `raw.githubusercontent.com` first. After a temporary failure, kprint looks up the branch or tag once per repository per CLI run or editor configuration refresh. A full commit ID skips this lookup. URLs with credentials or a query string stay on GitHub.
+
+Once the lookup finishes or the wait expires, kprint starts the first GitHub retry and one jsDelivr download together. The first retry skips the usual one-second delay, including when `Retry-After` is zero. A positive `Retry-After` delays GitHub while jsDelivr starts immediately. GitHub can retry again after 2 and 4 seconds while the CDN is still downloading. Editors and checks for changes to cached files skip retry delays.
+
+The first complete file wins. If GitHub returns a 404 first, kprint cancels the CDN download and reports the missing file. A CDN 404 alone cannot establish that the file is missing. GitHub redirects follow the usual authorization checks. kprint rejects redirects from the mirror.
+
+After a successful race, relative files such as `tombi.toml` use the same revision. kprint stores that decision with the cached configuration and ignores cached dependencies from other revisions. A late Git lookup cannot change the selection. A mutable branch or tag can still move between requests, so use a full commit ID when you need reproducible results.
+
+If discovery fails, use an explicit branch or tag in a nested URL. For example, `refs/heads/master/configs/file.toml` can still use `@master/configs/file.toml` when jsDelivr confirms the branch name and type. An unqualified path like `feature/foo/file.toml` could refer to a tag named `feature` or a branch named `feature/foo`. If kprint cannot establish which ref to use, it retries GitHub alone.
+
 ## Directory Specific Configuration
 
 Useful for monorepos, you may place additional configuration files in descendant directories. When kprint searches for files to format, it stops descending into a directory once it discovers a configuration file there and uses that configuration file for the files in that subtree instead (see [changing config discovery](/cli#changing-config-discovery)).

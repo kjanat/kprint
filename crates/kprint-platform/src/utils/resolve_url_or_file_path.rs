@@ -4,9 +4,11 @@ use anyhow::bail;
 use url::Url;
 
 use super::PathSource;
+use super::RevisionRoutes;
 use crate::cache::CacheEntry;
 use crate::cache::HeadersMap;
 use crate::cache::HttpCache;
+use crate::environment::DownloadedFile;
 use crate::environment::PlatformEnvironment as Environment;
 use crate::utils::RemotePathSource;
 
@@ -88,8 +90,21 @@ pub async fn resolve_path_source_to_file_with_cache_mode<TEnvironment: Environme
   environment: &TEnvironment,
   mode: RemoteCacheMode,
 ) -> Result<ResolvedFilePathWithBytes> {
+  resolve_path_source_with_cache_policy(path_source, environment, mode, None).await
+}
+
+/// The expected checksum controls cache admission. Callers still verify the
+/// returned bytes, including downloads and local files, before trusting them.
+pub async fn resolve_path_source_with_cache_policy<TEnvironment: Environment>(
+  path_source: PathSource,
+  environment: &TEnvironment,
+  mode: RemoteCacheMode,
+  expected_checksum: Option<&str>,
+) -> Result<ResolvedFilePathWithBytes> {
   match &path_source {
-    PathSource::Remote(remote_path_source) => resolve_url_to_file_with_cache(&remote_path_source.url, environment, mode).await,
+    PathSource::Remote(remote_path_source) => {
+      RevisionRoutes::scope(resolve_url_to_file_with_cache(&remote_path_source.url, environment, mode, expected_checksum)).await
+    }
     PathSource::Local(local_path_source) => {
       let content = environment.read_file_bytes(&local_path_source.path)?;
       Ok(ResolvedFilePathWithBytes {
@@ -106,6 +121,7 @@ async fn resolve_url_to_file_with_cache<TEnvironment: Environment>(
   url: &Url,
   environment: &TEnvironment,
   mode: RemoteCacheMode,
+  expected_checksum: Option<&str>,
 ) -> Result<ResolvedFilePathWithBytes> {
   const MAX_REDIRECTS: usize = 10;
 
@@ -114,7 +130,10 @@ async fn resolve_url_to_file_with_cache<TEnvironment: Environment>(
     Content(ResolvedFilePathWithBytes),
   }
 
-  fn use_cache_entry(current_url: &Url, entry: CacheEntry, is_first_download: bool) -> Result<CachedFile> {
+  fn use_cache_entry(environment: &impl Environment, current_url: &Url, entry: CacheEntry, is_first_download: bool) -> Result<CachedFile> {
+    if let Some(revision) = &entry.metadata.revision {
+      environment.restore_download_revision(current_url, revision)?;
+    }
     if let Some(location) = entry.metadata.headers.get("location") {
       // cached redirect — follow it
       return Ok(CachedFile::Redirect(current_url.join(location)?));
@@ -137,34 +156,72 @@ async fn resolve_url_to_file_with_cache<TEnvironment: Environment>(
   // Redirects downloaded on the way to the content. They're only written to the
   // cache once the content is reached so that a failure part way through a
   // re-checked chain leaves the previously cached chain intact to fall back to.
-  let mut pending_redirects: Vec<(Url, HeadersMap)> = Vec::new();
-  let write_pending_redirects = |pending_redirects: &[(Url, HeadersMap)]| {
-    for (redirect_url, headers) in pending_redirects {
+  let mut pending_redirects: Vec<(Url, DownloadedFile)> = Vec::new();
+  let write_pending_redirects = |pending_redirects: &[(Url, DownloadedFile)]| {
+    for (redirect_url, response) in pending_redirects {
       // ignore errors
-      _ = cache.set(redirect_url, headers.clone(), &[]);
+      _ = cache.set_with_revision(redirect_url, response.headers.clone(), &[], response.revision.clone());
     }
   };
   // The previously cached entry of the last re-checked url whose response now
   // leads somewhere else (a redirect with a new target, or content that became
   // a redirect), to fall back to when the new target can't be downloaded.
-  let mut previous_chain: Option<(Url, CacheEntry)> = None;
+  let mut previous_chain: Option<(Url, CacheEntry, usize)> = None;
   // Whether a re-checked redirect now points somewhere else. The content it
   // leads to is then new for this configuration even when it was already cached.
   let mut chain_changed = false;
 
-  for _ in 0..=MAX_REDIRECTS {
-    let key = cache.cache_item_key(&current_url)?;
+  // With a checksum, admit cached redirects only after verifying the final
+  // cached bytes. An old alias may point at a removed target. Rejecting that
+  // chain here fetches the alias once without restoring any obsolete pins.
+  let mut checked = std::collections::VecDeque::<(Url, CacheEntry)>::new();
+  let mut read_cached = |start: &Url| -> Result<Option<CacheEntry>> {
+    let Some(expected) = expected_checksum else {
+      return Ok(cache.get(&cache.cache_item_key(start)?)?);
+    };
+    if checked.front().is_some_and(|(url, _)| url == start) {
+      return Ok(checked.pop_front().map(|(_, entry)| entry));
+    }
+    checked.clear();
+    let mut chain = std::collections::VecDeque::new();
+    let mut next = start.clone();
+    for _ in 0..=MAX_REDIRECTS {
+      let Some(entry) = cache.get(&cache.cache_item_key(&next)?)? else {
+        return Ok(None);
+      };
+      if let Some(location) = entry.metadata.headers.get("location") {
+        let target = next.join(location)?;
+        chain.push_back((next, entry));
+        next = target;
+      } else {
+        if super::verify_sha256_checksum(&entry.content, expected).is_err() {
+          return Ok(None);
+        }
+        chain.push_back((next, entry));
+        checked = chain;
+        return Ok(checked.pop_front().map(|(_, entry)| entry));
+      }
+    }
+    Ok(None)
+  };
 
-    // check cache
+  for _ in 0..=MAX_REDIRECTS {
     let mut stale_entry = None;
-    if let Some(entry) = cache.get(&key)? {
+    // Redirects must match the origin pin too, since their location can
+    // point directly to an old commit. Recheck on each hop as pins change.
+    if let Some(entry) = read_cached(&current_url)?
+      && environment
+        .download_revision(&current_url)
+        .is_none_or(|pin| entry.metadata.revision.as_ref() == Some(&pin))
+    {
       if mode == RemoteCacheMode::Use && is_cache_entry_fresh(&entry, now_secs) {
-        match use_cache_entry(&current_url, entry, chain_changed)? {
+        match use_cache_entry(environment, &current_url, entry, chain_changed)? {
           CachedFile::Redirect(location) => {
             current_url = location;
             continue;
           }
           CachedFile::Content(file) => {
+            RevisionRoutes::commit()?;
             write_pending_redirects(&pending_redirects);
             return Ok(file);
           }
@@ -175,6 +232,7 @@ async fn resolve_url_to_file_with_cache<TEnvironment: Environment>(
     }
 
     // download
+    let checkpoint = RevisionRoutes::checkpoint();
     let has_cached_fallback = stale_entry.is_some() || previous_chain.is_some();
     let result = match super::with_download_waits(!has_cached_fallback, environment.download_file_once(&current_url, None)).await {
       Ok(Some(result)) => result,
@@ -184,11 +242,12 @@ async fn resolve_url_to_file_with_cache<TEnvironment: Environment>(
         // keep using the previously downloaded file when checking for changes
         // fails (ex. offline). Nothing is written, so it's checked again next time.
         let cached_file = match stale_entry {
-          Some(entry) => use_cache_entry(&current_url, entry, chain_changed)?,
+          Some(entry) => use_cache_entry(environment, &current_url, entry, chain_changed)?,
           None => match previous_chain.take() {
-            Some((previous_url, entry)) => {
+            Some((previous_url, entry, checkpoint)) => {
+              RevisionRoutes::rollback(checkpoint);
               chain_changed = false;
-              use_cache_entry(&previous_url, entry, false)?
+              use_cache_entry(environment, &previous_url, entry, false)?
             }
             None => return Err(err),
           },
@@ -205,7 +264,10 @@ async fn resolve_url_to_file_with_cache<TEnvironment: Environment>(
             current_url = location;
             continue;
           }
-          CachedFile::Content(file) => return Ok(file),
+          CachedFile::Content(file) => {
+            RevisionRoutes::commit()?;
+            return Ok(file);
+          }
         }
       }
     };
@@ -215,15 +277,15 @@ async fn resolve_url_to_file_with_cache<TEnvironment: Environment>(
       let location = current_url.join(location)?;
       if let Some(entry) = stale_entry {
         let previous_location = entry.metadata.headers.get("location").map(|l| current_url.join(l)).transpose()?;
-        if previous_location.as_ref() != Some(&location) {
+        if previous_location.as_ref() != Some(&location) || entry.metadata.revision != result.revision {
           chain_changed = true;
           // keep the earliest so the fallback is what the requested url previously resolved to
           if previous_chain.is_none() {
-            previous_chain = Some((current_url.clone(), entry));
+            previous_chain = Some((current_url.clone(), entry, checkpoint));
           }
         }
       }
-      pending_redirects.push((current_url, result.headers));
+      pending_redirects.push((current_url, result));
       current_url = location;
       continue;
     }
@@ -234,9 +296,12 @@ async fn resolve_url_to_file_with_cache<TEnvironment: Environment>(
         None => true,
       };
 
-    // cache the response and ignore errors
-    write_pending_redirects(&pending_redirects);
-    _ = cache.set(&current_url, result.headers.clone(), &result.content);
+    // Leave the previous chain intact if the caller will reject the download.
+    if expected_checksum.is_none_or(|expected| super::verify_sha256_checksum(&result.content, expected).is_ok()) {
+      RevisionRoutes::commit()?;
+      write_pending_redirects(&pending_redirects);
+      _ = cache.set_with_revision(&current_url, result.headers, &result.content, result.revision);
+    }
 
     return Ok(ResolvedFilePathWithBytes {
       source: PathSource::Remote(RemotePathSource { url: current_url }),
@@ -698,6 +763,7 @@ mod tests {
     fn entry(headers: &[(&str, &str)], time: Option<u64>) -> CacheEntry {
       CacheEntry {
         metadata: SerializedCachedUrlMetadata {
+          revision: None,
           headers: headers.iter().map(|(name, value)| (name.to_string(), value.to_string())).collect(),
           url: "https://dprint.dev/test.json".to_string(),
           time,

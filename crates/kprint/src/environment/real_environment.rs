@@ -38,6 +38,17 @@ pub struct CliServices {
   url_downloader: Arc<RealUrlDownloader>,
   logger: Arc<Logger>,
 }
+#[cfg(test)]
+impl CliServices {
+  pub(crate) fn for_downloads(url_downloader: Arc<RealUrlDownloader>, logger: Arc<Logger>) -> Self {
+    Self {
+      url_downloader,
+      logger,
+      progress_bars: None,
+    }
+  }
+}
+
 impl std::fmt::Debug for CliServices {
   fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
     f.debug_struct("CliServices").finish()
@@ -116,6 +127,14 @@ impl kprint_platform::environment::InteractionEnvironment for CliServices {
 }
 #[async_trait(?Send)]
 impl UrlDownloader for CliServices {
+  fn download_revision(&self, url: &Url) -> Option<DownloadRevision> {
+    self.url_downloader.download_revision(url)
+  }
+
+  fn restore_download_revision(&self, url: &Url, revision: &DownloadRevision) -> Result<()> {
+    self.url_downloader.restore_download_revision(url, revision)
+  }
+
   /// Share revision pins across one configuration and its dependencies.
   async fn with_download_session<T>(&self, future: impl std::future::Future<Output = T>) -> T
   where

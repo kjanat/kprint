@@ -27,6 +27,9 @@ pub type HeadersMap = HashMap<String, String>;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct SerializedCachedUrlMetadata {
+  /// Local metadata, never derived from untrusted HTTP headers.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub revision: Option<crate::environment::DownloadRevision>,
   pub headers: HeadersMap,
   pub url: String,
   /// Number of seconds since the UNIX epoch.
@@ -147,6 +150,16 @@ impl<Sys: HttpCacheSys> HttpCache<Sys> {
   }
 
   pub fn set(&self, url: &Url, headers: HeadersMap, content: &[u8]) -> std::io::Result<()> {
+    self.set_with_revision(url, headers, content, None)
+  }
+
+  pub(crate) fn set_with_revision(
+    &self,
+    url: &Url,
+    headers: HeadersMap,
+    content: &[u8],
+    revision: Option<crate::environment::DownloadRevision>,
+  ) -> std::io::Result<()> {
     let cache_filepath = self.local_path_for_url(url)?;
     self
       .sys
@@ -154,6 +167,7 @@ impl<Sys: HttpCacheSys> HttpCache<Sys> {
         &cache_filepath,
         content,
         &SerializedCachedUrlMetadata {
+          revision,
           time: Some(self.sys.cache_time_secs()),
           url: url.to_string(),
           headers,
@@ -306,6 +320,7 @@ mod test {
       data,
       SerializedCachedUrlMetadata {
         headers: HeadersMap::from([("content-type".to_string(), "application/javascript".to_string())]),
+        revision: None,
         time: None,
         url: "https://deno.land/std/http/file_server.ts".to_string(),
       }
@@ -324,6 +339,7 @@ mod test {
     let data: SerializedCachedUrlMetadata = serde_json::from_str(json).unwrap();
     let expected = SerializedCachedUrlMetadata {
       headers: HeadersMap::from([("content-type".to_string(), "application/javascript".to_string())]),
+      revision: None,
       time: Some(123456789),
       url: "https://deno.land/std/http/file_server.ts".to_string(),
     };
@@ -337,6 +353,22 @@ mod test {
 
   fn test_url(path: &str) -> Url {
     Url::parse(&format!("https://example.com/{path}")).unwrap()
+  }
+
+  #[test]
+  fn cache_round_trips_full_sha_revision() {
+    let cache = create_cache();
+    let sha = "a".repeat(40);
+    let url = Url::parse(&format!("https://raw.githubusercontent.com/org/repo/{sha}/config.json")).unwrap();
+    let revision = crate::environment::DownloadRevision {
+      name: sha.clone(),
+      commit: Some(sha),
+      github_only: false,
+    };
+    cache.set_with_revision(&url, HeadersMap::new(), b"{}", Some(revision.clone())).unwrap();
+    let entry = cache.get(&cache.cache_item_key(&url).unwrap()).unwrap().unwrap();
+    assert_eq!(entry.content, b"{}");
+    assert_eq!(entry.metadata.revision, Some(revision));
   }
 
   #[test]
