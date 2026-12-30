@@ -3,7 +3,7 @@ import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { chmod, copyFile, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { basename, dirname, join, relative, resolve } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 import type { AsyncFunctionArguments } from "@actions/github-script";
 
 type Actions = Pick<AsyncFunctionArguments, "core" | "github" | "context">;
@@ -113,16 +113,15 @@ async function bench(corpus: string, results: string, builds: string, pull: numb
   try {
     // Stage plugins once so cold-cache timings exclude network transfers.
     const config = join(corpus, "dprint.json");
-    const settings = JSON.parse(await readFile(join(corpus, ".github/bench/dprint.json.fixture"), "utf8"));
-    const plugins: string[] = [];
-    for (const url of settings.plugins as string[]) {
-      const response = await fetch(url);
-      if (!response.ok) throw new Error(`Downloading ${url} failed with HTTP ${response.status}`);
-      const file = basename(new URL(url).pathname);
-      await writeFile(join(work, file), new Uint8Array(await response.arrayBuffer()));
-      plugins.push(file);
-    }
-    settings.plugins = plugins.map((file) => join(work, file));
+    await copyFile(join(corpus, ".github/bench/dprint.json.fixture"), config);
+    run(binary("official"), ["add", "dockerfile", "json", "markdown", "toml", "typescript"], corpus);
+    const settings = JSON.parse(await readFile(config, "utf8"));
+    const plugins = (settings.plugins as string[]).map((spec) => {
+      if (!spec.startsWith("npm:@dprint/")) throw new Error(`Unexpected plugin specifier: ${spec}`);
+      return spec.slice("npm:".length);
+    });
+    run("npm", ["install", "--no-save", "--no-package-lock", "--ignore-scripts", "--no-audit", "--no-fund", ...plugins], work);
+    settings.plugins = plugins.map((spec) => join(work, "node_modules", spec.slice(0, spec.lastIndexOf("@")), "plugin.wasm"));
     await writeFile(config, JSON.stringify(settings, null, 2) + "\n");
     // The corpus ships a nested kprint.toml that upstream dprint cannot read.
     const invocation = (name: Name, action: string, cwd: string, group: string, full = false) => [
@@ -269,7 +268,7 @@ async function bench(corpus: string, results: string, builds: string, pull: numb
         cargoSha: CARGO_SHA,
       },
       git: capture("git", ["--version"]).stdout.trim(),
-      plugins: plugins.map((file) => file.slice(0, -5)),
+      plugins,
     };
     await writeFile(join(results, "meta.json"), JSON.stringify(meta, null, 2) + "\n");
   } finally {

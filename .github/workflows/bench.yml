@@ -35,7 +35,7 @@ jobs:
     env:
       CARGO_INCREMENTAL: 0
       LZMA_API_STATIC: 1
-      RUSTUP_TOOLCHAIN: &toolchain nightly-2026-11-26
+      RUSTUP_TOOLCHAIN: &toolchain nightly
       RUSTFLAGS: "-C opt-level=3"
     steps:
       - name: Checkout
@@ -125,8 +125,8 @@ jobs:
       - uses: kjanat/mise-action@f60f3913dadcd73bd6bc07982ece93d705bf74bc # v6
         with:
           tool_versions: |
-            dprint 0.67.2
-            hyperfine 2.0.0
+            dprint latest
+            hyperfine latest
       - name: Stage published dprint and hyperfine
         run: |
           mkdir -p builds/dprint-official

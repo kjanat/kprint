@@ -10,7 +10,7 @@
   "exec": {
     "commands": [
       {
-        "command": "rustfmt +nightly-2026-11-26 --emit stdout --config-path rustfmt.toml",
+        "command": "rustfmt +nightly --emit stdout --config-path rustfmt.toml",
         "exts": [
           "rs"
         ],
