@@ -111,6 +111,8 @@ struct Choice {
 enum Promotion {
   /// Only compile if measurements show a benefit for this run.
   Adaptive { compiler_threads: usize },
+  /// An uncached full run is repeating with no detached worker available.
+  OnReuse,
   /// A detached worker can also warm the cache for later runs.
   Detached,
 }
@@ -316,17 +318,31 @@ impl<TEnvironment: Environment> Plugin for WasmPlugin<TEnvironment> {
     }));
   }
 
-  fn allow_optional_compile(&self, max_threads: usize) -> Option<&std::path::Path> {
+  fn allow_optional_compile(&self, max_threads: usize, full_run: bool) -> Option<&std::path::Path> {
     let mut choice = self.formatting.chosen.get()?;
     if choice.engine != FormatEngine::Interpreter || choice.bytes_to_format == 0 || engine_choice::forced(&self.environment).is_some() {
       return None;
     }
     // A previous successful interpretation is enough evidence of reuse,
     // even if the sample is too small to estimate throughput.
-    let warm = self.environment.background_wasm_enabled()
-      && (self.formatting.costs().rates.interpreted.bytes > 0 || self.environment.env_var("KPRINT_WASM_BACKGROUND_COMPILE").is_some());
+    let detached = self.environment.background_wasm_enabled();
+    let explicit = self.environment.env_var("KPRINT_WASM_BACKGROUND_COMPILE").is_some();
+    let rates = self.formatting.costs().rates;
+    let warm = detached && (rates.interpreted.bytes > 0 || explicit);
     choice.promotion = Some(if warm {
       Promotion::Detached
+    } else if !detached
+      && !explicit
+      && full_run
+      && crate::background::in_ci(|key| self.environment.env_var(key))
+      && self
+        .environment
+        .fs_metadata(&self.wasm_module_path)
+        .is_ok_and(|metadata| self.formatting.costs().repeated_work(metadata.len(), choice.bytes_to_format))
+    {
+      // CI cannot rely on a detached worker surviving the step. Use a
+      // spare slot only when a full workload has actually recurred.
+      Promotion::OnReuse
     } else {
       let (_, compiler_threads) = super::compile_worker::worker_parallelism(max_threads);
       Promotion::Adaptive { compiler_threads }
@@ -627,7 +643,22 @@ impl<TEnvironment: Environment> InitializedWasmPlugin<TEnvironment> {
   }
 
   async fn get_or_create_instance(&self, instance_state: Option<InstanceState>) -> Result<WasmPluginSenderWithState> {
-    let engine = self.formatting.engine();
+    // Only spend a reuse slot if a file actually reaches the formatter.
+    // The lazy loader shares the attempt across concurrent calls. A missing
+    // compiler or failed optional compile must leave interpretation usable.
+    let engine = if let Some(mut choice) = self.formatting.chosen.get()
+      && choice.promotion == Some(Promotion::OnReuse)
+    {
+      choice.promotion = None;
+      match self.formatting.native.get().await {
+        Ok(_) => choice.engine = FormatEngine::Native,
+        Err(err) => log_debug!(self.environment, "Skipping optional compile for {}: {:#}", self.info.name, err),
+      }
+      self.formatting.chosen.set(Some(choice));
+      choice.engine
+    } else {
+      self.formatting.engine()
+    };
     let maybe_instance = {
       let mut instances = self.pending_instances.borrow_mut();
       // an instance of the other engine isn't used again (ex. interpreted
@@ -839,7 +870,7 @@ impl<TEnvironment: Environment> InitializedWasmPlugin<TEnvironment> {
           Some(Promotion::Adaptive { compiler_threads }) => compiler_threads,
           // Detached warming has one low-priority thread.
           Some(Promotion::Detached) => 1,
-          None => return,
+          Some(Promotion::OnReuse) | None => return,
         };
         let MetadataModule::Interpreted(module) = &self.interpreter.module else {
           return;
@@ -1078,6 +1109,18 @@ mod test {
     let costs = engine_choice::Costs::default();
     assert!(costs.compiling_pays_off(3_600_000, 2_300_000, &run.rate, 3, 4));
     assert!(!costs.compiling_pays_off(3_600_000, 2_300_000, &run.steady_rate(), 3, 4));
+  }
+
+  #[tokio::test]
+  async fn optional_compile_failure_keeps_interpreting() {
+    let environment = TestEnvironment::new();
+    let plugin = slow_plugin(&environment, Some(Promotion::OnReuse));
+    for _ in 0..2 {
+      assert_eq!(format_text(&plugin).await.unwrap(), Some(b"text_formatted".to_vec()));
+      assert_eq!(plugin.formatting.engine(), FormatEngine::Interpreter);
+      assert!(plugin.formatting.chosen.get().unwrap().promotion.is_none());
+    }
+    assert!(environment.take_background_modules().is_empty());
   }
 
   #[tokio::test]

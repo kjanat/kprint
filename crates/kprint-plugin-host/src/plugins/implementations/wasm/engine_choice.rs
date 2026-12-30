@@ -90,6 +90,18 @@ impl Costs {
     }
   }
 
+  /// CI has no detached worker by default. Once a full workload repeats,
+  /// allow a spare slot only if the compiler can pay for itself within
+  /// three comparable runs. Cap the forecast by both observed and current
+  /// work so neither a tiny follow-up nor a tiny previous run qualifies.
+  pub fn repeated_work(&self, module_len: u64, bytes: u64) -> bool {
+    let Some(rate) = self.rates.interpreted.nanos_per_byte() else {
+      return false;
+    };
+    let recurring_bytes = bytes.min(self.rates.interpreted.bytes);
+    self.saves_time(module_len, recurring_bytes.saturating_mul(3), rate)
+  }
+
   /// While the compiler runs, the interpreter keeps consuming the input.
   /// With F active formatter threads and C compiler threads sharing CPU
   /// time, F/C units of interpreting finish per unit of compilation. Only
@@ -306,6 +318,27 @@ mod test {
     // at a rate the interpreter is fine for
     let fast = FormatRate { bytes: MB, nanos: MB * 360 };
     assert!(!Costs::default().compiling_pays_off(4 * MB, 38 * 1024, &fast, 1, 4));
+  }
+
+  #[test]
+  fn repeated_work_is_bounded_by_compiler_cost_and_both_batch_sizes() {
+    let mut costs = Costs::default();
+    assert!(!costs.repeated_work(4 * MB, MB));
+    costs.rates.interpreted = FormatRate { bytes: 100, nanos: 100_000 };
+    assert!(!costs.repeated_work(4 * MB, MB));
+    costs.rates.interpreted = FormatRate {
+      bytes: 2 * MB,
+      nanos: 2 * MB * 1200,
+    };
+    assert!(!costs.repeated_work(4 * MB, 0));
+    assert!(!costs.repeated_work(4 * MB, 200 * 1024));
+    assert_eq!(costs.choose(4 * MB, 2 * MB), FormatEngine::Interpreter);
+    assert!(costs.repeated_work(4 * MB, 2 * MB));
+    costs.compile = Some(1800);
+    assert!(!costs.repeated_work(4 * MB, 2 * MB));
+    costs.compile = None;
+    costs.rates.native = FormatRate { bytes: MB, nanos: MB * 1200 };
+    assert!(!costs.repeated_work(4 * MB, 2 * MB));
   }
 
   #[test]

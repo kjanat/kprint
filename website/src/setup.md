@@ -164,7 +164,9 @@ For small workloads, local runs normally wait until a plugin has already interpr
 
 The worker runs at low priority and compiles one plugin at a time on a single compiler thread. One worker can run per user cache location, shared across projects and `KPRINT_CACHE_DIR` overrides. When it is busy, other commands skip their requests and can try again next run. It only reads cached Wasm modules up to 32 MiB and never executes plugin code. A watchdog stops the entire batch after 60 seconds. A smaller positive `KPRINT_WASM_COMPILE_TIMEOUT` shortens this limit. Formatting still works if a worker fails or times out.
 
-CI skips detached warming by default. Set `KPRINT_WASM_BACKGROUND_COMPILE=0` to disable it locally or `KPRINT_WASM_BACKGROUND_COMPILE=1` to request it from the first use, including in CI jobs that persist the cache. A cache snapshot only includes completed modules. If the very next step must have native code, set `KPRINT_WASM_FORMAT_ENGINE=native` for the formatting run.
+CI skips detached warming by default. For repeated runs with the incremental cache disabled, `auto` can use a spare compile slot in the foreground. This requires a measured interpreter rate and enough recurring work to recover the cost within three similar runs. The estimate uses the smaller of the recorded and current input sizes. The run that builds the module can take longer. If this optional compile fails, formatting continues in the interpreter.
+
+Set `KPRINT_WASM_BACKGROUND_COMPILE=0` to disable optional cache warming, including the CI reuse policy, or `KPRINT_WASM_BACKGROUND_COMPILE=1` to request it from the first use, including in CI jobs that persist the cache. A cache snapshot only includes completed modules. If the very next step must have native code, set `KPRINT_WASM_FORMAT_ENGINE=native` for the formatting run.
 
 Commands that only inspect plugin metadata, such as `kprint output-file-paths`, do not start background compilation. The editor integrations request it once a plugin has spent as long in the interpreter as compiling it would take.
 

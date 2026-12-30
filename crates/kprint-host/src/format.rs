@@ -368,8 +368,16 @@ where
 
   let max_threads = environment.max_threads();
   let number_process_plugins = scope_and_paths.scope.process_plugin_count();
-  let reduction_count = number_process_plugins + 1; // + 1 for each process plugin's possible runtime thread and this runtime's thread
-  let number_threads = if max_threads > reduction_count { max_threads - reduction_count } else { 1 };
+  // Native Wasm formatting runs on the plugin threads. The coordinator
+  // mostly waits for replies, so reserving a whole CPU for it can leave
+  // one group idle for most of a warm run.
+  let native_only = scope_and_paths.file_paths_by_plugins.iter().all(|(names, _)| {
+    names
+      .names()
+      .all(|name| scope_and_paths.scope.get_plugin(name).plugin.format_engine() == Some(FormatEngine::Native))
+  });
+  let reduction_count = number_process_plugins + usize::from(!native_only);
+  let number_threads = max_threads.saturating_sub(reduction_count).max(1);
   log_debug!(environment, "Max threads: {}\nThread count: {}", max_threads, number_threads,);
 
   let error_logger = ErrorCountLogger::from_environment(environment);
@@ -706,6 +714,11 @@ where
     };
 
     stage.replace(FormatStage::Finishing);
+    // An unchanged result needs no write or diff. Finish the bookkeeping
+    // here rather than scheduling an extra blocking job for every file.
+    if file_text == formatted_text {
+      return f(file_path, file_text, Some(formatted_text), start_instant, environment);
+    }
     kprint_async_runtime::spawn_blocking(move || f(file_path, file_text, Some(formatted_text), start_instant, environment)).await??;
 
     Ok(())

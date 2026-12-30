@@ -286,3 +286,53 @@ fn detached_compile_obeys_ci_and_excludes_concurrent_launches() {
     std::thread::sleep(Duration::from_millis(100));
   }
 }
+
+#[test]
+#[allow(clippy::disallowed_methods, reason = "Check cache reuse by independent CLI processes")]
+fn repeated_full_ci_checks_use_a_spare_slot_without_a_detached_worker() {
+  use std::fs;
+  let project = tempfile::tempdir().unwrap();
+  let root = project.path();
+  fs::copy(concat!(env!("CARGO_MANIFEST_DIR"), "/../test-plugin/test_plugin.wasm"), root.join("test.wasm")).unwrap();
+  fs::write(root.join("kprint.json"), r#"{"plugins":["./test.wasm"]}"#).unwrap();
+  // Below the single-run compile threshold for the test plugin.
+  fs::write(root.join("test.txt"), format!("{}_formatted", "a".repeat(100 * 1024))).unwrap();
+  let run = |limit: &str| {
+    let output = cli()
+      .current_dir(root)
+      .env("CI", "true")
+      .env("KPRINT_CACHE_DIR", root.join("cache"))
+      .env_remove("KPRINT_WASM_FORMAT_ENGINE")
+      .env_remove("KPRINT_WASM_BACKGROUND_COMPILE")
+      .env("KPRINT_MAX_PLUGIN_COMPILES", limit)
+      .args(["check", "--incremental=false", "--log-level=debug", "test.txt"])
+      .output()
+      .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let log = String::from_utf8(output.stderr).unwrap();
+    assert!(!log.contains("Requesting background compilation"), "{log}");
+    log
+  };
+  assert!(run("1").contains("test-plugin (Interpreter)"));
+  // Fix the sample so slow debug builds and fast release builds make
+  // the same choice. One run saves ~137 ms and compilation costs ~270 ms.
+  fn seed_rate(dir: &std::path::Path) -> bool {
+    fs::read_dir(dir).unwrap().any(|entry| {
+      let path = entry.unwrap().path();
+      if path.is_dir() {
+        seed_rate(&path)
+      } else if path.to_string_lossy().ends_with(".rate.json") {
+        fs::write(path, r#"{"bytes":102400,"nanos":163840000}"#).unwrap();
+        true
+      } else {
+        false
+      }
+    })
+  }
+  assert!(seed_rate(&root.join("cache")));
+  assert!(run("0").contains("test-plugin (Interpreter)"));
+  assert!(seed_rate(&root.join("cache")));
+  let repeated = run("1");
+  assert!(repeated.contains("test-plugin (Native)"), "{repeated}");
+  assert!(run("0").contains("test-plugin (Native)"));
+}

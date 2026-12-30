@@ -12,7 +12,14 @@ pub fn compiler_path(cli: &Path) -> std::path::PathBuf {
 
 pub const ARG: &str = "--kprint-warm-wasm-cache";
 pub fn allowed() -> bool {
-  let ci = [
+  enabled(
+    in_ci(|key| std::env::var_os(key)),
+    std::env::var_os("KPRINT_WASM_BACKGROUND_COMPILE").as_deref(),
+  )
+}
+
+pub(crate) fn in_ci(get: impl Fn(&str) -> Option<std::ffi::OsString>) -> bool {
+  [
     "CI",
     "GITHUB_ACTIONS",
     "GITLAB_CI",
@@ -23,8 +30,7 @@ pub fn allowed() -> bool {
     "WORKERS_CI",
   ]
   .iter()
-  .any(|key| std::env::var_os(key).is_some_and(|v| !v.is_empty() && v != "0" && !v.eq_ignore_ascii_case("false")));
-  enabled(ci, std::env::var_os("KPRINT_WASM_BACKGROUND_COMPILE").as_deref())
+  .any(|key| get(key).is_some_and(|v| !v.is_empty() && v != "0" && !v.eq_ignore_ascii_case("false")))
 }
 
 fn enabled(ci: bool, value: Option<&OsStr>) -> bool {

@@ -665,7 +665,7 @@ mod test {
 
     plugin.choose_format_engine(4);
     assert!(!plugin.compiles_to_format());
-    assert_eq!(plugin.allow_optional_compile(4), Some(cache_item.file_path.as_path()));
+    assert_eq!(plugin.allow_optional_compile(4, true), Some(cache_item.file_path.as_path()));
     assert_eq!(plugin.format_engine(), Some(crate::plugins::FormatEngine::Interpreter));
     assert_eq!(format_with(&initialized).await.unwrap(), Some(b"text_formatted".to_vec()));
     initialized.shutdown().await;
