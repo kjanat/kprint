@@ -161,6 +161,16 @@ impl UrlDownloader for CliServices {
   }
 }
 impl NativeServices for CliServices {
+  fn background_wasm_enabled(&self) -> bool {
+    crate::background::allowed()
+  }
+
+  fn warm_wasm_cache(&self, modules: &[&std::path::Path]) {
+    if let Err(err) = crate::background::launch(modules) {
+      log_debug!(self, "Skipping background Wasm compilation: {err}");
+    }
+  }
+
   fn compile_wasm<T: PluginEnvironment + ConcurrencyEnvironment + ProcessEnvironment>(
     &self,
     environment: &T,

@@ -122,7 +122,7 @@ pub fn precompile_compatibility_hash() -> u64 {
   *HASH.get_or_init(|| {
     use std::hash::Hash;
     let mut hasher = crate::utils::FastInsecureHasher::default();
-    new_engine(true).precompile_compatibility_hash().hash(&mut hasher);
+    new_engine(true, true).precompile_compatibility_hash().hash(&mut hasher);
     hasher.finish()
   })
 }
@@ -136,16 +136,27 @@ pub struct WasmModuleCreator {
 
 impl Default for WasmModuleCreator {
   fn default() -> Self {
-    Self { engine: new_engine(true) }
+    Self {
+      engine: new_engine(true, true),
+    }
   }
 }
 
 impl WasmModuleCreator {
+  /// Detached workers compile one function at a time without a Rayon pool.
+  pub fn new_serial() -> Self {
+    Self {
+      engine: new_engine(true, false),
+    }
+  }
+
   /// A creator whose engine compiles without Cranelift's optimizations. Only
   /// used to compile; the artifacts it produces still load in the default
   /// engine (optimization level doesn't affect artifact compatibility).
   pub fn new_unoptimized() -> Self {
-    Self { engine: new_engine(false) }
+    Self {
+      engine: new_engine(false, true),
+    }
   }
 
   pub fn validate_wasm_bytes(&self, bytes: &[u8]) -> Result<()> {
@@ -213,8 +224,9 @@ pub const WASM_PLUGIN_THREAD_STACK_SIZE: usize = MAX_WASM_STACK_SIZE + 3 * 1024 
 /// Each metadata export gets three seconds of wall-clock execution.
 pub(super) const METADATA_EPOCH_TICKS: u64 = 30;
 
-fn new_engine(optimize: bool) -> wasmtime::Engine {
+fn new_engine(optimize: bool, parallel: bool) -> wasmtime::Engine {
   let mut config = Config::new();
+  config.parallel_compilation(parallel);
   // optimize plugins for speed. compiling without optimizations is only a
   // fallback for when an optimized compile stalls (see compile_worker.rs)
   config.cranelift_opt_level(if optimize { wasmtime::OptLevel::Speed } else { wasmtime::OptLevel::None });

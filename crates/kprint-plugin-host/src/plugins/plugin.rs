@@ -134,6 +134,11 @@ pub trait Plugin {
   /// files it will format.
   fn choose_format_engine(&self, _bytes_to_format: u64) {}
 
+  /// A cached Wasm input to precompile after the run passes its compile limit.
+  fn background_module(&self) -> Option<&std::path::Path> {
+    None
+  }
+
   /// Whether to count this plugin against the compile limit, including
   /// plugins that start compiling while interpreting their first file.
   fn compiles_to_format(&self) -> bool {

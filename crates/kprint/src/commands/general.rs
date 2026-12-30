@@ -613,11 +613,17 @@ mod test {
     assert!(err.to_string().contains("would compile 2 plugins, more than the limit of 1"));
     assert!(environment.take_wasm_compile_deadlines().is_empty());
 
+    assert!(environment.take_background_modules().is_empty());
     environment.set_env_var("KPRINT_MAX_PLUGIN_COMPILES", Some("2"));
     run_test_cli(vec!["fmt"], &environment).unwrap();
     assert_eq!(environment.take_stdout_messages(), vec![get_plural_formatted_text(2)]);
     assert!(environment.take_stderr_messages().is_empty());
-    assert_eq!(environment.take_wasm_compile_deadlines().len(), 2);
+    assert!(environment.take_wasm_compile_deadlines().is_empty());
+    let modules = environment.take_background_modules();
+    assert_eq!(modules.len(), 2);
+    for module in modules {
+      environment.compile_cached_module(&module);
+    }
 
     environment.set_env_var("KPRINT_MAX_PLUGIN_COMPILES", Some("0"));
     run_test_cli(vec!["check", "--incremental=false"], &environment).unwrap();

@@ -7,6 +7,9 @@ use kprint::plugins;
 use kprint_process_plugin::setup_exit_process_panic_hook;
 
 fn main() -> std::process::ExitCode {
+  if std::env::args_os().nth(1).is_some_and(|arg| arg == kprint::background::ARG) {
+    return kprint::background::run();
+  }
   setup_exit_process_panic_hook();
   // kprint compiles wasm plugins in a child process of itself so it can kill a
   // compile that stalls (see compile_worker.rs)

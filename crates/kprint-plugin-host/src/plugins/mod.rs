@@ -29,6 +29,7 @@ pub use implementations::FormatEngine;
 pub use implementations::WASM_COMPILE_WORKER_ARG;
 pub use implementations::WASM_PLUGIN_THREAD_STACK_SIZE;
 pub use implementations::WasmCompileControl;
+pub use implementations::WasmModuleCreator;
 pub use implementations::compile_wasm;
 pub use implementations::compile_wasm_supervised;
 pub use implementations::exec_input;

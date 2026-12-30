@@ -241,3 +241,48 @@ fn conflicting_install_flags_exit_with_stdin_still_open() {
     "{output:?}"
   );
 }
+
+// XDG_CACHE_HOME isolates the worker lock as well as the plugin cache.
+#[cfg(target_os = "linux")]
+#[test]
+#[allow(clippy::disallowed_methods, reason = "Exercise actual cross-process locks and the on-disk cache")]
+fn detached_compile_obeys_ci_and_excludes_concurrent_launches() {
+  use std::fs;
+  use std::time::Duration;
+  use std::time::Instant;
+  let project = tempfile::tempdir().unwrap();
+  let root = project.path();
+  fs::copy(concat!(env!("CARGO_MANIFEST_DIR"), "/../test-plugin/test_plugin.wasm"), root.join("test.wasm")).unwrap();
+  fs::write(root.join("kprint.json"), r#"{"plugins":["./test.wasm"]}"#).unwrap();
+  fs::write(root.join("test.txt"), "text_formatted").unwrap();
+  let mut command = cli();
+  command
+    .current_dir(root)
+    .env("CI", "true")
+    .env("KPRINT_CACHE_DIR", root.join("cache"))
+    .env("XDG_CACHE_HOME", root)
+    .env_remove("KPRINT_WASM_FORMAT_ENGINE")
+    .env_remove("KPRINT_WASM_BACKGROUND_COMPILE")
+    .env("KPRINT_MAX_PLUGIN_COMPILES", "0")
+    .args(["check", "--incremental=false", "--log-level=debug", "test.txt"]);
+  let run = |cmd: &mut Command| {
+    let output = cmd.output().unwrap();
+    assert!(output.status.success(), "{output:?}");
+    String::from_utf8(output.stderr).unwrap()
+  };
+  assert!(!run(&mut command).contains("Requesting background compilation"));
+  command.env("KPRINT_WASM_BACKGROUND_COMPILE", "1").env("KPRINT_MAX_PLUGIN_COMPILES", "1");
+  fs::create_dir_all(root.join("kprint")).unwrap();
+  let guard = fs::File::create(root.join("kprint/warm-launch.lock")).unwrap();
+  guard.try_lock().unwrap();
+  assert!(run(&mut command).contains("Skipping background Wasm compilation"));
+  drop(guard);
+  assert!(run(&mut command).contains("Requesting background compilation"));
+  // Don't let polling start a second worker.
+  command.env("KPRINT_WASM_BACKGROUND_COMPILE", "0");
+  let start = Instant::now();
+  while !run(&mut command).contains("test-plugin (Native)") {
+    assert!(start.elapsed() < Duration::from_secs(60), "detached compiler did not populate the cache");
+    std::thread::sleep(Duration::from_millis(100));
+  }
+}

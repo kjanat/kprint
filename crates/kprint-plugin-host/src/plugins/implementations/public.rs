@@ -667,12 +667,10 @@ mod test {
     assert_eq!(plugin.format_engine(), Some(crate::plugins::FormatEngine::Interpreter));
     assert_eq!(format_with(&initialized).await.unwrap(), Some(b"text_formatted".to_vec()));
     initialized.shutdown().await;
-    assert_eq!(plugin.format_engine(), Some(crate::plugins::FormatEngine::Native));
-    assert!(environment.take_stderr_messages().is_empty());
-    assert_eq!(environment.take_wasm_compile_deadlines().len(), 1);
-    assert!(environment.path_exists(native_module_path(&cache_item.file_path)));
-    assert!(!plugin.compiles_to_format());
-    assert!(!plugin.chooses_format_engine());
+    assert_eq!(plugin.background_module(), Some(cache_item.file_path.as_path()));
+    assert!(environment.take_wasm_compile_deadlines().is_empty());
+    assert!(!environment.path_exists(native_module_path(&cache_item.file_path)));
+    environment.compile_cached_module(&cache_item.file_path);
 
     // and later runs load the native code, however little they format
     let plugin = create_plugin(&plugin_cache, environment.clone(), &plugin_reference, &WasmModuleCreator::default())

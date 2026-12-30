@@ -1158,7 +1158,13 @@ impl<TEnvironment: Environment> PluginsScopeAndPathsCollection<TEnvironment> {
         describe(&compiling),
       );
     }
-    // Background work counts toward the limit but stays off stderr.
+    // Request one serial batch only after enforcing the combined limit.
+    let modules = compiling.iter().filter_map(|(plugin, _)| plugin.background_module()).collect::<Vec<_>>();
+    if !modules.is_empty() {
+      log_debug!(self.environment, "Requesting background compilation for {} Wasm module(s)", modules.len());
+      self.environment.warm_wasm_cache(&modules);
+    }
+
     compiling.retain(|(plugin, _)| plugin.format_engine() == Some(crate::plugins::FormatEngine::Native));
     if !compiling.is_empty() {
       log_warn!(

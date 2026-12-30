@@ -419,6 +419,11 @@ pub trait CompilerEnvironment: Clone + Send + Sync + std::fmt::Debug + 'static {
   /// and `control` stops the compile from outside.
   fn compile_wasm(&self, plugin_display: &str, wasm_bytes: &[u8], control: &WasmCompileControl) -> Result<CompilationResult>;
   fn wasm_cache_key(&self) -> String;
+  /// Optional CLI precompilation. Embedders do not launch processes by default.
+  fn background_wasm_enabled(&self) -> bool {
+    false
+  }
+  fn warm_wasm_cache(&self, _modules: &[&Path]) {}
 }
 
 pub trait DirectoriesEnvironment: Clone + Send + Sync + std::fmt::Debug + 'static {
