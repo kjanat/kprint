@@ -101,6 +101,8 @@ enum ModuleLoad<T> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Choice {
   engine: FormatEngine,
+  /// Initial estimate for revisiting the decision as files finish.
+  bytes_to_format: u64,
   /// Reserve a compile slot even when the first file runs in the interpreter.
   background: bool,
 }
@@ -295,7 +297,11 @@ impl<TEnvironment: Environment> Plugin for WasmPlugin<TEnvironment> {
     };
     log_debug!(self.environment, "{} formats {} bytes: {:?}", self.plugin_info.name, bytes_to_format, engine);
     let background = engine == FormatEngine::Interpreter && bytes_to_format > 0 && forced.is_none() && self.environment.background_wasm_enabled();
-    self.formatting.chosen.set(Some(Choice { engine, background }));
+    self.formatting.chosen.set(Some(Choice {
+      engine,
+      bytes_to_format,
+      background,
+    }));
   }
 
   fn background_module(&self) -> Option<&std::path::Path> {
@@ -415,7 +421,7 @@ pub struct InitializedWasmPlugin<TEnvironment: Environment> {
   formatting: Rc<Formatting<TEnvironment>>,
   /// What the plugin formatted in the interpreter in this process.
   interpreted: Arc<parking_lot::Mutex<FormatRate>>,
-  /// Avoid repeated launches when an editor is waiting for a worker.
+  /// Avoid repeated launches while a worker is busy.
   last_warm_request: Cell<Option<Instant>>,
   /// How long the plugin formats in the interpreter before it compiles in
   /// the background: about as long as compiling it takes.
@@ -710,14 +716,31 @@ impl<TEnvironment: Environment> InitializedWasmPlugin<TEnvironment> {
     })
   }
 
-  /// Editors have no file list. Keep their adaptive threshold and recheck
-  /// the disk cache on later requests while the detached worker runs.
-  fn warm_editor_cache(&self) {
-    if self.formatting.has_native_code() || Duration::from_nanos(self.interpreted.lock().nanos) < self.compile_after {
+  /// Revisit the estimate using this run's measured interpreter speed. A CLI
+  /// batch may already be compiling or may have missed a busy worker. Look
+  /// for published code before retrying through the same admission lock.
+  fn compile_once_it_pays_off(&self) {
+    let choice = self.formatting.chosen.get();
+    // Only retry work already admitted by the CLI's compile budget.
+    if choice.is_some_and(|choice| !choice.background) || self.formatting.has_native_code() {
+      return;
+    }
+    let interpreted = *self.interpreted.lock();
+    let pays_off = match choice {
+      Some(choice) => engine_choice::compiling_pays_off(
+        self.interpreter.module.wasm_len() as u64,
+        choice.bytes_to_format.saturating_sub(interpreted.bytes),
+        &interpreted,
+      ),
+      // Editors have no file list. Use the time spent interpreting instead.
+      None => Duration::from_nanos(interpreted.nanos) >= self.compile_after,
+    };
+    if !pays_off {
       return;
     }
     self.formatting.native_exists.set(None);
-    if self.last_warm_request.get().is_some_and(|at| at.elapsed() < Duration::from_secs(60))
+    if self.formatting.has_native_code()
+      || self.last_warm_request.get().is_some_and(|at| at.elapsed() < Duration::from_secs(60))
       || engine_choice::forced(&self.environment).is_some()
       || !self.environment.background_wasm_enabled()
     {
@@ -785,9 +808,7 @@ impl<TEnvironment: Environment> InitializedPlugin for InitializedWasmPlugin<TEnv
       })
       .await
       .map_err(crate::plugins::anyhow_to_format_error);
-    if self.formatting.chosen.get().is_none() {
-      self.warm_editor_cache();
-    }
+    self.compile_once_it_pays_off();
     result
   }
 
@@ -880,6 +901,64 @@ mod test {
   }
 
   #[tokio::test]
+  async fn slow_interpretation_rechecks_the_worker_cache_during_the_run() {
+    use crate::environment::FileSystemEnvironment;
+    let environment = TestEnvironment::new();
+    let mut plugin = interpreting_plugin(&environment);
+    let state = Rc::get_mut(&mut plugin.formatting).unwrap();
+    let env = environment.clone();
+    state.native = Rc::new(LazyModule::new(Box::new(move || {
+      let env = env.clone();
+      async move {
+        let bytes = env.read_file_bytes("/plugin.cwasm")?;
+        super::super::WasmModuleCreator::default().create_from_serialized(&bytes)
+      }
+      .boxed_local()
+    })));
+    state.chosen.set(Some(Choice {
+      engine: FormatEngine::Interpreter,
+      bytes_to_format: 100 * 1024,
+      background: true,
+    }));
+    *plugin.interpreted.lock() = FormatRate {
+      bytes: 1024,
+      nanos: 10_000_000_000,
+    };
+    // The initial batch missed a busy worker. Retry once when the estimate changes.
+    format_text(&plugin).await.unwrap();
+    format_text(&plugin).await.unwrap();
+    assert_eq!(environment.take_background_modules(), vec![PathBuf::from("/plugin.wasm")]);
+    assert_eq!(plugin.formatting.engine(), FormatEngine::Interpreter);
+    environment.write_file_bytes("/plugin.wasm", WASM_PLUGIN_BYTES).unwrap();
+    environment.compile_cached_module(Path::new("/plugin.wasm"));
+    format_text(&plugin).await.unwrap();
+    assert_eq!(plugin.formatting.engine(), FormatEngine::Native);
+    assert_eq!(format_text(&plugin).await.unwrap(), Some(b"text_formatted".to_vec()));
+    assert!(plugin.formatting.native.is_loaded());
+    assert!(environment.take_background_modules().is_empty());
+  }
+
+  #[tokio::test]
+  async fn fast_interpretation_does_not_retry_the_initial_batch() {
+    let environment = TestEnvironment::new();
+    let mut plugin = interpreting_plugin(&environment);
+    plugin.formatting.chosen.set(Some(Choice {
+      engine: FormatEngine::Interpreter,
+      bytes_to_format: 33 * 1024 * 1024,
+      background: true,
+    }));
+    // Even if the editor threshold was crossed, the remaining megabyte is cheap.
+    plugin.compile_after = Duration::ZERO;
+    *plugin.interpreted.lock() = FormatRate {
+      bytes: 32 * 1024 * 1024,
+      nanos: 32 * 1024 * 1024 * 100,
+    };
+    format_text(&plugin).await.unwrap();
+    assert!(environment.take_background_modules().is_empty());
+    assert_eq!(plugin.formatting.engine(), FormatEngine::Interpreter);
+  }
+
+  #[tokio::test]
   async fn editor_requests_one_detached_compile_after_its_threshold() {
     let environment = TestEnvironment::new();
     let mut plugin = interpreting_plugin(&environment);
@@ -909,6 +988,7 @@ mod test {
       format_rate_path: PathBuf::from("/plugin.rate.json"),
       chosen: Cell::new(Some(Choice {
         engine: FormatEngine::Interpreter,
+        bytes_to_format: 4,
         background: false,
       })),
       environment: environment.clone(),
@@ -941,6 +1021,7 @@ mod test {
       format_rate_path: PathBuf::from("/plugin.rate.json"),
       chosen: Cell::new(Some(Choice {
         engine: FormatEngine::Interpreter,
+        bytes_to_format: 4,
         background: false,
       })),
       environment: environment.clone(),
@@ -1018,6 +1099,7 @@ mod test {
       format_rate_path: PathBuf::from("/plugin.rate.json"),
       chosen: Cell::new(Some(Choice {
         engine: FormatEngine::Interpreter,
+        bytes_to_format: 4,
         background: false,
       })),
       environment: environment.clone(),

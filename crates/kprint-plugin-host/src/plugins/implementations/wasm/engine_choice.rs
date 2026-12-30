@@ -78,6 +78,17 @@ pub fn choose(module_len: u64, bytes_to_format: u64, rate: Option<&FormatRate>) 
   }
 }
 
+/// Whether a run that chose the interpreter should compile after all, now
+/// that it measured how fast the plugin formats (`measured`, once it's enough
+/// to go by): when interpreting the `remaining_bytes` at that rate would take
+/// longer than compiling the module. The choice went by an earlier run's
+/// rate or a default, which can be far off.
+pub fn compiling_pays_off(module_len: u64, remaining_bytes: u64, measured: &FormatRate) -> bool {
+  measured
+    .nanos_per_byte()
+    .is_some_and(|nanos_per_byte| compiling_saves_time(module_len, remaining_bytes, nanos_per_byte))
+}
+
 /// Whether native code formatting `bytes` saves more time than compiling the
 /// module takes, for a plugin that interprets at `nanos_per_byte`.
 fn compiling_saves_time(module_len: u64, bytes: u64, nanos_per_byte: u64) -> bool {
@@ -213,6 +224,24 @@ mod test {
       .nanos_per_byte(),
       None
     );
+  }
+
+  #[test]
+  fn compiling_pays_off_for_what_is_left_at_the_measured_rate() {
+    let slow = FormatRate {
+      bytes: 1024,
+      nanos: 10_000_000_000,
+    };
+    // 38 KB left, at 10s a KB
+    assert!(compiling_pays_off(4 * MB, 38 * 1024, &slow));
+    // nothing left
+    assert!(!compiling_pays_off(4 * MB, 0, &slow));
+    // too little measured to go by
+    let short = FormatRate { bytes: 1024, nanos: 1_000_000 };
+    assert!(!compiling_pays_off(4 * MB, 38 * 1024, &short));
+    // at a rate the interpreter is fine for
+    let fast = FormatRate { bytes: MB, nanos: MB * 360 };
+    assert!(!compiling_pays_off(4 * MB, 38 * 1024, &fast));
   }
 
   #[test]
