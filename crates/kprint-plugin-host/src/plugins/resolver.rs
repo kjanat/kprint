@@ -128,11 +128,11 @@ impl PluginWrapper {
     self.plugin.choose_format_engine(bytes_to_format)
   }
 
-  pub fn background_module(&self) -> Option<&std::path::Path> {
-    self.plugin.background_module()
+  pub fn allow_optional_compile(&self) -> Option<&std::path::Path> {
+    self.plugin.allow_optional_compile()
   }
 
-  /// Whether formatting can start a foreground or background compile.
+  /// Whether formatting requires a foreground compile.
   pub fn compiles_to_format(&self) -> bool {
     self.plugin.compiles_to_format()
   }

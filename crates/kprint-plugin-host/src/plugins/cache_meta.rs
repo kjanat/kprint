@@ -8,7 +8,6 @@ use serde::Serialize;
 
 use kprint_plugin_types::PluginInfo;
 
-use super::implementations::WASM_CACHE_VERSION;
 use crate::environment::PluginEnvironment as Environment;
 use crate::utils::FastInsecureHasher;
 use crate::utils::PluginKind;
@@ -133,7 +132,7 @@ pub fn current_signature(environment: &impl Environment) -> String {
   format!(
     "{}-{}-{}-{}",
     PLUGIN_CACHE_SCHEMA_VERSION,
-    WASM_CACHE_VERSION,
+    WASMTIME_VERSION.as_str(),
     environment.wasm_cache_key(),
     environment.os(),
   )
@@ -187,22 +186,71 @@ pub fn to_unix_millis(time: SystemTime) -> u64 {
   time.duration_since(SystemTime::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
 }
 
+// The CLI and compiler must derive the same directory without starting a
+// process or linking Cranelift into the CLI. Wasmtime hashes its full version
+// here, even when its serialized module header only contains the major version.
+const WASMTIME_VERSION: wasmtime::ModuleVersionStrategy = wasmtime::ModuleVersionStrategy::WasmtimeVersion;
+
 pub fn native_wasm_cache_key(environment: &impl crate::environment::SystemEnvironment) -> String {
-  use crate::utils::FastInsecureHasher;
   use std::hash::Hash;
-  let cpu = environment.cpu_arch();
-  let mut hash = FastInsecureHasher::default();
-  // wasmtime tunes native code to the host CPU features and refuses to
-  // deserialize an artifact compiled for incompatible ones (the caller then
-  // recompiles), so include what it checks in the key. that way artifacts for
-  // different CPUs get distinct cache entries and coexist in a cache directory
-  // shared across machines, such as one restored from a CI cache, rather than
-  // each machine overwriting the other's. the rustc version is hashed too
-  // because deserialization can break across a rust upgrade.
-  // https://github.com/dprint/dprint/issues/735
-  env!("RUSTC_VERSION_TEXT").hash(&mut hash);
-  super::wasm_precompile_compatibility_hash().hash(&mut hash);
-  format!("{}-{}", cpu, hash.finish())
+  static KEY: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
+  let key = KEY.get_or_init(|| {
+    let mut hash = FastInsecureHasher::default();
+    env!("TARGET").hash(&mut hash);
+    env!("RUSTC_VERSION_TEXT").hash(&mut hash);
+    WASMTIME_VERSION.hash(&mut hash);
+    hash_host_features(&mut hash);
+    hash.finish()
+  });
+  format!("{}-{key}", environment.cpu_arch())
+}
+
+// Partition shared caches by the features Cranelift detects at run time.
+// This is a lookup hint. Wasmtime still checks the engine and CPU on load.
+fn hash_host_features(_hash: &mut impl Hasher) {
+  #[cfg(all(not(use_pulley), any(target_arch = "x86_64", target_arch = "aarch64")))]
+  macro_rules! features {
+    ($detect:ident, $($name:tt),+ $(,)?) => {
+      $(_hash.write_u8(u8::from(std::arch::$detect!($name)));)+
+    };
+  }
+  #[cfg(all(not(use_pulley), target_arch = "x86_64"))]
+  features!(
+    is_x86_feature_detected,
+    "cmpxchg16b",
+    "sse3",
+    "ssse3",
+    "sse4.1",
+    "sse4.2",
+    "popcnt",
+    "avx",
+    "avx2",
+    "fma",
+    "avxvnni",
+    "avx512vnni",
+    "bmi1",
+    "bmi2",
+    "avx512bitalg",
+    "avx512dq",
+    "avx512f",
+    "avx512vl",
+    "avx512vbmi",
+    "lzcnt",
+  );
+  #[cfg(all(not(use_pulley), target_arch = "aarch64"))]
+  features!(is_aarch64_feature_detected, "lse", "paca", "fp16", "dotprod", "i8mm");
+  #[cfg(all(target_os = "linux", any(target_arch = "riscv64", target_arch = "s390x")))]
+  #[allow(clippy::disallowed_methods, reason = "Read host ISA flags once, independently of the project filesystem")]
+  if let Ok(info) = std::fs::read_to_string("/proc/cpuinfo") {
+    for line in info.lines() {
+      if let Some((key, flags)) = line.split_once(':')
+        && matches!(key.trim(), "isa" | "features")
+      {
+        _hash.write(flags.trim().as_bytes());
+        break;
+      }
+    }
+  }
 }
 
 #[cfg(feature = "compiler")]
@@ -227,7 +275,7 @@ fn plugins_dir_for_key(environment: &impl Environment, key: &str) -> PathBuf {
       cache_path_component(&environment.os()),
       cache_path_component(&environment.cpu_arch())
     ))
-    .join(format!("wasmtime-{WASM_CACHE_VERSION}"))
+    .join(format!("wasmtime-{}", WASMTIME_VERSION.as_str()))
     .join(cache_path_component(key))
 }
 
@@ -378,7 +426,7 @@ mod test {
     // by component, as the separator is the OS's
     let has_component = |name: &str| first.components().any(|component| component.as_os_str() == name);
     assert!(has_component(&format!("v{PLUGIN_CACHE_SCHEMA_VERSION}")));
-    assert!(has_component("wasmtime-43.0.2"));
+    assert!(has_component(&format!("wasmtime-{}", WASMTIME_VERSION.as_str())));
     let mut meta = make_meta("signature");
     meta.info.name = "../../escape".to_string();
     meta.info.version = "../1.0".to_string();

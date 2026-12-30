@@ -15,9 +15,5 @@ fn main() -> ExitCode {
   if mode == host::WASM_COMPILE_WORKER_ARG {
     std::process::exit(host::run_wasm_compile_worker(&args.collect::<Vec<_>>()));
   }
-  if mode == host::background::CACHE_KEY_ARG {
-    println!("{}", host::wasm_precompile_compatibility_hash());
-    return ExitCode::SUCCESS;
-  }
   ExitCode::FAILURE
 }

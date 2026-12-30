@@ -663,11 +663,11 @@ mod test {
     assert!(environment.take_wasm_compile_deadlines().is_empty());
 
     plugin.choose_format_engine(4);
-    assert!(plugin.compiles_to_format());
+    assert!(!plugin.compiles_to_format());
+    assert_eq!(plugin.allow_optional_compile(), Some(cache_item.file_path.as_path()));
     assert_eq!(plugin.format_engine(), Some(crate::plugins::FormatEngine::Interpreter));
     assert_eq!(format_with(&initialized).await.unwrap(), Some(b"text_formatted".to_vec()));
     initialized.shutdown().await;
-    assert_eq!(plugin.background_module(), Some(cache_item.file_path.as_path()));
     assert!(environment.take_wasm_compile_deadlines().is_empty());
     assert!(!environment.path_exists(native_module_path(&cache_item.file_path)));
     environment.compile_cached_module(&cache_item.file_path);

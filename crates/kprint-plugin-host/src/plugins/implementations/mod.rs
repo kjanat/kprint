@@ -14,7 +14,6 @@ pub use builtin_exec::input as exec_input;
 pub use builtin_exec::is_exec_plugin_reference;
 pub(super) use builtin_markdown::create_builtin_markdown_plugin;
 pub use public::*;
-pub use wasm::WASM_CACHE_VERSION;
 pub use wasm::WASM_PLUGIN_THREAD_STACK_SIZE;
 
 pub use wasm::COMPILE_WORKER_ARG as WASM_COMPILE_WORKER_ARG;
@@ -26,7 +25,6 @@ pub(super) use wasm::WasmModuleCreator;
 #[cfg(feature = "compiler")]
 pub use wasm::compile as compile_wasm;
 pub use wasm::compile_supervised as compile_wasm_supervised;
-pub use wasm::precompile_compatibility_hash as wasm_precompile_compatibility_hash;
 #[cfg(feature = "compiler")]
 pub use wasm::run_compile_worker as run_wasm_compile_worker;
 

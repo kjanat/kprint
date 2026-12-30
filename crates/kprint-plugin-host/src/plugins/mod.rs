@@ -43,7 +43,6 @@ pub use implementations::find_with_path_ext;
 pub use implementations::is_exec_plugin_reference;
 #[cfg(feature = "compiler")]
 pub use implementations::run_wasm_compile_worker;
-pub use implementations::wasm_precompile_compatibility_hash;
 pub use npm_resolution::FetchNpmLatestInfo;
 pub use npm_resolution::MinimumDependencyAgeError;
 pub use npm_resolution::detect_npm_plugin_kind_in_node_modules;

@@ -112,45 +112,6 @@ impl WasmModule {
   }
 }
 
-/// A hash of everything wasmtime checks before loading a precompiled module:
-/// the target, the cpu features the code was tuned for, the compiler settings
-/// and the wasmtime version. Including it in the plugin cache key gives artifacts compiled on
-/// different cpus distinct cache entries, so they can coexist in a cache
-/// directory shared across machines (ex. restored from a CI cache) instead of
-/// overwriting each other on every machine change.
-#[cfg(feature = "compiler")]
-pub fn precompile_compatibility_hash() -> u64 {
-  static HASH: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
-  *HASH.get_or_init(|| {
-    use std::hash::Hash;
-    let mut hasher = crate::utils::FastInsecureHasher::default();
-    new_engine(true, true).precompile_compatibility_hash().hash(&mut hasher);
-    hasher.finish()
-  })
-}
-
-// Only the compiler knows Wasmtime's complete host feature set. Query it
-// once, and keep the interpreter usable in a CLI-only installation.
-#[cfg(not(feature = "compiler"))]
-#[allow(clippy::disallowed_methods, reason = "Read the matching compiler's compatibility key once")]
-pub fn precompile_compatibility_hash() -> u64 {
-  static HASH: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
-  *HASH.get_or_init(|| {
-    let read_hash = || {
-      let cli = std::env::current_exe().ok()?;
-      let output = std::process::Command::new(crate::background::compiler_path(&cli))
-        .arg(crate::background::CACHE_KEY_ARG)
-        .output()
-        .ok()?;
-      if !output.status.success() {
-        return None;
-      }
-      std::str::from_utf8(&output.stdout).ok()?.trim().parse().ok()
-    };
-    read_hash().unwrap_or_default()
-  })
-}
-
 // holds the engine so every module it creates shares one engine, which the
 // modules and their stores must agree on
 #[derive(Clone)]

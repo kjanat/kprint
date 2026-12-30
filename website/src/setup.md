@@ -150,7 +150,7 @@ Finding the files to format doesn't use these threads. kprint scans directories 
 
 ## Compiling Wasm Plugins
 
-Release packages install `kprint` and `kprint-compiler` together. Keep them in the same directory when copying a release by hand. Only the companion links the Cranelift compiler. kprint asks it for the host compatibility key once per process so native artifacts stay specific to the CPU and compiler settings.
+Release packages install `kprint` and `kprint-compiler` together. Keep them in the same directory when copying a release by hand. Only the companion links the Cranelift compiler. Both executables locate the same cache using the build target, Rust and Wasmtime versions, and host CPU features. kprint can reuse cached code without starting the compiler. Wasmtime checks compatibility when loading a module.
 
 When building from a checkout, run `cargo build --release -p kprint-compiler` and `cargo build --release -p kprint` separately. Building both packages in one Cargo invocation combines their features.
 
@@ -160,11 +160,13 @@ For large workloads, kprint can compile a plugin before it formats. For smaller 
 
 The worker runs at low priority and compiles one plugin at a time on a single compiler thread. One worker can run per user cache location, shared across projects and `KPRINT_CACHE_DIR` overrides. When it is busy, other commands skip their requests and can try again next run. It only reads cached Wasm modules up to 32 MiB and never executes plugin code. A watchdog stops the entire batch after 60 seconds. A smaller positive `KPRINT_WASM_COMPILE_TIMEOUT` shortens this limit. Formatting still works if a worker fails or times out.
 
-Background compilation is enabled locally and disabled in CI by default. Set `KPRINT_WASM_BACKGROUND_COMPILE=0` to disable it locally or `KPRINT_WASM_BACKGROUND_COMPILE=1` to opt in for CI jobs that persist the cache. A cache snapshot only includes completed modules. If the very next step must have native code, set `KPRINT_WASM_FORMAT_ENGINE=native` for the formatting run.
+Detached cache warming is enabled locally and disabled in CI by default. Set `KPRINT_WASM_BACKGROUND_COMPILE=0` to disable it locally or `KPRINT_WASM_BACKGROUND_COMPILE=1` to opt in for CI jobs that persist the cache. A cache snapshot only includes completed modules. If the very next step must have native code, set `KPRINT_WASM_FORMAT_ENGINE=native` for the formatting run.
+
+With detached warming disabled, `auto` still measures how quickly the interpreter formats files. If compiling would save time on the remaining files, kprint starts a supervised compile for this run and keeps formatting. It switches to native code when ready and cancels any unfinished compile at shutdown.
 
 Commands that only inspect plugin metadata, such as `kprint output-file-paths`, do not start background compilation. The editor integrations request it once a plugin has spent as long in the interpreter as compiling it would take.
 
-kprint prints foreground compiles and logs background requests at debug level. If more than 50 plugins would compile in total, kprint stops before compiling any and lists them. Set `KPRINT_MAX_PLUGIN_COMPILES` to allow more (ex. `KPRINT_MAX_PLUGIN_COMPILES=100`). To choose how plugins without cached native code run, set `KPRINT_WASM_FORMAT_ENGINE` to `interpreter` or `native`.
+kprint prints foreground compiles and logs background requests at debug level. `KPRINT_MAX_PLUGIN_COMPILES` limits the number of plugins a run may compile (default 50). Required compiles take priority. If those alone exceed the limit, kprint lists them and stops before formatting. Optional warming and mid-run compilation use only the remaining slots. For example, with a limit of zero, small files can still format in the interpreter and cached native code remains usable. To override `auto` for plugins without cached native code, set `KPRINT_WASM_FORMAT_ENGINE` to `interpreter` or `native`.
 
 ## Stalled Plugin Setup
 

@@ -6,8 +6,6 @@ use std::path::Path;
 use std::process::Command;
 use std::process::Stdio;
 
-pub const CACHE_KEY_ARG: &str = "--wasm-cache-key";
-
 pub fn compiler_path(cli: &Path) -> std::path::PathBuf {
   cli.with_file_name(format!("kprint-compiler{}", std::env::consts::EXE_SUFFIX))
 }

@@ -22,12 +22,6 @@ impl Drop for CancelOnDrop<'_> {
   }
 }
 
-// cache-busting key for the serialized wasmtime artifact. wasmtime additionally
-// validates engine/CPU compatibility on deserialize (recompiling on mismatch),
-// so this only needs to bump when the wasm engine changes. keep it dot-numeric
-// so it parses as a version; tracks the pinned wasmtime version.
-pub const WASM_CACHE_VERSION: &str = "43.0.2";
-
 /// Sets up a Wasm plugin: gets its plugin info by interpreting it and keeps
 /// its module at `dest_file_path`.
 ///
