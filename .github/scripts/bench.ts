@@ -371,8 +371,9 @@ function welch(a: number[], b: number[]): Welch {
 }
 
 function percent(value: number): string {
-  const rounded = Math.round(value * 100);
-  return `${rounded >= 0 ? "+" : ""}${rounded}%`;
+  if (value === 0) return "0%";
+  const percentage = Math.abs(value) * 100;
+  return `${value < 0 ? "-" : "+"}${percentage < 1 ? percentage.toPrecision(2) : Math.round(percentage)}%`;
 }
 
 function pValue(p: number): string {
