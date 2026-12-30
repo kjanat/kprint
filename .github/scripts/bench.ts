@@ -118,6 +118,10 @@ async function bench(corpus: string, results: string, builds: string, pull: numb
   const binary = (name: Name) => join(builds, `dprint-${name}`, "dprint");
   const hyperfine = join(builds, "hyperfine");
   for (const file of [...NAMES.map(binary), hyperfine]) await chmod(file, 0o755);
+  for (const name of ["master", "pr"] as const) {
+    const dir = dirname(binary(name));
+    if ((await readdir(dir)).includes("kprint-compiler")) await chmod(join(dir, "kprint-compiler"), 0o755);
+  }
   await mkdir(results, { recursive: true });
   const work = await mkdtemp(join(tmpdir(), "dprint-bench-"));
   try {
