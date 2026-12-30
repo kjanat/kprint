@@ -1,5 +1,6 @@
 #[macro_use]
 extern crate kprint_platform;
+pub mod background;
 pub use kprint_platform::cache;
 pub use kprint_platform::utils;
 pub mod environment {

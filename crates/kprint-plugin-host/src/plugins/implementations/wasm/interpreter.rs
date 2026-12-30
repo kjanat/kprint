@@ -172,12 +172,12 @@ impl InterpretedModule {
   }
 }
 
-/// Runs metadata calls with Wasmi when supported, or with the supervised native
-/// module for proposals such as exception handling that Wasmi cannot execute.
+/// Reuse prepared native code for metadata. Cold modules use Wasmi unless
+/// they require a proposal it cannot execute, such as exception handling.
 #[derive(Clone)]
 pub enum MetadataModule {
   Interpreted(InterpretedModule),
-  Native(super::WasmModule, usize),
+  Native(super::WasmModule),
 }
 
 impl From<InterpretedModule> for MetadataModule {
@@ -189,29 +189,22 @@ impl From<InterpretedModule> for MetadataModule {
 impl MetadataModule {
   pub fn native_module(&self) -> Option<&super::WasmModule> {
     match self {
-      Self::Native(module, _) => Some(module),
+      Self::Native(module) => Some(module),
       _ => None,
-    }
-  }
-
-  pub fn wasm_len(&self) -> usize {
-    match self {
-      Self::Interpreted(module) => module.wasm_len(),
-      Self::Native(_, len) => *len,
     }
   }
 
   pub fn version(&self) -> PluginSchemaVersion {
     match self {
       Self::Interpreted(module) => module.version(),
-      Self::Native(module, _) => module.version(),
+      Self::Native(module) => module.version(),
     }
   }
 
   pub fn instantiate(&self, log: LogFn) -> Result<Box<dyn InitializedWasmPluginInstance + Send>> {
     match self {
       Self::Interpreted(module) => module.instantiate(log),
-      Self::Native(module, _) => {
+      Self::Native(module) => {
         let linker = super::instance::create_identity_import_object(module.version(), module.engine())?;
         let mut store = module.new_store(WasmHostState::Empty);
         let instance = super::load_instance(&mut store, module, &linker)?;
@@ -223,7 +216,7 @@ impl MetadataModule {
   pub fn instantiate_to_format(&self, state: WasmHostState) -> Result<Box<dyn InitializedWasmPluginInstance + Send>> {
     match self {
       Self::Interpreted(module) => module.instantiate_to_format(state),
-      Self::Native(module, _) => {
+      Self::Native(module) => {
         let mut linker = super::instance::Linker::new(module.engine());
         super::instance::add_native_host_functions(&mut linker, module.version())?;
         super::instance::wasi::native::add_wasi_imports(&mut linker)?;
@@ -413,7 +406,7 @@ mod test {
     )
     .unwrap();
     let module = super::super::load_instance::WasmModuleCreator::default().create_from_wasm_bytes(&wasm).unwrap();
-    let metadata = MetadataModule::Native(module, wasm.len());
+    let metadata = MetadataModule::Native(module);
     let mut instance = metadata.instantiate(Arc::new(|_| {})).unwrap();
     let start = std::time::Instant::now();
     let error = instance.license_text().unwrap_err();

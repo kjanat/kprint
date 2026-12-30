@@ -95,14 +95,17 @@ jobs:
             [ "${PROFILE}" = release ] && release=--release
             rustup show active-toolchain
             cargo build -p kprint -p test-process-plugin --locked --target "${target}" ${release}
+            cargo build -p kprint-compiler --locked --target "${target}" ${release}
             cargo test --locked --target "${target}" --all-features ${release}
+            cargo build -p kprint --locked --target "${target}" ${release}
             sh .github/scripts/freebsd-smoke.sh "target/${target}/${PROFILE}/kprint"
             if [ "${PROFILE}" = release ]; then
-              # the binary is all packaging needs, so it's all that's copied back
+              # Copy back only the two executables.
               mv "target/${target}/release/kprint" /tmp/kprint
+              mv "target/${target}/release/kprint-compiler" /tmp/kprint-compiler
               rm -rf target
               mkdir -p "target/${target}/release"
-              mv /tmp/kprint "target/${target}/release/kprint"
+              mv /tmp/kprint /tmp/kprint-compiler "target/${target}/release/"
             fi
 
       - name: Package

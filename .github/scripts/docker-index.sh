@@ -56,8 +56,8 @@ image_manifest() {
 	local arch="$1" zip="$2"
 	local dir="${work}/${arch}"
 	mkdir -p "${dir}/root/usr/local/bin"
-	unzip -q -o "${zip}" kprint -d "${dir}/root/usr/local/bin"
-	chmod 0755 "${dir}/root/usr/local/bin/kprint"
+	unzip -q -o "${zip}" kprint kprint-compiler -d "${dir}/root/usr/local/bin"
+	chmod 0755 "${dir}/root/usr/local/bin/kprint" "${dir}/root/usr/local/bin/kprint-compiler"
 	# dprint too, for what calls that, which tar stores as a link to kprint
 	ln "${dir}/root/usr/local/bin/kprint" "${dir}/root/usr/local/bin/dprint"
 

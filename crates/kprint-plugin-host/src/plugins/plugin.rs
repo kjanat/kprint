@@ -134,9 +134,12 @@ pub trait Plugin {
   /// files it will format.
   fn choose_format_engine(&self, _bytes_to_format: u64) {}
 
-  /// Whether the plugin is compiled to native code before it formats, as
-  /// `choose_format_engine` chose. Compiling takes up to seconds of every
-  /// core.
+  /// Grant one optional compile slot. Return the input if it should be warmed immediately.
+  fn allow_optional_compile(&self, _max_threads: usize, _full_run: bool) -> Option<&std::path::Path> {
+    None
+  }
+
+  /// Whether formatting requires a foreground compile.
   fn compiles_to_format(&self) -> bool {
     false
   }

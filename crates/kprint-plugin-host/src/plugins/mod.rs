@@ -16,6 +16,9 @@ mod types {
 }
 
 pub use cache::*;
+#[cfg(feature = "compiler")]
+pub use cache_meta::native_plugin_cache_dir;
+pub use cache_meta::native_wasm_cache_key;
 pub use cache_meta::plugins_dir as plugin_cache_dir;
 pub use helpers::*;
 pub use plugin::*;
@@ -26,17 +29,20 @@ pub use resolver::*;
 pub use types::*;
 
 pub use implementations::FormatEngine;
+#[cfg(feature = "compiler")]
+pub use implementations::SerialWasmCompiler;
 pub use implementations::WASM_COMPILE_WORKER_ARG;
 pub use implementations::WASM_PLUGIN_THREAD_STACK_SIZE;
 pub use implementations::WasmCompileControl;
+#[cfg(feature = "compiler")]
 pub use implementations::compile_wasm;
 pub use implementations::compile_wasm_supervised;
 pub use implementations::exec_input;
 #[cfg(windows)]
 pub use implementations::find_with_path_ext;
 pub use implementations::is_exec_plugin_reference;
+#[cfg(feature = "compiler")]
 pub use implementations::run_wasm_compile_worker;
-pub use implementations::wasm_precompile_compatibility_hash;
 pub use npm_resolution::FetchNpmLatestInfo;
 pub use npm_resolution::MinimumDependencyAgeError;
 pub use npm_resolution::detect_npm_plugin_kind_in_node_modules;

@@ -61,14 +61,16 @@ setup() {
 	esac
 }
 
-build() {
+# Separate invocations keep Cargo from enabling the compiler in the CLI.
+build_package() {
+	local package="$1"
 	case "${BUILD}" in
-		cargo) cargo build -p kprint --locked --target "${TARGET}" ${release:+--release} ;;
-		zigbuild) cargo zigbuild -p kprint --locked --target "${cargo_target}" ${release:+--release} ;;
-		cross) CROSS_BUILD_ENV_PASSTHROUGH=KPRINT_BUILD_VERSION cross build -p kprint --locked --target "${TARGET}" ${release:+--release} ;;
+		cargo) cargo build -p "${package}" --locked --target "${TARGET}" ${release:+--release} ;;
+		zigbuild) cargo zigbuild -p "${package}" --locked --target "${cargo_target}" ${release:+--release} ;;
+		cross) CROSS_BUILD_ENV_PASSTHROUGH=KPRINT_BUILD_VERSION cross build -p "${package}" --locked --target "${TARGET}" ${release:+--release} ;;
 		musl-image)
 			docker run --rm --env KPRINT_BUILD_VERSION --volume "${PWD}:/home/rust/src" --workdir /home/rust/src "${IMAGE:?}" \
-				bash -c "rustup target add ${TARGET} && cargo build -p kprint --locked --target ${TARGET} ${release:+--release}"
+				bash -c "rustup target add ${TARGET} && cargo build -p ${package} --locked --target ${TARGET} ${release:+--release}"
 			sudo chown -R "$(id -u):$(id -g)" target
 			;;
 		*)
@@ -79,7 +81,7 @@ build() {
 }
 
 check_glibc() {
-	local binary="target/${TARGET}/${PROFILE}/kprint" required
+	local binary="target/${TARGET}/${PROFILE}/$1" required
 	required="$(objdump -T "${binary}" | grep -oE 'GLIBC_[0-9]+\.[0-9]+' | sed 's/GLIBC_//' | sort -uV | tail -1)"
 	echo "${binary} requires glibc ${required} (max allowed: ${GLIBC:?})"
 	[[ "$(printf '%s\n%s\n' "${required}" "${GLIBC}" | sort -V | tail -1)" == "${GLIBC}" ]]
@@ -88,21 +90,31 @@ check_glibc() {
 run_tests() {
 	"${cargo}" build -p test-process-plugin --locked --target "${cargo_target}" ${release:+--release}
 	"${cargo}" test --locked --target "${cargo_target}" --all-features ${release:+--release}
+	# Workspace tests unify features and can overwrite the release CLI.
+	if [[ "${PROFILE}" == release ]]; then
+		build_package kprint
+	fi
 }
 
 package() {
 	cd "target/${TARGET}/${PROFILE}"
 	if [[ "${RUNNER_OS:-}" == Windows ]]; then
-		7z a -mx9 "kprint-${TARGET}.zip" kprint.exe
+		7z a -mx9 "kprint-${TARGET}.zip" kprint.exe kprint-compiler.exe
 	else
-		zip "kprint-${TARGET}.zip" kprint
+		zip "kprint-${TARGET}.zip" kprint kprint-compiler
 	fi
 }
 
 case "${1:-}" in
 	setup) setup ;;
-	build) build ;;
-	check-glibc) check_glibc ;;
+	build)
+		build_package kprint
+		build_package kprint-compiler
+		;;
+	check-glibc)
+		check_glibc kprint
+		check_glibc kprint-compiler
+		;;
 	test) run_tests ;;
 	package) package ;;
 	*)

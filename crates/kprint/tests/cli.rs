@@ -241,3 +241,84 @@ fn conflicting_install_flags_exit_with_stdin_still_open() {
     "{output:?}"
   );
 }
+
+// XDG_CACHE_HOME isolates the worker lock as well as the plugin cache.
+#[cfg(target_os = "linux")]
+#[test]
+#[allow(clippy::disallowed_methods, reason = "Exercise actual cross-process locks and the on-disk cache")]
+fn detached_compile_obeys_ci_and_excludes_concurrent_launches() {
+  use std::fs;
+  use std::time::Duration;
+  use std::time::Instant;
+  let project = tempfile::tempdir().unwrap();
+  let root = project.path();
+  fs::copy(concat!(env!("CARGO_MANIFEST_DIR"), "/../test-plugin/test_plugin.wasm"), root.join("test.wasm")).unwrap();
+  fs::write(root.join("kprint.json"), r#"{"plugins":["./test.wasm"]}"#).unwrap();
+  fs::write(root.join("test.txt"), "text_formatted").unwrap();
+  let mut command = cli();
+  command
+    .current_dir(root)
+    .env("CI", "true")
+    .env("KPRINT_CACHE_DIR", root.join("cache"))
+    .env("XDG_CACHE_HOME", root)
+    .env_remove("KPRINT_WASM_FORMAT_ENGINE")
+    .env_remove("KPRINT_WASM_BACKGROUND_COMPILE")
+    .env("KPRINT_MAX_PLUGIN_COMPILES", "0")
+    .args(["check", "--incremental=false", "--log-level=debug", "test.txt"]);
+  let run = |cmd: &mut Command| {
+    let output = cmd.output().unwrap();
+    assert!(output.status.success(), "{output:?}");
+    String::from_utf8(output.stderr).unwrap()
+  };
+  assert!(!run(&mut command).contains("Requesting background compilation"));
+  command.env("KPRINT_WASM_BACKGROUND_COMPILE", "1").env("KPRINT_MAX_PLUGIN_COMPILES", "1");
+  fs::create_dir_all(root.join("kprint")).unwrap();
+  let guard = fs::File::create(root.join("kprint/warm-launch.lock")).unwrap();
+  guard.try_lock().unwrap();
+  assert!(run(&mut command).contains("Skipping background Wasm compilation"));
+  drop(guard);
+  assert!(run(&mut command).contains("Requesting background compilation"));
+  // Polling must neither launch another worker nor repair a broken artifact in the foreground.
+  command.env("KPRINT_WASM_BACKGROUND_COMPILE", "0").env("KPRINT_MAX_PLUGIN_COMPILES", "0");
+  let start = Instant::now();
+  while !run(&mut command).contains("test-plugin (Native)") {
+    assert!(start.elapsed() < Duration::from_secs(60), "detached compiler did not populate the cache");
+    std::thread::sleep(Duration::from_millis(100));
+  }
+}
+
+#[test]
+#[allow(clippy::disallowed_methods, reason = "Check cache reuse by independent CLI processes")]
+fn repeated_full_ci_checks_use_a_spare_slot_without_a_detached_worker() {
+  use std::fs;
+  let project = tempfile::tempdir().unwrap();
+  let root = project.path();
+  fs::copy(concat!(env!("CARGO_MANIFEST_DIR"), "/../test-plugin/test_plugin.wasm"), root.join("test.wasm")).unwrap();
+  fs::write(root.join("kprint.json"), r#"{"plugins":["./test.wasm"]}"#).unwrap();
+  // Below the rate sample floor individually, above it in two runs.
+  fs::write(root.join("test.txt"), format!("{}_formatted", "a".repeat(48 * 1024))).unwrap();
+  let run = |cache: &str, limit: &str| {
+    let output = cli()
+      .current_dir(root)
+      .env("CI", "true")
+      .env("KPRINT_CACHE_DIR", root.join(cache))
+      .env_remove("KPRINT_WASM_FORMAT_ENGINE")
+      .env_remove("KPRINT_WASM_BACKGROUND_COMPILE")
+      .env("KPRINT_MAX_PLUGIN_COMPILES", limit)
+      .args(["check", "--incremental=false", "--log-level=debug", "test.txt"])
+      .output()
+      .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let log = String::from_utf8(output.stderr).unwrap();
+    assert!(!log.contains("Requesting background compilation"), "{log}");
+    log
+  };
+  assert!(run("cache", "1").contains("test-plugin (Interpreter)"));
+  // A repeated workload must never override the compile budget.
+  for _ in 0..2 {
+    assert!(run("disabled", "0").contains("test-plugin (Interpreter)"));
+  }
+  let repeated = run("cache", "1");
+  assert!(repeated.contains("test-plugin (Native)"), "{repeated}");
+  assert!(run("cache", "0").contains("test-plugin (Native)"));
+}

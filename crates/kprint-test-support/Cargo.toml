@@ -17,7 +17,7 @@ kprint-async-runtime.workspace = true
 kprint-config                  = { workspace = true, optional = true }
 kprint-host-api.workspace      = true
 kprint-platform.workspace      = true
-kprint-plugin-host             = { workspace = true, optional = true }
+kprint-plugin-host             = { workspace = true, features = ["compiler"], optional = true }
 once_cell.workspace            = true
 parking_lot.workspace          = true
 path-clean.workspace           = true

@@ -66,7 +66,12 @@ jobs:
             mkdir -p dist
             cp "target/release/${bin}" dist/dprint
             git rev-parse HEAD > dist/sha
-            sha256sum dist/dprint > dist/checksum
+            if [[ -f crates/kprint-compiler/Cargo.toml ]]; then
+              cargo build -p kprint-compiler --locked --release
+              cp target/release/kprint-compiler dist/
+            fi
+            sha256sum dist/dprint dist/sha > dist/checksum
+            if [[ -f dist/kprint-compiler ]]; then sha256sum dist/kprint-compiler >> dist/checksum; fi
         run: |
           set -eo pipefail
           [[ -n "${ImageOS:-}" && -n "${ImageVersion:-}" && -n "${PR}" ]] || exit 0
@@ -86,13 +91,16 @@ jobs:
           key: ${{ steps.baseline.outputs.key }}
           path: |
             dist/dprint
+            dist/kprint-compiler
             dist/sha
             dist/checksum
       - name: Check the restored baseline
         if: steps.binary.outputs.cache-hit == 'true'
         id: verified
         run: |
-          if [[ -s dist/dprint ]] && cmp dist/sha <(git rev-parse HEAD) && cmp dist/checksum <(sha256sum dist/dprint); then
+          files=(dist/dprint dist/sha)
+          if [[ -f crates/kprint-compiler/Cargo.toml ]]; then files+=(dist/kprint-compiler); fi
+          if [[ -s dist/dprint ]] && cmp dist/sha <(git rev-parse HEAD) && cmp dist/checksum <(sha256sum "${files[@]}"); then
             echo "hit=true" >> "${GITHUB_OUTPUT}"
           fi
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3

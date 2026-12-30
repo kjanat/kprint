@@ -9,6 +9,7 @@ $InstallDir = $env:KPRINT_INSTALL ? $env:KPRINT_INSTALL : $env:DPRINT_INSTALL
 $BinDir = $InstallDir ? (Join-Path $InstallDir "bin") : (Join-Path $Home ".kprint" "bin")
 $KprintZip = Join-Path $BinDir "kprint.zip"
 $KprintExe = Join-Path $BinDir "kprint.exe"
+$CompilerExe = Join-Path $BinDir "kprint-compiler.exe"
 $AliasExe = Join-Path $BinDir "dprint.exe"
 
 # use the OS architecture (not the process arch) so the native build is chosen
@@ -28,7 +29,7 @@ $ReleaseUri = $Version ? "$RepositoryUrl/releases/download/$Version" : "$Reposit
 if (!(Test-Path $BinDir)) { New-Item $BinDir -ItemType Directory | Out-Null }
 
 # stop any running editor services
-Stop-Process -Name "kprint" -Erroraction 'silentlycontinue'
+Stop-Process -Name "kprint", "kprint-compiler" -Erroraction 'silentlycontinue'
 Stop-Process -Name "dprint" -Erroraction 'silentlycontinue'
 
 # download; a release before kprint has dprint-<target>.zip with dprint.exe in it
@@ -36,6 +37,7 @@ try { Invoke-WebRequest "$ReleaseUri/kprint-${Target}.zip" -OutFile $KprintZip }
 catch { Invoke-WebRequest "$ReleaseUri/dprint-${Target}.zip" -OutFile $KprintZip }
 
 if (Test-Path $AliasExe) { Remove-Item $AliasExe }
+if (Test-Path $CompilerExe) { Remove-Item $CompilerExe }
 if (Get-Command Expand-Archive -ErrorAction SilentlyContinue) { Expand-Archive $KprintZip -Destination $BinDir -Force }
 else {
 	if (Test-Path $KprintExe) { Remove-Item $KprintExe }

@@ -32,11 +32,13 @@ build() {
 	_metadata="$(cargo metadata --frozen --no-deps --format-version 1)"
 	_package="$(jq --raw-output '.packages[] | select(any(.targets[]; .kind == ["bin"] and .name == "kprint")) | .name' <<<"${_metadata}")"
 	cargo build --frozen --release -p "${_package}"
+	cargo build --frozen --release -p kprint-compiler
 }
 
 package() {
 	cd "kprint-${_tag}" || exit
 	install -Dm0755 target/release/kprint "${pkgdir}/usr/bin/kprint"
+	install -Dm0755 target/release/kprint-compiler "${pkgdir}/usr/bin/kprint-compiler"
 	# for what calls dprint
 	ln -s kprint "${pkgdir}/usr/bin/dprint"
 	install -Dm0644 LICENSE "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE"

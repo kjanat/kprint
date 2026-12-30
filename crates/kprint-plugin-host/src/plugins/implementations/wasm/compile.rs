@@ -1,5 +1,6 @@
 use anyhow::Result;
 
+use super::compile_worker::WasmSetupStep;
 use super::create_identity_import_object;
 use super::create_wasm_plugin_instance;
 use super::instance::WasmHostState;
@@ -7,47 +8,29 @@ use super::load_instance::WasmModuleCreator;
 use super::load_instance::load_instance;
 use crate::plugins::CompilationResult;
 
-/// A step of setting up a wasm plugin. Reported as each one starts so a setup
-/// that stalls can say where it stalled (compiling, or running plugin code).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum WasmSetupStep {
-  /// Compiling the wasm module to native code (Cranelift).
-  Compile,
-  /// Serializing the native code for the plugin cache.
-  Serialize,
-  /// Instantiating the module, which runs its start function (plugin code).
-  Instantiate,
-  /// Calling the plugin to get its plugin info (plugin code).
-  PluginInfo,
+/// A single-threaded compiler for cache warming. It never instantiates the plugin.
+pub struct SerialWasmCompiler(WasmModuleCreator);
+
+impl Default for SerialWasmCompiler {
+  fn default() -> Self {
+    Self(WasmModuleCreator::new_serial())
+  }
 }
 
-impl WasmSetupStep {
-  pub fn as_u8(self) -> u8 {
-    match self {
-      WasmSetupStep::Compile => 0,
-      WasmSetupStep::Serialize => 1,
-      WasmSetupStep::Instantiate => 2,
-      WasmSetupStep::PluginInfo => 3,
+impl SerialWasmCompiler {
+  pub fn compile_for_cache(&self, environment: &impl crate::environment::PluginEnvironment, dir: &std::path::Path, wasm_bytes: &[u8]) -> Result<Vec<u8>> {
+    use crate::utils::thread_cpu_time;
+    let start = thread_cpu_time();
+    let bytes = self.compile(wasm_bytes)?;
+    if let Some((start, end)) = start.zip(thread_cpu_time()) {
+      super::engine_choice::record_compile(environment, dir, wasm_bytes.len(), end.saturating_sub(start));
     }
+    Ok(bytes)
   }
 
-  pub fn from_u8(value: u8) -> Option<Self> {
-    match value {
-      0 => Some(WasmSetupStep::Compile),
-      1 => Some(WasmSetupStep::Serialize),
-      2 => Some(WasmSetupStep::Instantiate),
-      3 => Some(WasmSetupStep::PluginInfo),
-      _ => None,
-    }
-  }
-
-  pub fn description(self) -> &'static str {
-    match self {
-      WasmSetupStep::Compile => "compiling",
-      WasmSetupStep::Serialize => "serializing the compiled module",
-      WasmSetupStep::Instantiate => "instantiating the module",
-      WasmSetupStep::PluginInfo => "getting the plugin info",
-    }
+  pub fn compile(&self, wasm_bytes: &[u8]) -> Result<Vec<u8>> {
+    let module = self.0.create_from_wasm_bytes(wasm_bytes)?;
+    Ok(module.inner().serialize()?)
   }
 }
 
@@ -98,6 +81,12 @@ pub fn compile_with_steps(wasm_bytes: &[u8], optimize: bool, on_step: &mut dyn F
 #[cfg(test)]
 mod tests {
   use super::*;
+
+  #[test]
+  fn serial_artifacts_load_in_the_foreground_engine() {
+    let bytes = SerialWasmCompiler::default().compile(crate::test_helpers::WASM_PLUGIN_BYTES).unwrap();
+    WasmModuleCreator::default().create_from_serialized(&bytes).unwrap();
+  }
 
   #[test]
   fn reports_instantiation_before_plugin_info_on_retry() {

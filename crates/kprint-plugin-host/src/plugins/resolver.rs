@@ -128,7 +128,11 @@ impl PluginWrapper {
     self.plugin.choose_format_engine(bytes_to_format)
   }
 
-  /// Whether formatting with the plugin first compiles it to native code.
+  pub fn allow_optional_compile(&self, max_threads: usize, full_run: bool) -> Option<&std::path::Path> {
+    self.plugin.allow_optional_compile(max_threads, full_run)
+  }
+
+  /// Whether formatting requires a foreground compile.
   pub fn compiles_to_format(&self) -> bool {
     self.plugin.compiles_to_format()
   }

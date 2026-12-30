@@ -87,46 +87,50 @@ pub async fn upgrade<TEnvironment: Environment>(environment: &TEnvironment) -> R
   let zip_url = Url::parse(&asset.browser_download_url)?;
 
   let (_, zip_file) = environment.download_file_err_404(&zip_url).await?;
-  let old_executable = exe_path.with_extension("old.exe");
 
   if !environment.is_real() {
     // kind of hard to test this with a test environment
     panic!("Need real environment.");
   }
 
+  let companion = kprint_plugin_host::background::compiler_path(&exe_path);
+  let install = || try_upgrade(&exe_path, &companion, &zip_file.content, permissions, environment);
   if cfg!(windows) {
-    // on windows, we need to rename the current running executable
-    // to something else in order to be able to replace it.
-    environment.rename(&exe_path, &old_executable)?;
+    // Both the CLI and a detached compiler may still be running. Move each
+    // image aside without waiting for it to exit, then restore both on error.
+    replace_windows_executable(&exe_path, environment, || replace_windows_executable(&companion, environment, install))?;
   } else {
-    // on other platforms, we remove it first
     environment.remove_file(&exe_path)?;
-  }
-
-  let maybe_reinstall_message = "You may need to reinstall kprint from scratch. Sorry!";
-  if let Err(err) = try_upgrade(&exe_path, &zip_file.content, permissions, environment) {
-    if cfg!(windows) {
-      // try to rename it back
-      environment.rename(&old_executable, &exe_path).with_context(|| {
-        format!(
-          "Upgrade error: {:#}\nError upgrading and then error restoring. {}",
-          err, maybe_reinstall_message
-        )
-      })?;
-      bail!("Upgrade error: {:#}", err);
-    } else {
-      bail!("Upgrade error: {:#}\n{}", err, maybe_reinstall_message);
+    if environment.path_exists(&companion) {
+      environment.remove_file(&companion)?;
     }
+    install().context("Upgrade failed. You may need to reinstall kprint.")?;
   }
 
-  // it would be nice if we could delete the old executable here on Windows,
-  // but we need it in order to keep running the current executable
   log_stdout_info!(environment, "Upgraded to kprint {}", latest_version);
 
   Ok(())
 }
 
-fn try_upgrade(exe_path: &Path, zip_bytes: &[u8], permissions: FilePermissions, environment: &impl Environment) -> Result<()> {
+fn replace_windows_executable(path: &Path, environment: &impl Environment, install: impl FnOnce() -> Result<()>) -> Result<()> {
+  // Upgrading from a CLI-only release has no previous compiler to move.
+  if !environment.path_exists(path) {
+    return install();
+  }
+  let backup = path.with_extension("old.exe");
+  environment.rename(path, &backup)?;
+  if let Err(err) = install() {
+    environment
+      .rename(&backup, path)
+      .with_context(|| format!("Upgrade failed ({err:#}) and could not restore {}", path.display()))?;
+    return Err(err);
+  }
+  // Windows can keep a running image locked until it exits.
+  let _ = environment.remove_file(&backup);
+  Ok(())
+}
+
+fn try_upgrade(exe_path: &Path, companion: &Path, zip_bytes: &[u8], permissions: FilePermissions, environment: &impl Environment) -> Result<()> {
   try_kill_other_dprint_processes(environment);
   let exe_dir = exe_path.parent().unwrap();
   extract_zip("Extracting zip...", zip_bytes, exe_dir, environment)?;
@@ -136,6 +140,7 @@ fn try_upgrade(exe_path: &Path, zip_bytes: &[u8], permissions: FilePermissions, 
   if extracted != exe_path {
     environment.rename(&extracted, exe_path)?;
   }
+  environment.set_file_permissions(companion, permissions.clone())?;
   environment.set_file_permissions(exe_path, permissions)?;
   validate_executable(exe_path).context("Error validating new executable.")?;
   Ok(())
@@ -178,6 +183,42 @@ mod test {
 
   use crate::test_helpers::run_test_cli;
   use kprint_platform::environment::*;
+
+  #[test]
+  fn windows_upgrade_moves_the_compiler_before_install_and_restores_both_on_failure() {
+    let environment = TestEnvironment::new();
+    let cli = std::path::Path::new("/bin/kprint.exe");
+    let compiler = std::path::Path::new("/bin/kprint-compiler.exe");
+    environment.mk_dir_all("/bin").unwrap();
+    environment.write_file(cli, "old CLI").unwrap();
+    environment.write_file(compiler, "running compiler").unwrap();
+    let result = super::replace_windows_executable(cli, &environment, || {
+      super::replace_windows_executable(compiler, &environment, || {
+        assert!(!environment.path_exists(cli));
+        assert!(!environment.path_exists(compiler));
+        assert_eq!(environment.read_file("/bin/kprint-compiler.old.exe")?, "running compiler");
+        environment.write_file(cli, "new CLI")?;
+        environment.write_file(compiler, "new compiler")?;
+        anyhow::bail!("validation failed")
+      })
+    });
+    assert_eq!(result.unwrap_err().to_string(), "validation failed");
+    assert_eq!(environment.read_file(cli).unwrap(), "old CLI");
+    assert_eq!(environment.read_file(compiler).unwrap(), "running compiler");
+  }
+
+  #[test]
+  fn windows_upgrade_can_add_the_first_compiler() {
+    let environment = TestEnvironment::new();
+    let compiler = std::path::Path::new("/bin/kprint-compiler.exe");
+    environment.mk_dir_all("/bin").unwrap();
+    super::replace_windows_executable(compiler, &environment, || {
+      environment.write_file(compiler, "new compiler")?;
+      Ok(())
+    })
+    .unwrap();
+    assert_eq!(environment.read_file(compiler).unwrap(), "new compiler");
+  }
 
   #[test]
   fn should_not_upgrade_same_version() {

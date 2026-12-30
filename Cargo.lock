@@ -1698,6 +1698,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "kprint-compiler"
+version = "0.72.0"
+dependencies = [
+ "anyhow",
+ "kprint-plugin-host",
+ "kprint-process-plugin",
+ "libc",
+ "tempfile",
+]
+
+[[package]]
 name = "kprint-config"
 version = "0.72.0"
 dependencies = [
@@ -1949,6 +1960,7 @@ version = "0.72.0"
 dependencies = [
  "anyhow",
  "deno_semver",
+ "dirs",
  "flate2",
  "futures",
  "indexmap",

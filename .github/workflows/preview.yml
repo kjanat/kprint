@@ -124,7 +124,7 @@ jobs:
         env:
           PREVIEW_SHA: ${{ needs.plan.outputs.ref }}
         run: |
-          chmod +x deployment/npm/dist/@kprint/*/kprint
+          chmod +x deployment/npm/dist/@kprint/*/kprint{,-compiler}
           deno run --allow-read --allow-write --allow-run=npm,npx deployment/npm/preview.ts deployment/npm/dist "${GITHUB_REPOSITORY}" "${PREVIEW_SHA}"
 
   docker:

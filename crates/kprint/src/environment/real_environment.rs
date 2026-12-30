@@ -1,5 +1,4 @@
 use anyhow::Result;
-use std::hash::Hash;
 use std::io;
 use std::sync::Arc;
 use std::time::Duration;
@@ -10,7 +9,6 @@ use kprint_async_runtime::async_trait;
 use super::DownloadedFile;
 use super::UrlDownloader;
 use crate::plugins::CompilationResult;
-use crate::utils::FastInsecureHasher;
 use crate::utils::LogLevel;
 use crate::utils::Logger;
 use crate::utils::LoggerOptions;
@@ -161,6 +159,16 @@ impl UrlDownloader for CliServices {
   }
 }
 impl NativeServices for CliServices {
+  fn background_wasm_enabled(&self) -> bool {
+    kprint_plugin_host::background::allowed()
+  }
+
+  fn warm_wasm_cache(&self, modules: &[&std::path::Path]) {
+    if let Err(err) = kprint_plugin_host::background::launch(modules) {
+      log_debug!(self, "Skipping background Wasm compilation: {err}");
+    }
+  }
+
   fn compile_wasm<T: PluginEnvironment + ConcurrencyEnvironment + ProcessEnvironment>(
     &self,
     environment: &T,
@@ -172,19 +180,7 @@ impl NativeServices for CliServices {
   }
 
   fn wasm_cache_key(&self, environment: &impl SystemEnvironment) -> String {
-    let cpu = environment.cpu_arch();
-    let mut hash = FastInsecureHasher::default();
-    // wasmtime tunes native code to the host CPU features and refuses to
-    // deserialize an artifact compiled for incompatible ones (the caller then
-    // recompiles), so include what it checks in the key. that way artifacts for
-    // different CPUs get distinct cache entries and coexist in a cache directory
-    // shared across machines, such as one restored from a CI cache, rather than
-    // each machine overwriting the other's. the rustc version is hashed too
-    // because deserialization can break across a rust upgrade.
-    // https://github.com/dprint/dprint/issues/735
-    env!("RUSTC_VERSION_TEXT").hash(&mut hash);
-    crate::plugins::wasm_precompile_compatibility_hash().hash(&mut hash);
-    format!("{}-{}", cpu, hash.finish())
+    kprint_plugin_host::native_wasm_cache_key(environment)
   }
 }
 

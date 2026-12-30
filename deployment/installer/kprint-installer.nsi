@@ -9,7 +9,7 @@ InstallDir $PROFILE\.dprint
 
 !macro KillKprintProcess
     # https://stackoverflow.com/a/34371858/188246
-    nsExec::ExecToStack `wmic Path win32_process where "name like 'kprint.exe' or name like 'dprint.exe'" Call Terminate`
+    nsExec::ExecToStack `wmic Path win32_process where "name like 'kprint.exe' or name like 'kprint-compiler.exe' or name like 'dprint.exe'" Call Terminate`
     Pop $0 # return value
     Pop $1 # printed text
 !macroend
@@ -21,6 +21,7 @@ Section
     CreateDirectory $INSTDIR\bin
     SetOutPath $INSTDIR\bin
     File ..\..\target\x86_64-pc-windows-msvc\release\kprint.exe
+    File ..\..\target\x86_64-pc-windows-msvc\release\kprint-compiler.exe
     # dprint.exe for what calls that
     CopyFiles /SILENT $INSTDIR\bin\kprint.exe $INSTDIR\bin\dprint.exe
 
@@ -50,6 +51,7 @@ Section "Uninstall"
 
     Delete $INSTDIR\uninstall.exe
     Delete $INSTDIR\bin\kprint.exe
+    Delete $INSTDIR\bin\kprint-compiler.exe
     Delete $INSTDIR\bin\dprint.exe
     RMDir $INSTDIR\bin
     RMDir $INSTDIR

@@ -99,7 +99,10 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with: { key: lint }
       - name: Check formatting with the current source
-        run: cargo run -p kprint --locked -- check
+        run: |
+          cargo build -p kprint-compiler --locked
+          cargo run -p kprint --locked -- check
+          bash .github/scripts/compiler-smoke.sh target/debug
       - name: Clippy
         if: needs.workspace.outputs.rust == 'true'
         run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
@@ -126,6 +129,11 @@ jobs:
           for package in kprint-host-api kprint-platform kprint-discovery kprint-config; do
             cargo check --locked -p "${package}" --all-targets
           done
+          runtime="$(cargo tree --locked -p kprint --edges normal --prefix none)"
+          if grep -E '^(cranelift-codegen|wasmtime-internal-cranelift) ' <<< "${runtime}"; then
+            echo "The CLI must not link a Wasm compiler" >&2
+            exit 1
+          fi
           cargo check --locked -p kprint-config --no-default-features
           cargo check --locked -p kprint-plugin-host -p kprint-host -p kprint-lsp --all-targets
       - name: Check facade feature combinations

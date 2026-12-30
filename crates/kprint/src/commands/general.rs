@@ -606,11 +606,53 @@ mod test {
   }
 
   #[test]
-  fn should_interpret_plugins_that_format_little() {
+  fn optional_compiles_use_only_spare_slots() {
+    for limit in 0..=1 {
+      let environment = nested_configs_with_uncompiled_plugins();
+      environment.set_env_var("KPRINT_WASM_BACKGROUND_COMPILE", Some("1"));
+      environment.set_env_var("KPRINT_MAX_PLUGIN_COMPILES", Some(&limit.to_string()));
+      run_test_cli(vec!["fmt"], &environment).unwrap();
+      assert_eq!(environment.take_stdout_messages(), vec![get_plural_formatted_text(2)]);
+      assert!(environment.take_stderr_messages().is_empty());
+      assert!(environment.take_wasm_compile_deadlines().is_empty());
+      assert_eq!(environment.take_background_modules().len(), limit);
+    }
+  }
+
+  #[test]
+  fn required_compile_takes_priority_over_a_small_plugin_in_either_scope() {
+    for file in ["/file.txt", "/sub/file.txt"] {
+      let environment = nested_configs_with_uncompiled_plugins();
+      environment.set_env_var("KPRINT_MAX_PLUGIN_COMPILES", Some("1"));
+      environment.write_file(file, &"a".repeat(2 * 1024 * 1024)).unwrap();
+      run_test_cli(vec!["fmt"], &environment).unwrap();
+      assert_eq!(environment.take_stdout_messages(), vec![get_plural_formatted_text(2)]);
+      assert_eq!(environment.take_wasm_compile_deadlines().len(), 1);
+      assert!(environment.take_background_modules().is_empty());
+      environment.take_stderr_messages();
+    }
+  }
+
+  #[test]
+  fn small_files_warm_on_second_use_and_reuse_native_code() {
     let environment = nested_configs_with_uncompiled_plugins();
+    environment.set_env_var("KPRINT_MAX_PLUGIN_COMPILES", Some("2"));
     run_test_cli(vec!["fmt"], &environment).unwrap();
     assert_eq!(environment.take_stdout_messages(), vec![get_plural_formatted_text(2)]);
-    assert_eq!(environment.take_stderr_messages(), Vec::<String>::new());
+    assert!(environment.take_stderr_messages().is_empty());
+    assert!(environment.take_wasm_compile_deadlines().is_empty());
+    assert!(environment.take_background_modules().is_empty());
+    run_test_cli(vec!["check", "--incremental=false"], &environment).unwrap();
+    assert!(environment.take_wasm_compile_deadlines().is_empty());
+    let modules = environment.take_background_modules();
+    assert_eq!(modules.len(), 2);
+    for module in modules {
+      environment.compile_cached_module(&module);
+    }
+
+    environment.set_env_var("KPRINT_MAX_PLUGIN_COMPILES", Some("0"));
+    run_test_cli(vec!["check", "--incremental=false"], &environment).unwrap();
+    assert!(environment.take_stderr_messages().is_empty());
     assert!(environment.take_wasm_compile_deadlines().is_empty());
     assert_eq!(environment.read_file("/file.txt").unwrap(), "text_formatted");
     assert_eq!(environment.read_file("/sub/file.txt").unwrap(), "text_formatted");
@@ -646,13 +688,6 @@ mod test {
   fn should_compile_a_plugin_that_formats_a_lot() {
     let environment = config_with_uncompiled_plugin();
     // its module is 291 KB, so it compiles for about 200 KB
-    environment.write_file("/file.txt", &"a".repeat(150 * 1024)).unwrap();
-    run_test_cli(vec!["fmt"], &environment).unwrap();
-    assert_eq!(environment.take_stdout_messages(), vec![get_singular_formatted_text()]);
-    assert_eq!(environment.take_stderr_messages(), Vec::<String>::new());
-    assert!(environment.take_wasm_compile_deadlines().is_empty());
-
-    set_predictable_interpreter_rate(&environment);
     environment.write_file("/file.txt", &"a".repeat(300 * 1024)).unwrap();
     run_test_cli(vec!["fmt"], &environment).unwrap();
     assert_eq!(environment.take_stdout_messages(), vec![get_singular_formatted_text()]);
@@ -712,6 +747,7 @@ mod test {
   #[test]
   fn should_keep_how_fast_a_plugin_formats_in_the_interpreter() {
     let environment = config_with_uncompiled_plugin();
+    environment.set_env_var("KPRINT_WASM_FORMAT_ENGINE", Some("interpreter"));
     environment.write_file("/file.txt", "text_formatted").unwrap();
     run_test_cli(vec!["check"], &environment).unwrap();
     let plugins_dir = crate::plugins::plugin_cache_dir(&environment);

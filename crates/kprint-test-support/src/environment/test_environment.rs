@@ -169,6 +169,7 @@ pub struct TestEnvironment {
   file_read_counts: Arc<Mutex<HashMap<PathBuf, usize>>>,
   /// The deadline of each wasm plugin compile.
   wasm_compile_deadlines: Arc<Mutex<Vec<Option<std::time::Instant>>>>,
+  background_modules: Arc<Mutex<Vec<PathBuf>>>,
   selection_result: Arc<Mutex<usize>>,
   multi_selection_result: Arc<Mutex<Option<Vec<usize>>>>,
   /// The items of the last multi-selection prompt, rendered for assertions.
@@ -236,6 +237,7 @@ impl TestEnvironment {
       file_change_ids: Default::default(),
       file_read_counts: Default::default(),
       wasm_compile_deadlines: Default::default(),
+      background_modules: Default::default(),
       selection_result: Arc::new(Mutex::new(0)),
       multi_selection_result: Arc::new(Mutex::new(None)),
       multi_selection_items: Default::default(),
@@ -296,10 +298,14 @@ impl TestEnvironment {
       if let DirEntry::File { path, .. } = entry
         && path.extension().is_some_and(|extension| extension == "wasm")
       {
-        let compiled = compile_wasm_once(&self.read_file_bytes(&path).unwrap()).unwrap();
-        self.write_file_bytes(path.with_extension("cwasm"), &compiled.bytes).unwrap();
+        self.compile_cached_module(&path);
       }
     }
+  }
+
+  pub fn compile_cached_module(&self, path: &std::path::Path) {
+    let compiled = compile_wasm_once(&self.read_file_bytes(path).unwrap()).unwrap();
+    self.write_file_bytes(path.with_extension("cwasm"), &compiled.bytes).unwrap();
   }
 
   pub fn clear_logs(&self) {
@@ -368,6 +374,11 @@ impl TestEnvironment {
   /// trying again.
   pub fn take_downloads_that_may_wait(&self) -> Vec<String> {
     self.downloads_that_may_wait.lock().drain(..).collect()
+  }
+
+  /// Modules handed off to a detached worker.
+  pub fn take_background_modules(&self) -> Vec<PathBuf> {
+    self.background_modules.lock().drain(..).collect()
   }
 
   /// The deadline of each wasm plugin compile since this was last called.
@@ -1047,6 +1058,12 @@ impl kprint_platform::environment::CompilerEnvironment for TestEnvironment {
     compile_wasm_once(bytes)
   }
 
+  fn background_wasm_enabled(&self) -> bool {
+    true
+  }
+  fn warm_wasm_cache(&self, modules: &[&std::path::Path]) {
+    self.background_modules.lock().extend(modules.iter().map(|path| path.to_path_buf()));
+  }
   fn wasm_cache_key(&self) -> String {
     self.cpu_arch()
   }

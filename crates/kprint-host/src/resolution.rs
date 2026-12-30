@@ -1078,14 +1078,15 @@ pub struct PluginsScopeAndPathsCollection<TEnvironment: Environment> {
 impl<TEnvironment: Environment> PluginsScopeAndPathsCollection<TEnvironment> {
   /// Chooses how each Wasm plugin without native code formats, before
   /// anything is formatted: compiled to native code when interpreting what it
-  /// formats would take longer than compiling it. What it formats is the
+  /// formats would take longer than compiling it, otherwise interpreted
+  /// with optional promotion as the run progresses. What it formats is the
   /// bytes of its files, without the files `incremental_files` (one per
   /// scope) knows are formatted by their size and modification time. That's
   /// the most it formats, as an unchanged file read in full isn't formatted
   /// either.
   ///
-  /// Then the plugins it compiles are printed with what they format. More
-  /// than the limit is an error before anything is compiled or formatted.
+  /// Only required compiles can fail the limit check. Optional compiles
+  /// share the remaining slots, including retries during formatting.
   pub async fn plan_format_engines(&self, incremental_files: &[Option<Arc<IncrementalFile<TEnvironment>>>]) -> Result<()> {
     let mut plugins: Vec<&Rc<PluginWrapper>> = Vec::new();
     for scope_and_paths in &self.inner {
@@ -1131,10 +1132,13 @@ impl<TEnvironment: Environment> PluginsScopeAndPathsCollection<TEnvironment> {
     let to_format = bytes_to_format(&self.environment, files, choosing.len()).await?;
 
     let mut compiling = Vec::new();
+    let mut optional = Vec::new();
     for (plugin, to_format) in choosing.into_iter().zip(to_format) {
       plugin.choose_format_engine(to_format.bytes);
       if plugin.compiles_to_format() {
         compiling.push((plugin, to_format));
+      } else if to_format.bytes > 0 {
+        optional.push(plugin);
       }
     }
     let cwd = self.environment.cwd();
@@ -1157,6 +1161,19 @@ impl<TEnvironment: Environment> PluginsScopeAndPathsCollection<TEnvironment> {
         describe(&compiling),
       );
     }
+    // Reserve foreground slots first, regardless of plugin discovery order.
+    let max_threads = self.environment.max_threads();
+    let full_run = incremental_files.iter().all(Option::is_none);
+    let modules = optional
+      .into_iter()
+      .take(limit - compiling.len())
+      .filter_map(|plugin| plugin.allow_optional_compile(max_threads, full_run))
+      .collect::<Vec<_>>();
+    if !modules.is_empty() {
+      log_debug!(self.environment, "Requesting background compilation for {} Wasm module(s)", modules.len());
+      self.environment.warm_wasm_cache(&modules);
+    }
+
     if !compiling.is_empty() {
       log_warn!(
         self.environment,

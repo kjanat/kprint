@@ -911,6 +911,10 @@ pub trait NativeServices: OutputEnvironment + InteractionEnvironment + UrlDownlo
   ) -> Result<CompilationResult> {
     bail!("This environment has no Wasm compiler")
   }
+  fn background_wasm_enabled(&self) -> bool {
+    false
+  }
+  fn warm_wasm_cache(&self, _modules: &[&Path]) {}
   fn wasm_cache_key(&self, environment: &impl SystemEnvironment) -> String {
     environment.cpu_arch()
   }
@@ -918,6 +922,12 @@ pub trait NativeServices: OutputEnvironment + InteractionEnvironment + UrlDownlo
 impl<S: NativeServices> CompilerEnvironment for NativeEnvironment<S> {
   fn compile_wasm(&self, plugin_display: &str, bytes: &[u8], control: &crate::compiler::WasmCompileControl) -> Result<CompilationResult> {
     self.services.compile_wasm(self, plugin_display, bytes, control)
+  }
+  fn background_wasm_enabled(&self) -> bool {
+    self.services.background_wasm_enabled()
+  }
+  fn warm_wasm_cache(&self, modules: &[&Path]) {
+    self.services.warm_wasm_cache(modules);
   }
   fn wasm_cache_key(&self) -> String {
     self.services.wasm_cache_key(self)

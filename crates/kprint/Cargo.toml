@@ -10,9 +10,6 @@ keywords    = ["code-formatter", "formatter"]
 categories  = ["development-tools"]
 default-run = "kprint"
 
-[package.metadata.cargo-shear]
-ignored = ["libc"]
-
 [[bin]]
 name = "kprint"
 path = "src/main.rs"

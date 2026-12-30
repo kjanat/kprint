@@ -93,6 +93,7 @@ impl WasmModule {
     self.version
   }
 
+  #[cfg(feature = "compiler")]
   pub fn inner(&self) -> &wasmtime::Module {
     &self.inner
   }
@@ -111,22 +112,6 @@ impl WasmModule {
   }
 }
 
-/// A hash of everything wasmtime checks before loading a precompiled module:
-/// the target, the cpu features the code was tuned for, the compiler settings
-/// and the wasmtime version. Including it in the plugin cache key gives artifacts compiled on
-/// different cpus distinct cache entries, so they can coexist in a cache
-/// directory shared across machines (ex. restored from a CI cache) instead of
-/// overwriting each other on every machine change.
-pub fn precompile_compatibility_hash() -> u64 {
-  static HASH: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
-  *HASH.get_or_init(|| {
-    use std::hash::Hash;
-    let mut hasher = crate::utils::FastInsecureHasher::default();
-    new_engine(true).precompile_compatibility_hash().hash(&mut hasher);
-    hasher.finish()
-  })
-}
-
 // holds the engine so every module it creates shares one engine, which the
 // modules and their stores must agree on
 #[derive(Clone)]
@@ -136,30 +121,44 @@ pub struct WasmModuleCreator {
 
 impl Default for WasmModuleCreator {
   fn default() -> Self {
-    Self { engine: new_engine(true) }
+    Self {
+      engine: new_engine(true, true),
+    }
   }
 }
 
 impl WasmModuleCreator {
+  /// Detached workers compile one function at a time without a Rayon pool.
+  #[cfg(feature = "compiler")]
+  pub(super) fn new_serial() -> Self {
+    Self {
+      engine: new_engine(true, false),
+    }
+  }
+
   /// A creator whose engine compiles without Cranelift's optimizations. Only
   /// used to compile; the artifacts it produces still load in the default
   /// engine (optimization level doesn't affect artifact compatibility).
+  #[cfg(feature = "compiler")]
   pub fn new_unoptimized() -> Self {
-    Self { engine: new_engine(false) }
+    Self {
+      engine: new_engine(false, true),
+    }
   }
 
   pub fn validate_wasm_bytes(&self, bytes: &[u8]) -> Result<()> {
     Ok(Module::validate(&self.engine, bytes)?)
   }
 
+  #[cfg(feature = "compiler")]
   pub fn create_from_wasm_bytes(&self, wasm_bytes: &[u8]) -> Result<WasmModule> {
     let module = Module::new(&self.engine, wasm_bytes)?;
     WasmModule::new(module, self.engine.clone())
   }
 
   /// Creates a module from the serialized native artifact produced by `compile`.
-  pub fn create_from_serialized(&self, compiled_module_bytes: &[u8]) -> Result<WasmModule> {
-    // SAFETY: the bytes are a cwasm artifact this same binary compiled and wrote
+  pub(crate) fn create_from_serialized(&self, compiled_module_bytes: &[u8]) -> Result<WasmModule> {
+    // SAFETY: the bytes are a cwasm artifact the companion compiled and wrote
     // to our own cache directory; we never deserialize untrusted input. wasmtime
     // additionally rejects an artifact from an incompatible engine/CPU with an
     // error (the caller then recompiles), though that is a best-effort
@@ -180,7 +179,7 @@ impl WasmModuleCreator {
   /// only renames a new file over it (the same build compiled again) or
   /// removes it (once another build replaced it), which both leave the
   /// mapped file as it was.
-  pub fn create_from_serialized_file(&self, file_path: &Path) -> Result<WasmModule> {
+  pub(crate) fn create_from_serialized_file(&self, file_path: &Path) -> Result<WasmModule> {
     // SAFETY: see `create_from_serialized`, and the file isn't changed in place
     unsafe {
       match Module::deserialize_file(&self.engine, file_path) {
@@ -213,11 +212,17 @@ pub const WASM_PLUGIN_THREAD_STACK_SIZE: usize = MAX_WASM_STACK_SIZE + 3 * 1024 
 /// Each metadata export gets three seconds of wall-clock execution.
 pub(super) const METADATA_EPOCH_TICKS: u64 = 30;
 
-fn new_engine(optimize: bool) -> wasmtime::Engine {
+fn new_engine(optimize: bool, parallel: bool) -> wasmtime::Engine {
   let mut config = Config::new();
-  // optimize plugins for speed. compiling without optimizations is only a
-  // fallback for when an optimized compile stalls (see compile_worker.rs)
-  config.cranelift_opt_level(if optimize { wasmtime::OptLevel::Speed } else { wasmtime::OptLevel::None });
+  #[cfg(not(feature = "compiler"))]
+  let _ = (optimize, parallel);
+  #[cfg(feature = "compiler")]
+  {
+    config.parallel_compilation(parallel);
+    // optimize plugins for speed. compiling without optimizations is only a
+    // fallback for when an optimized compile stalls (see compile_worker.rs)
+    config.cranelift_opt_level(if optimize { wasmtime::OptLevel::Speed } else { wasmtime::OptLevel::None });
+  }
   #[cfg(use_pulley)]
   {
     // no native Cranelift backend (or signal-based traps) for this target, so

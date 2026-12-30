@@ -95,6 +95,7 @@ case "${target}" in
 esac
 exe="${bin_dir}/kprint${exe_suffix}"
 alias_exe="${bin_dir}/dprint${exe_suffix}"
+compiler="${bin_dir}/kprint-compiler${exe_suffix}"
 zip="${bin_dir}/kprint.zip"
 
 # download; a release before kprint has dprint-<target>.zip with dprint in it
@@ -108,7 +109,7 @@ pkill -9 "dprint" || true
 
 # install, with dprint for what calls that
 cd "${bin_dir}"
-rm -f "${alias_exe}"
+rm -f "${alias_exe}" "${compiler}"
 if [ "${archive_tool}" = unzip ]; then
 	unzip -o "${zip}"
 else
@@ -118,6 +119,9 @@ if [ -e "${alias_exe}" ]; then
 	mv -f "${alias_exe}" "${exe}"
 fi
 chmod +x "${exe}"
+if [ -f "${compiler}" ]; then
+	chmod +x "${compiler}"
+fi
 ln -sf "kprint${exe_suffix}" "${alias_exe}"
 rm "${zip}"
 
