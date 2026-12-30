@@ -122,8 +122,11 @@ jobs:
         env: { RUSTUP_TOOLCHAIN: *toolchain }
         run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --component rustfmt
       # Keep benchmark tools separate from the checkout's dprint wrapper.
-      - run: cp corpus/.github/bench/mise.toml .
       - uses: kjanat/mise-action@f60f3913dadcd73bd6bc07982ece93d705bf74bc # v6
+        with:
+          tool_versions: |
+            dprint 0.67.2
+            hyperfine 2.0.0
       - name: Stage published dprint and hyperfine
         run: |
           mkdir -p builds/dprint-official
