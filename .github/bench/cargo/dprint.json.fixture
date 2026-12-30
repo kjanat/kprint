@@ -1,0 +1,24 @@
+{
+  "includes": [
+    "**/*.rs"
+  ],
+  "excludes": [
+    "crates/rustfix/tests/everything/**",
+    "tests/testsuite/script/rustc_fixtures/**"
+  ],
+  "plugins": [],
+  "exec": {
+    "commands": [
+      {
+        "command": "rustfmt +nightly --emit stdout --config-path rustfmt.toml",
+        "exts": [
+          "rs"
+        ],
+        "cacheKeyFiles": [
+          "rustfmt.toml",
+          "rust-toolchain.toml"
+        ]
+      }
+    ]
+  }
+}

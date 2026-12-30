@@ -5,6 +5,7 @@ on:
       - Cargo.toml
       - Cargo.lock
       - .cargo/**
+      - mise.toml
       - rust-toolchain.toml
       - crates/**
       - "!crates/**/*.md"
@@ -19,6 +20,7 @@ on:
       - .github/scripts/bench.ts
       - .github/scripts/deno.jsonc
 permissions: { contents: read }
+env: { MISE_LOCKFILE: "false" }
 concurrency:
   group: "${{ github.workflow }}-${{ github.event.pull_request.number }}"
   cancel-in-progress: true
@@ -29,15 +31,26 @@ jobs:
     timeout-minutes: 60
     strategy:
       matrix:
-        include:
-          - { build: master, ref: "${{ github.base_ref == 'master' && github.event.pull_request.base.sha || 'refs/heads/master' }}" }
-          - { build: pr, ref: "${{ github.event.pull_request.head.sha }}" }
-    env: { CARGO_INCREMENTAL: 0, LZMA_API_STATIC: 1 }
+        build: [master, pr]
+    env:
+      CARGO_INCREMENTAL: 0
+      LZMA_API_STATIC: 1
+      RUSTFLAGS: "-C opt-level=3"
     steps:
-      - name: Checkout
+      - name: Checkout PR
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with: { ref: "${{ matrix.ref }}", persist-credentials: false }
-      - run: rustup install
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Use the PR's rust-toolchain.toml for both builds
+        uses: kjanat/mise-action@f60f3913dadcd73bd6bc07982ece93d705bf74bc # v6
+        with: { install_args: rust }
+      - name: Checkout master
+        if: matrix.build == 'master'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.base_ref == 'master' && github.event.pull_request.base.sha || 'refs/heads/master' }}
+          persist-credentials: false
       # PR caches live on refs/pull/<number>/merge. Never promote this binary
       # to another PR, a master build or a release.
       - name: Identify the native baseline
@@ -67,7 +80,7 @@ jobs:
               git rev-parse HEAD
               rustc -vV
               cargo -V
-              printf '%s\n' "${ImageOS}" "${ImageVersion}" "${CARGO_INCREMENTAL}" "${LZMA_API_STATIC}" "${RECIPE}"
+              printf '%s\n' "${ImageOS}" "${ImageVersion}" "${CARGO_INCREMENTAL}" "${LZMA_API_STATIC}" "${RUSTFLAGS}" "${RECIPE}"
             } | sha256sum
           )"
           echo "key=bench-master-${PR}-${key%% *}" >> "${GITHUB_OUTPUT}"
@@ -103,7 +116,7 @@ jobs:
     name: Benchmark
     needs: build
     runs-on: *ubuntu
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -120,12 +133,11 @@ jobs:
         with:
           pattern: dprint-*
           path: builds
-      - name: Install the official dprint release and hyperfine
-        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+      # mise reads the root tools and the Cargo corpus's nightly rust-toolchain.toml.
+      - uses: kjanat/mise-action@f60f3913dadcd73bd6bc07982ece93d705bf74bc # v6
         with:
-          script: |
-            const { default: bench } = await import(`${process.env.GITHUB_WORKSPACE}/corpus/.github/scripts/bench.ts`);
-            await bench({ core }, ["setup", "builds"]);
+          working_directory: corpus/.github/bench/cargo
+          install_args: dprint hyperfine rust
       - name: Benchmark
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:
