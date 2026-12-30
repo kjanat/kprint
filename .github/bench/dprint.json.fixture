@@ -1,0 +1,12 @@
+{
+  "lineWidth": 160,
+  "indentWidth": 2,
+  "excludes": [
+    "**/node_modules",
+    "**/target",
+    "**/dist",
+    "**/_site",
+    "**/*-lock.json"
+  ],
+  "plugins": []
+}
