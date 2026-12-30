@@ -3,7 +3,7 @@ import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { chmod, copyFile, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, join, relative, resolve } from "node:path";
+import { basename, dirname, join, relative, resolve } from "node:path";
 import type { AsyncFunctionArguments } from "@actions/github-script";
 
 type Actions = Pick<AsyncFunctionArguments, "core" | "github" | "context">;
@@ -111,23 +111,23 @@ async function bench(corpus: string, results: string, builds: string, pull: numb
   await mkdir(results, { recursive: true });
   const work = await mkdtemp(join(tmpdir(), "dprint-bench-"));
   try {
-    const plugins = (await readdir(join(builds, "plugins"))).filter((file) => file.endsWith(".wasm")).sort();
-    if (!plugins.length) throw new Error("Missing benchmark plugins");
-    const pluginPaths = plugins.map((file) => join(builds, "plugins", file));
+    // Stage plugins once so cold-cache timings exclude network transfers.
+    async function stageConfig(directory: string, fixture: string) {
+      const settings = JSON.parse(await readFile(join(corpus, ".github/bench", fixture), "utf8"));
+      const files: string[] = [];
+      for (const url of settings.plugins as string[]) {
+        const response = await fetch(url);
+        if (!response.ok) throw new Error(`Downloading ${url} failed with HTTP ${response.status}`);
+        const file = basename(new URL(url).pathname);
+        await writeFile(join(work, file), new Uint8Array(await response.arrayBuffer()));
+        files.push(file);
+      }
+      settings.plugins = files.map((file) => join(work, file));
+      await writeFile(join(directory, "dprint.json"), JSON.stringify(settings, null, 2) + "\n");
+      return files;
+    }
+    const plugins = await stageConfig(corpus, "dprint.json.fixture");
     const config = join(corpus, "dprint.json");
-    await writeFile(
-      config,
-      JSON.stringify(
-        {
-          lineWidth: 160,
-          indentWidth: 2,
-          excludes: ["**/node_modules", "**/target", "**/dist", "**/_site", "**/*-lock.json"],
-          plugins: pluginPaths,
-        },
-        null,
-        2,
-      ) + "\n",
-    );
     // The corpus ships a nested kprint.toml that upstream dprint cannot read.
     const invocation = (name: Name, action: string, cwd: string, group: string, full = false) => [
       `${name === "official" ? "DPRINT_CACHE_DIR" : "KPRINT_CACHE_DIR"}=${join(work, `cache-${group}-${name}`)}`,
@@ -188,7 +188,8 @@ async function bench(corpus: string, results: string, builds: string, pull: numb
     run("git", ["init", "-q", cargo]);
     run("git", ["fetch", "--depth=1", "--no-tags", "https://github.com/rust-lang/cargo.git", CARGO_SHA], cargo);
     run("git", ["checkout", "--detach", CARGO_SHA], cargo);
-    for (const file of ["kprint.toml", "dprint.json", "rust-toolchain.toml", "rustfmt.toml"]) {
+    await stageConfig(cargo, "cargo/dprint.json.fixture");
+    for (const file of ["kprint.toml", "rust-toolchain.toml", "rustfmt.toml"]) {
       await copyFile(join(corpus, ".github/bench/cargo", file + ".fixture"), join(cargo, file));
     }
     const rustfmt = capture("rustfmt", ["--version"], cargo);
