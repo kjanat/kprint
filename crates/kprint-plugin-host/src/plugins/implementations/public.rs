@@ -239,19 +239,19 @@ impl<TEnvironment: Environment> WasmModuleLoader<TEnvironment> {
       .load_from_cache(|environment, file_path| {
         let bytes = environment.read_file_bytes(file_path)?;
         match wasm::InterpretedModule::new(&bytes) {
-          Ok(module) => Ok(Ok(module)),
+          Ok(module) => Ok(Some(module)),
           Err(err) => {
             if wasm::WasmModuleCreator::default().validate_wasm_bytes(&bytes).is_err() {
               return Err(err);
             }
-            Ok(Err(bytes.len()))
+            Ok(None)
           }
         }
       })
       .await?;
     match module {
-      Ok(module) => Ok(module.with_initializes_on_start(wasm::plugin_initializes_on_start(&self.info)).into()),
-      Err(len) => Ok(wasm::MetadataModule::Native(self.load_native().await?, len)),
+      Some(module) => Ok(module.with_initializes_on_start(wasm::plugin_initializes_on_start(&self.info)).into()),
+      None => Ok(wasm::MetadataModule::Native(self.load_native().await?)),
     }
   }
 
@@ -665,7 +665,7 @@ mod test {
 
     plugin.choose_format_engine(4);
     assert!(!plugin.compiles_to_format());
-    assert_eq!(plugin.allow_optional_compile(), Some(cache_item.file_path.as_path()));
+    assert_eq!(plugin.allow_optional_compile(4), Some(cache_item.file_path.as_path()));
     assert_eq!(plugin.format_engine(), Some(crate::plugins::FormatEngine::Interpreter));
     assert_eq!(format_with(&initialized).await.unwrap(), Some(b"text_formatted".to_vec()));
     initialized.shutdown().await;
@@ -680,7 +680,13 @@ mod test {
       .plugin;
     assert!(!plugin.chooses_format_engine());
     assert!(!plugin.compiles_to_format());
+    plugin.prepare_format_engine().await.unwrap();
+    // A prepared module suffices for both metadata and formatting, even
+    // if the raw input disappears after planning.
+    environment.remove_file(&cache_item.file_path).unwrap();
+    environment.remove_remote_file("https://plugins.dprint.dev/test.wasm");
     let initialized = plugin.initialize().await.unwrap();
+    assert!(initialized.license_text().await.is_ok());
     assert_eq!(format_with(&initialized).await.unwrap(), Some(b"text_formatted".to_vec()));
     assert_eq!(environment.take_stderr_messages(), Vec::<String>::new());
     assert!(environment.take_wasm_compile_deadlines().is_empty());

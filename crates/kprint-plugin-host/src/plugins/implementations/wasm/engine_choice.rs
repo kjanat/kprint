@@ -90,9 +90,18 @@ impl Costs {
     }
   }
 
-  /// Reconsider using only this run's measured interpreter speed and work left.
-  pub fn compiling_pays_off(&self, module_len: u64, remaining: u64, measured: &FormatRate) -> bool {
-    measured.nanos_per_byte().is_some_and(|rate| self.saves_time(module_len, remaining, rate))
+  /// While the compiler runs, the interpreter keeps consuming the input.
+  /// With F active formatter threads and C compiler threads sharing CPU
+  /// time, F/C units of interpreting finish per unit of compilation. Only
+  /// the tail after publication can benefit from native code. Charge the
+  /// full CPU cost of compiling against that tail, even on a busy machine.
+  pub fn compiling_pays_off(&self, module_len: u64, remaining: u64, measured: &FormatRate, formatters: usize, compilers: usize) -> bool {
+    let Some(rate) = measured.nanos_per_byte().filter(|rate| *rate > 0) else {
+      return false;
+    };
+    let overlap = self.compile_time(module_len).as_nanos() * formatters as u128 / compilers.max(1) as u128;
+    let consumed = overlap.div_ceil(rate as u128).min(remaining as u128) as u64;
+    self.saves_time(module_len, remaining - consumed, rate)
   }
 
   fn saves_time(&self, module_len: u64, bytes: u64, interpreted: u64) -> bool {
@@ -288,15 +297,31 @@ mod test {
       nanos: 10_000_000_000,
     };
     // 38 KB left, at 10s a KB
-    assert!(Costs::default().compiling_pays_off(4 * MB, 38 * 1024, &slow));
+    assert!(Costs::default().compiling_pays_off(4 * MB, 38 * 1024, &slow, 1, 4));
     // nothing left
-    assert!(!Costs::default().compiling_pays_off(4 * MB, 0, &slow));
+    assert!(!Costs::default().compiling_pays_off(4 * MB, 0, &slow, 1, 4));
     // too little measured to go by
     let short = FormatRate { bytes: 1024, nanos: 1_000_000 };
-    assert!(!Costs::default().compiling_pays_off(4 * MB, 38 * 1024, &short));
+    assert!(!Costs::default().compiling_pays_off(4 * MB, 38 * 1024, &short, 1, 4));
     // at a rate the interpreter is fine for
     let fast = FormatRate { bytes: MB, nanos: MB * 360 };
-    assert!(!Costs::default().compiling_pays_off(4 * MB, 38 * 1024, &fast));
+    assert!(!Costs::default().compiling_pays_off(4 * MB, 38 * 1024, &fast, 1, 4));
+  }
+
+  #[test]
+  fn promotion_accounts_for_interpreters_sharing_the_cpu_with_the_compiler() {
+    let mut costs = Costs::default();
+    let rate = FormatRate { bytes: MB, nanos: MB * 2200 };
+    costs.rates.interpreted = rate;
+    // Compiling up front pays, as does overlapping with one interpreter.
+    assert_eq!(costs.choose(4 * MB, 5 * MB / 2), FormatEngine::Native);
+    assert!(costs.compiling_pays_off(4 * MB, 5 * MB / 2, &rate, 1, 4));
+    // With three interpreters there's too little work after publication.
+    assert!(!costs.compiling_pays_off(4 * MB, 5 * MB / 2, &rate, 3, 4));
+    assert!(!costs.compiling_pays_off(4 * MB, 5 * MB / 2, &rate, 1, 1));
+    let expensive = FormatRate { bytes: MB, nanos: MB * 3800 };
+    assert!(costs.compiling_pays_off(4 * MB, 5 * MB / 2, &expensive, 3, 4));
+    assert!(!costs.compiling_pays_off(4 * MB, MB, &FormatRate { bytes: MB, nanos: 1 }, 3, 4));
   }
 
   #[test]
@@ -307,18 +332,18 @@ mod test {
     let sample = FormatRate { bytes: MB, nanos: MB * 1600 };
     let initial = Costs::read(&environment, path);
     assert_eq!(initial.choose(2 * MB, MB), FormatEngine::Interpreter);
-    assert!(!initial.compiling_pays_off(2 * MB, MB, &sample));
+    assert!(!initial.compiling_pays_off(2 * MB, MB, &sample, 1, 4));
 
     record_compile(&environment, Path::new("/cache"), MB as usize, Duration::from_nanos(MB * 400));
     let faster = Costs::read(&environment, path);
     assert_eq!(faster.choose(2 * MB, MB), FormatEngine::Native);
-    assert!(faster.compiling_pays_off(2 * MB, MB, &sample));
+    assert!(faster.compiling_pays_off(2 * MB, MB, &sample, 1, 4));
 
     // The native runtime saves too little on this particular plugin.
     add_to_rates(&environment, path, sample, FormatRate { bytes: MB, nanos: MB * 1200 });
     let measured = Costs::read(&environment, path);
     assert_eq!(measured.choose(2 * MB, MB), FormatEngine::Interpreter);
-    assert!(!measured.compiling_pays_off(2 * MB, MB, &sample));
+    assert!(!measured.compiling_pays_off(2 * MB, MB, &sample, 1, 4));
     let other = Costs::read(&environment, Path::new("/cache/other.rate.json"));
     assert_eq!(other.choose(2 * MB, MB), FormatEngine::Native);
     assert_eq!(other.rates.interpreted.bytes, 0);

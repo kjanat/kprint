@@ -110,7 +110,7 @@ struct Choice {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Promotion {
   /// Only compile if measurements show a benefit for this run.
-  Adaptive,
+  Adaptive { compiler_threads: usize },
   /// A detached worker can also warm the cache for later runs.
   Detached,
 }
@@ -316,7 +316,7 @@ impl<TEnvironment: Environment> Plugin for WasmPlugin<TEnvironment> {
     }));
   }
 
-  fn allow_optional_compile(&self) -> Option<&std::path::Path> {
+  fn allow_optional_compile(&self, max_threads: usize) -> Option<&std::path::Path> {
     let mut choice = self.formatting.chosen.get()?;
     if choice.engine != FormatEngine::Interpreter || choice.bytes_to_format == 0 || engine_choice::forced(&self.environment).is_some() {
       return None;
@@ -325,7 +325,12 @@ impl<TEnvironment: Environment> Plugin for WasmPlugin<TEnvironment> {
     // even if the sample is too small to estimate throughput.
     let warm = self.environment.background_wasm_enabled()
       && (self.formatting.costs().rates.interpreted.bytes > 0 || self.environment.env_var("KPRINT_WASM_BACKGROUND_COMPILE").is_some());
-    choice.promotion = Some(if warm { Promotion::Detached } else { Promotion::Adaptive });
+    choice.promotion = Some(if warm {
+      Promotion::Detached
+    } else {
+      let (_, compiler_threads) = super::compile_worker::worker_parallelism(max_threads);
+      Promotion::Adaptive { compiler_threads }
+    });
     self.formatting.chosen.set(Some(choice));
     warm.then_some(&self.wasm_module_path)
   }
@@ -339,13 +344,18 @@ impl<TEnvironment: Environment> Plugin for WasmPlugin<TEnvironment> {
   }
 
   async fn initialize(&self) -> Result<Rc<dyn InitializedPlugin>> {
-    // the calls before formatting need the interpreted module, so a plugin
-    // whose module doesn't load fails here
-    let interpreted = self.interpreted.get().await?;
-    if let Some(module) = interpreted.native_module() {
-      self.formatting.native.set(module.clone()).await;
-      self.formatting.invalid_native.set(false);
-    }
+    // The planner has already validated and loaded a warm module. Reuse
+    // it for metadata instead of parsing the same plugin again with Wasmi.
+    let metadata = if self.formatting.native.is_loaded() {
+      MetadataModule::Native(self.formatting.native.get().await?)
+    } else {
+      let metadata = self.interpreted.get().await?;
+      if let Some(module) = metadata.native_module() {
+        self.formatting.native.set(module.clone()).await;
+        self.formatting.invalid_native.set(false);
+      }
+      metadata
+    };
     let environment = self.environment.clone();
     let plugin_name = self.info().name.clone();
     let log: LogFn = {
@@ -355,7 +365,7 @@ impl<TEnvironment: Environment> Plugin for WasmPlugin<TEnvironment> {
     };
     let plugin: Rc<dyn InitializedPlugin> = Rc::new(InitializedWasmPlugin::new(
       self.plugin_info.clone(),
-      Arc::new(Interpreter::new(interpreted, log)),
+      Arc::new(Interpreter::new(metadata, log)),
       self.formatting.clone(),
       environment,
     ));
@@ -364,8 +374,7 @@ impl<TEnvironment: Environment> Plugin for WasmPlugin<TEnvironment> {
   }
 }
 
-/// Runs the calls that come before formatting in an interpreted instance of
-/// the plugin.
+/// Runs metadata calls using the prepared native module or the interpreter.
 struct Interpreter {
   module: MetadataModule,
   /// Gets what the plugin prints.
@@ -491,8 +500,10 @@ impl<TEnvironment: Environment> Drop for InitializedWasmPlugin<TEnvironment> {
 
 impl<TEnvironment: Environment> InitializedWasmPlugin<TEnvironment> {
   fn new(info: Rc<PluginInfo>, interpreter: Arc<Interpreter>, formatting: Rc<Formatting<TEnvironment>>, environment: TEnvironment) -> Self {
-    let module_len = interpreter.module.wasm_len() as u64;
-    let compile_after = formatting.costs().compile_time(module_len);
+    let compile_after = match &interpreter.module {
+      MetadataModule::Interpreted(module) => formatting.costs().compile_time(module.wasm_len() as u64),
+      MetadataModule::Native(_) => Duration::MAX,
+    };
     Self {
       info,
       interpreter,
@@ -751,7 +762,9 @@ impl<TEnvironment: Environment> InitializedWasmPlugin<TEnvironment> {
       start_instant.elapsed().as_millis() as u64
     );
     let sender = Rc::new(tx);
-    self.instance_senders.borrow_mut().push(Rc::downgrade(&sender));
+    let mut senders = self.instance_senders.borrow_mut();
+    senders.retain(|sender| sender.strong_count() > 0);
+    senders.push(Rc::downgrade(&sender));
     Ok(WasmPluginSenderWithState {
       sender,
       instance_state_cell,
@@ -792,16 +805,32 @@ impl<TEnvironment: Environment> InitializedWasmPlugin<TEnvironment> {
   /// for published code before retrying through the same admission lock.
   fn compile_once_it_pays_off(&self) {
     let choice = self.formatting.chosen.get();
-    if choice.is_some_and(|choice| choice.promotion.is_none()) || self.adaptive_compile.get().is_some() || self.formatting.has_native_code() {
+    if self.adaptive_compile.get().is_some() || self.formatting.has_native_code() {
       return;
     }
     let interpreted = self.interpreted.lock().rate;
     let pays_off = match choice {
-      Some(choice) => self.formatting.costs().compiling_pays_off(
-        self.interpreter.module.wasm_len() as u64,
-        choice.bytes_to_format.saturating_sub(interpreted.bytes),
-        &interpreted,
-      ),
+      Some(choice) => {
+        let compiler_threads = match choice.promotion {
+          Some(Promotion::Adaptive { compiler_threads }) => compiler_threads,
+          // Detached warming has one low-priority thread.
+          Some(Promotion::Detached) => 1,
+          None => return,
+        };
+        let MetadataModule::Interpreted(module) = &self.interpreter.module else {
+          return;
+        };
+        // Instances are created on demand and pooled. Use the observed
+        // concurrency, not a dip when several files finish together.
+        let formatters = self.instance_senders.borrow().len().max(1);
+        self.formatting.costs().compiling_pays_off(
+          module.wasm_len() as u64,
+          choice.bytes_to_format.saturating_sub(interpreted.bytes),
+          &interpreted,
+          formatters,
+          compiler_threads,
+        )
+      }
       // Editors have no file list. Use the time spent interpreting instead.
       None => Duration::from_nanos(interpreted.nanos) >= self.compile_after,
     };
@@ -811,7 +840,7 @@ impl<TEnvironment: Environment> InitializedWasmPlugin<TEnvironment> {
     if engine_choice::forced(&self.environment).is_some() {
       return;
     }
-    if choice.is_some_and(|choice| choice.promotion == Some(Promotion::Adaptive)) {
+    if choice.is_some_and(|choice| matches!(choice.promotion, Some(Promotion::Adaptive { .. }))) {
       // Reuse the supervised loader while formatting continues. Dropping
       // its future cancels compilation when the run finishes first.
       log_debug!(
@@ -1009,7 +1038,7 @@ mod test {
   #[tokio::test]
   async fn slow_interpretation_promotes_without_a_detached_worker() {
     let environment = TestEnvironment::new();
-    let mut plugin = slow_plugin(&environment, Some(Promotion::Adaptive));
+    let mut plugin = slow_plugin(&environment, Some(Promotion::Adaptive { compiler_threads: 4 }));
     let state = Rc::get_mut(&mut plugin.formatting).unwrap();
     state.native = Rc::new(LazyModule::new(Box::new(|| {
       async {
@@ -1029,7 +1058,7 @@ mod test {
   #[tokio::test]
   async fn unfinished_adaptive_compile_is_cancelled_at_shutdown() {
     let environment = TestEnvironment::new();
-    let mut plugin = slow_plugin(&environment, Some(Promotion::Adaptive));
+    let mut plugin = slow_plugin(&environment, Some(Promotion::Adaptive { compiler_threads: 4 }));
     let state = Rc::get_mut(&mut plugin.formatting).unwrap();
     state.native = Rc::new(LazyModule::new(Box::new(|| std::future::pending().boxed_local())));
     format_text(&plugin).await.unwrap();

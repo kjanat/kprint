@@ -128,8 +128,8 @@ impl PluginWrapper {
     self.plugin.choose_format_engine(bytes_to_format)
   }
 
-  pub fn allow_optional_compile(&self) -> Option<&std::path::Path> {
-    self.plugin.allow_optional_compile()
+  pub fn allow_optional_compile(&self, max_threads: usize) -> Option<&std::path::Path> {
+    self.plugin.allow_optional_compile(max_threads)
   }
 
   /// Whether formatting requires a foreground compile.

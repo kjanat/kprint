@@ -135,7 +135,7 @@ pub trait Plugin {
   fn choose_format_engine(&self, _bytes_to_format: u64) {}
 
   /// Grant one optional compile slot. Return the input if it should be warmed immediately.
-  fn allow_optional_compile(&self) -> Option<&std::path::Path> {
+  fn allow_optional_compile(&self, _max_threads: usize) -> Option<&std::path::Path> {
     None
   }
 

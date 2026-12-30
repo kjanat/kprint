@@ -1162,10 +1162,11 @@ impl<TEnvironment: Environment> PluginsScopeAndPathsCollection<TEnvironment> {
       );
     }
     // Reserve foreground slots first, regardless of plugin discovery order.
+    let max_threads = self.environment.max_threads();
     let modules = optional
       .into_iter()
       .take(limit - compiling.len())
-      .filter_map(|plugin| plugin.allow_optional_compile())
+      .filter_map(|plugin| plugin.allow_optional_compile(max_threads))
       .collect::<Vec<_>>();
     if !modules.is_empty() {
       log_debug!(self.environment, "Requesting background compilation for {} Wasm module(s)", modules.len());

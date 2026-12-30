@@ -269,7 +269,7 @@ pub use kprint_platform::compiler::CompileControl;
 /// functions in parallel and the largest plugin decides how long a cold setup
 /// takes, so a worker gets up to 4 threads, and a larger budget runs more
 /// workers at once.
-fn worker_parallelism(max_threads: usize) -> (usize, usize) {
+pub(super) fn worker_parallelism(max_threads: usize) -> (usize, usize) {
   let threads_per_worker = max_threads.clamp(1, 4);
   ((max_threads / threads_per_worker).max(1), threads_per_worker)
 }
