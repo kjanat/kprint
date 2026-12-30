@@ -66,54 +66,68 @@ pub fn forced(environment: &impl Environment) -> Option<FormatEngine> {
   }
 }
 
-/// How a plugin formats `bytes_to_format` bytes when it has no native code:
-/// compiled when interpreting the bytes would take longer than compiling
-/// the module. `rate` is the plugin's measured rate in the interpreter, if
-/// it has one.
-pub fn choose(module_len: u64, bytes_to_format: u64, rate: Option<&FormatRate>) -> FormatEngine {
-  if compiling_saves_time(module_len, bytes_to_format, interpreted_nanos_per_byte(rate)) {
-    FormatEngine::Native
-  } else {
-    FormatEngine::Interpreter
+/// CPU costs in ns/byte. Compilation is calibrated across modules on this
+/// machine so the next *new* plugin benefits. Formatting is per plugin build.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Costs {
+  pub rates: Rates,
+  pub compile: Option<u64>,
+}
+
+impl Costs {
+  pub fn read(environment: &impl Environment, path: &Path) -> Self {
+    let rates = read_rates(environment, path);
+    let compile = read_sample(environment, &compiler_path(path.parent().unwrap_or(Path::new(".")))).and_then(|sample| sample.nanos_per_byte());
+    Self { rates, compile }
+  }
+
+  pub fn choose(&self, module_len: u64, bytes: u64) -> FormatEngine {
+    let interpreted = self.rates.interpreted.nanos_per_byte().unwrap_or(DEFAULT_INTERPRETED_NANOS_PER_BYTE);
+    if self.saves_time(module_len, bytes, interpreted) {
+      FormatEngine::Native
+    } else {
+      FormatEngine::Interpreter
+    }
+  }
+
+  /// Reconsider using only this run's measured interpreter speed and work left.
+  pub fn compiling_pays_off(&self, module_len: u64, remaining: u64, measured: &FormatRate) -> bool {
+    measured.nanos_per_byte().is_some_and(|rate| self.saves_time(module_len, remaining, rate))
+  }
+
+  fn saves_time(&self, module_len: u64, bytes: u64, interpreted: u64) -> bool {
+    let native = self.rates.native.nanos_per_byte().unwrap_or(interpreted / NATIVE_SPEEDUP);
+    bytes.saturating_mul(interpreted.saturating_sub(native)) > self.compile_time(module_len).as_nanos() as u64
+  }
+
+  pub fn compile_time(&self, module_len: u64) -> Duration {
+    Duration::from_nanos(module_len.saturating_mul(self.compile.unwrap_or(COMPILE_NANOS_PER_MODULE_BYTE)))
   }
 }
 
-/// Whether a run that chose the interpreter should compile after all, now
-/// that it measured how fast the plugin formats (`measured`, once it's enough
-/// to go by): when interpreting the `remaining_bytes` at that rate would take
-/// longer than compiling the module. The choice went by an earlier run's
-/// rate or a default, which can be far off.
-pub fn compiling_pays_off(module_len: u64, remaining_bytes: u64, measured: &FormatRate) -> bool {
-  measured
-    .nanos_per_byte()
-    .is_some_and(|nanos_per_byte| compiling_saves_time(module_len, remaining_bytes, nanos_per_byte))
+/// Keep old interpreter samples readable. A shared cache may contain timings
+/// from another host even when the compiled code itself is compatible.
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize)]
+pub struct Rates {
+  #[serde(flatten)]
+  pub interpreted: FormatRate,
+  #[serde(default)]
+  pub native: FormatRate,
+  #[serde(default)]
+  machine: Option<u64>,
 }
 
-/// Whether native code formatting `bytes` saves more time than compiling the
-/// module takes, for a plugin that interprets at `nanos_per_byte`.
-fn compiling_saves_time(module_len: u64, bytes: u64, nanos_per_byte: u64) -> bool {
-  let interpreting = bytes.saturating_mul(nanos_per_byte);
-  let saved = interpreting - interpreting / NATIVE_SPEEDUP;
-  saved > compile_nanos(module_len)
+fn machine() -> u64 {
+  use std::hash::Hash;
+  static MACHINE: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
+  *MACHINE.get_or_init(|| {
+    let mut hash = crate::utils::FastInsecureHasher::default();
+    sysinfo::System::host_name().ok().hash(&mut hash);
+    std::thread::available_parallelism().ok().hash(&mut hash);
+    hash.finish()
+  })
 }
 
-/// About how long compiling a module of `module_len` bytes takes, in CPU
-/// time.
-pub fn compile_time(module_len: u64) -> Duration {
-  Duration::from_nanos(compile_nanos(module_len))
-}
-
-fn compile_nanos(module_len: u64) -> u64 {
-  module_len.saturating_mul(COMPILE_NANOS_PER_MODULE_BYTE)
-}
-
-fn interpreted_nanos_per_byte(rate: Option<&FormatRate>) -> u64 {
-  rate.and_then(FormatRate::nanos_per_byte).unwrap_or(DEFAULT_INTERPRETED_NANOS_PER_BYTE)
-}
-
-/// How fast a plugin formatted in the interpreter: the bytes it formatted
-/// and the time that took. It's kept per build of the plugin, next to its
-/// module.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FormatRate {
@@ -139,10 +153,14 @@ impl FormatRate {
     (self.bytes > 0 && (self.bytes >= Self::MIN_BYTES || self.nanos >= Self::MIN_NANOS)).then(|| self.nanos / self.bytes)
   }
 
-  /// Adds what a run formatted.
-  pub fn add(&mut self, other: FormatRate) {
+  /// Keep progress exact until the end of the run.
+  pub fn record(&mut self, other: FormatRate) {
     self.bytes = self.bytes.saturating_add(other.bytes);
     self.nanos = self.nanos.saturating_add(other.nanos);
+  }
+
+  fn add(&mut self, other: FormatRate) {
+    self.record(other);
     while self.bytes > Self::MAX_BYTES {
       self.bytes /= 2;
       self.nanos /= 2;
@@ -150,17 +168,48 @@ impl FormatRate {
   }
 }
 
-/// The rate kept at `path`, if there is one.
-pub fn read_rate(environment: &impl Environment, path: &Path) -> Option<FormatRate> {
+fn read_sample(environment: &impl Environment, path: &Path) -> Option<FormatRate> {
   serde_json::from_slice(&environment.read_file_bytes(path).ok()?).ok()
 }
 
-/// Adds what this run formatted to the rate kept at `path`. This is best
-/// effort: it only steers a later run's choice.
-pub fn add_to_rate(environment: &impl Environment, path: &Path, run: FormatRate) {
-  let mut rate = read_rate(environment, path).unwrap_or_default();
-  rate.add(run);
-  let Ok(bytes) = serde_json::to_vec(&rate) else {
+fn compiler_path(dir: &Path) -> std::path::PathBuf {
+  dir.join(format!("compiler-{:016x}.json", machine()))
+}
+
+/// The compiler and the formatting process can finish in either order. Keep
+/// their samples in separate files so neither overwrites the other's work.
+pub fn record_compile(environment: &impl Environment, dir: &Path, len: usize, cpu: Duration) {
+  if len == 0 || cpu.is_zero() {
+    return;
+  }
+  let path = compiler_path(dir);
+  let mut rate = read_sample(environment, &path).unwrap_or_default();
+  rate.add(FormatRate {
+    bytes: len as u64,
+    nanos: cpu.as_nanos() as u64,
+  });
+  save(environment, &path, &rate);
+}
+
+pub fn read_rates(environment: &impl Environment, path: &Path) -> Rates {
+  environment
+    .read_file_bytes(path)
+    .ok()
+    .and_then(|bytes| serde_json::from_slice::<Rates>(&bytes).ok())
+    .filter(|rates| rates.machine.is_none_or(|id| id == machine()))
+    .unwrap_or_default()
+}
+
+pub fn add_to_rates(environment: &impl Environment, path: &Path, interpreted: FormatRate, native: FormatRate) {
+  let mut rates = read_rates(environment, path);
+  rates.machine = Some(machine());
+  rates.interpreted.add(interpreted);
+  rates.native.add(native);
+  save(environment, path, &rates);
+}
+
+fn save(environment: &impl Environment, path: &Path, sample: &impl Serialize) {
+  let Ok(bytes) = serde_json::to_vec(sample) else {
     return;
   };
   if let Err(err) = environment.atomic_write_file_bytes(path, &bytes) {
@@ -173,6 +222,12 @@ mod test {
   use super::*;
 
   const MB: u64 = 1024 * 1024;
+
+  fn choose(module_len: u64, bytes: u64, rate: Option<&FormatRate>) -> FormatEngine {
+    let mut costs = Costs::default();
+    costs.rates.interpreted = rate.copied().unwrap_or_default();
+    costs.choose(module_len, bytes)
+  }
 
   #[test]
   fn compiles_once_interpreting_would_take_longer() {
@@ -233,15 +288,67 @@ mod test {
       nanos: 10_000_000_000,
     };
     // 38 KB left, at 10s a KB
-    assert!(compiling_pays_off(4 * MB, 38 * 1024, &slow));
+    assert!(Costs::default().compiling_pays_off(4 * MB, 38 * 1024, &slow));
     // nothing left
-    assert!(!compiling_pays_off(4 * MB, 0, &slow));
+    assert!(!Costs::default().compiling_pays_off(4 * MB, 0, &slow));
     // too little measured to go by
     let short = FormatRate { bytes: 1024, nanos: 1_000_000 };
-    assert!(!compiling_pays_off(4 * MB, 38 * 1024, &short));
+    assert!(!Costs::default().compiling_pays_off(4 * MB, 38 * 1024, &short));
     // at a rate the interpreter is fine for
     let fast = FormatRate { bytes: MB, nanos: MB * 360 };
-    assert!(!compiling_pays_off(4 * MB, 38 * 1024, &fast));
+    assert!(!Costs::default().compiling_pays_off(4 * MB, 38 * 1024, &fast));
+  }
+
+  #[test]
+  fn machine_and_plugin_samples_steer_both_choices() {
+    use crate::environment::TestEnvironment;
+    let environment = TestEnvironment::new();
+    let path = Path::new("/cache/plugin.rate.json");
+    let sample = FormatRate { bytes: MB, nanos: MB * 1600 };
+    let initial = Costs::read(&environment, path);
+    assert_eq!(initial.choose(2 * MB, MB), FormatEngine::Interpreter);
+    assert!(!initial.compiling_pays_off(2 * MB, MB, &sample));
+
+    record_compile(&environment, Path::new("/cache"), MB as usize, Duration::from_nanos(MB * 400));
+    let faster = Costs::read(&environment, path);
+    assert_eq!(faster.choose(2 * MB, MB), FormatEngine::Native);
+    assert!(faster.compiling_pays_off(2 * MB, MB, &sample));
+
+    // The native runtime saves too little on this particular plugin.
+    add_to_rates(&environment, path, sample, FormatRate { bytes: MB, nanos: MB * 1200 });
+    let measured = Costs::read(&environment, path);
+    assert_eq!(measured.choose(2 * MB, MB), FormatEngine::Interpreter);
+    assert!(!measured.compiling_pays_off(2 * MB, MB, &sample));
+    let other = Costs::read(&environment, Path::new("/cache/other.rate.json"));
+    assert_eq!(other.choose(2 * MB, MB), FormatEngine::Native);
+    assert_eq!(other.rates.interpreted.bytes, 0);
+  }
+
+  #[test]
+  fn ignore_foreign_and_broken_samples_but_read_legacy_rates() {
+    use crate::environment::FileSystemEnvironment;
+    use crate::environment::TestEnvironment;
+    let environment = TestEnvironment::new();
+    let path = Path::new("/cache/plugin.rate.json");
+    environment.mk_dir_all("/cache").unwrap();
+    environment.write_file(path, r#"{"bytes":17,"nanos":30}"#).unwrap();
+    let mut rates = read_rates(&environment, path);
+    assert_eq!(rates.interpreted.bytes, 17);
+    rates.machine = Some(!machine());
+    save(&environment, path, &rates);
+    assert_eq!(read_rates(&environment, path).interpreted.bytes, 0);
+    environment.write_file(path, "{").unwrap();
+    assert_eq!(read_rates(&environment, path).interpreted.bytes, 0);
+  }
+
+  #[test]
+  fn progress_is_not_decayed_until_persisted() {
+    let mut rate = FormatRate::default();
+    rate.record(FormatRate {
+      bytes: 100 * MB,
+      nanos: 120 * MB,
+    });
+    assert_eq!(rate.bytes, 100 * MB);
   }
 
   #[test]

@@ -10,6 +10,8 @@ use std::time::Duration;
 use kprint_plugin_host::SerialWasmCompiler;
 use kprint_plugin_host::background::allowed;
 use kprint_plugin_host::background::worker_lock;
+use kprint_plugin_host::environment::HeadlessServices;
+use kprint_plugin_host::environment::NativeEnvironment;
 use kprint_plugin_host::utils::get_sha256_checksum;
 
 const MAX_SECONDS: u64 = 60;
@@ -47,12 +49,13 @@ pub fn run() -> ExitCode {
   if !allowed() {
     return ExitCode::SUCCESS;
   }
-  let Ok(dir) = kprint_plugin_host::native_plugin_cache_dir() else {
+  let Ok(environment) = NativeEnvironment::new(HeadlessServices, env!("CARGO_PKG_VERSION")) else {
     return ExitCode::FAILURE;
   };
+  let dir = kprint_plugin_host::native_plugin_cache_dir(&environment);
   let compiler = SerialWasmCompiler::default();
   for name in std::env::args_os().skip(2) {
-    let _ = warm(&compiler, &dir, &name);
+    let _ = warm(&environment, &compiler, &dir, &name);
   }
   ExitCode::SUCCESS
 }
@@ -61,7 +64,7 @@ pub fn run() -> ExitCode {
   clippy::disallowed_methods,
   reason = "Detached worker checks real cache files and publishes without replacing a concurrent writer"
 )]
-fn warm(compiler: &SerialWasmCompiler, dir: &Path, name: &OsStr) -> anyhow::Result<()> {
+fn warm(environment: &NativeEnvironment<HeadlessServices>, compiler: &SerialWasmCompiler, dir: &Path, name: &OsStr) -> anyhow::Result<()> {
   // Only accept a single cache filename, never caller-selected output paths.
   let path = Path::new(name);
   if path.file_name() != Some(name) || path.extension() != Some(OsStr::new("wasm")) {
@@ -83,7 +86,7 @@ fn warm(compiler: &SerialWasmCompiler, dir: &Path, name: &OsStr) -> anyhow::Resu
   {
     return Ok(());
   }
-  let compiled = compiler.compile(&bytes)?;
+  let compiled = compiler.compile_for_cache(environment, dir, &bytes)?;
   let mut builder = tempfile::Builder::new();
   builder.prefix(".kprint-warm-");
   #[cfg(unix)]
@@ -116,6 +119,7 @@ mod tests {
   #[test]
   #[allow(clippy::disallowed_methods, reason = "Exercise publication against a real cache directory")]
   fn only_publish_compiled_bytes_for_a_matching_cache_entry() {
+    let environment = NativeEnvironment::new(HeadlessServices, env!("CARGO_PKG_VERSION")).unwrap();
     let dir = tempfile::tempdir().unwrap();
     let bytes = include_bytes!("../../test-plugin/test_plugin.wasm");
     let name = format!("plugin-{}.wasm", &get_sha256_checksum(bytes)[..16]);
@@ -123,12 +127,12 @@ mod tests {
     let dest = source.with_extension("cwasm");
     let compiler = SerialWasmCompiler::default();
     std::fs::write(&source, b"bad input").unwrap();
-    warm(&compiler, dir.path(), OsStr::new(&name)).unwrap();
+    warm(&environment, &compiler, dir.path(), OsStr::new(&name)).unwrap();
     assert!(!dest.exists());
     std::fs::write(&source, bytes).unwrap();
-    warm(&compiler, dir.path(), source.as_os_str()).unwrap();
+    warm(&environment, &compiler, dir.path(), source.as_os_str()).unwrap();
     assert!(!dest.exists());
-    warm(&compiler, dir.path(), OsStr::new(&name)).unwrap();
+    warm(&environment, &compiler, dir.path(), OsStr::new(&name)).unwrap();
     assert!(dest.metadata().unwrap().len() > 0);
     #[cfg(unix)]
     {
@@ -146,7 +150,7 @@ mod tests {
       );
     }
     std::fs::write(&dest, b"already published").unwrap();
-    warm(&compiler, dir.path(), OsStr::new(&name)).unwrap();
+    warm(&environment, &compiler, dir.path(), OsStr::new(&name)).unwrap();
     assert_eq!(std::fs::read(dest).unwrap(), b"already published");
   }
 }

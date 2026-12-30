@@ -643,8 +643,9 @@ mod test {
   }
 
   #[tokio::test]
-  async fn small_format_warms_the_native_cache_for_the_next_run() {
+  async fn small_format_warms_immediately_with_explicit_opt_in() {
     let environment = TestEnvironment::new();
+    environment.set_env_var("KPRINT_WASM_BACKGROUND_COMPILE", Some("true"));
     environment.add_remote_file("https://plugins.dprint.dev/test.wasm", WASM_PLUGIN_BYTES);
     let plugin_cache = Rc::new(PluginCache::new(environment.clone()));
     let plugin_reference = PluginSourceReference::new_remote_from_str("https://plugins.dprint.dev/test.wasm");

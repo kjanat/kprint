@@ -1078,8 +1078,8 @@ pub struct PluginsScopeAndPathsCollection<TEnvironment: Environment> {
 impl<TEnvironment: Environment> PluginsScopeAndPathsCollection<TEnvironment> {
   /// Chooses how each Wasm plugin without native code formats, before
   /// anything is formatted: compiled to native code when interpreting what it
-  /// formats would take longer than compiling it, otherwise compiled in
-  /// the background on first use. What it formats is the
+  /// formats would take longer than compiling it, otherwise interpreted
+  /// with optional promotion as the run progresses. What it formats is the
   /// bytes of its files, without the files `incremental_files` (one per
   /// scope) knows are formatted by their size and modification time. That's
   /// the most it formats, as an unchanged file read in full isn't formatted

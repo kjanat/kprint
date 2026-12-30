@@ -772,6 +772,7 @@ enum AttemptOutcome {
   Done {
     result: Box<CompilationResult>,
     step_times: Vec<(WasmSetupStep, Duration)>,
+    compile_cpu: Option<Duration>,
   },
   /// The plugin itself can't be set up, so retrying won't help.
   PluginError(String),
@@ -794,6 +795,7 @@ fn supervise_attempt(worker: &mut dyn Worker, limits: &Limits, wasm_len: usize, 
   let start = Instant::now();
   let mut monitor = StallMonitor::new(limits, wasm_len, start, worker.cpu_time());
   let mut step_times = Vec::new();
+  let mut compile_cpu = None;
   let mut current_step: Option<(WasmSetupStep, Instant)> = None;
   loop {
     match worker.recv(limits.poll_interval) {
@@ -802,13 +804,23 @@ fn supervise_attempt(worker: &mut dyn Worker, limits: &Limits, wasm_len: usize, 
         if let Some((previous, start)) = current_step.replace((step, now)) {
           step_times.push((previous, now - start));
         }
-        monitor.start_step(step, now, worker.cpu_time());
+        let cpu = worker.cpu_time();
+        // One process per attempt. Sample after serialization, before any
+        // plugin code runs. This includes all compiler threads, not queue time.
+        if step == WasmSetupStep::Instantiate && compile_cpu.is_none() {
+          compile_cpu = cpu;
+        }
+        monitor.start_step(step, now, cpu);
       }
       WorkerEvent::Message(WorkerMessage::Done(result)) => {
         if let Some((step, start)) = current_step {
           step_times.push((step, start.elapsed()));
         }
-        return AttemptOutcome::Done { result, step_times };
+        return AttemptOutcome::Done {
+          result,
+          step_times,
+          compile_cpu,
+        };
       }
       WorkerEvent::Message(WorkerMessage::Error(message)) => return AttemptOutcome::PluginError(message),
       WorkerEvent::Exited(description) => {
@@ -864,7 +876,11 @@ fn run_attempts<TEnvironment: Environment>(
     let mut worker = spawn(optimize)?;
     let attempt_deadline = (Instant::now() + limits.attempt_wall).min(total_deadline);
     match supervise_attempt(worker.as_mut(), limits, wasm_len, attempt_deadline, control) {
-      AttemptOutcome::Done { result, step_times } => {
+      AttemptOutcome::Done {
+        result,
+        step_times,
+        compile_cpu,
+      } => {
         log_debug!(
           environment,
           "Compiled {} in {}ms{} ({})",
@@ -881,6 +897,9 @@ fn run_attempts<TEnvironment: Environment>(
             .collect::<Vec<_>>()
             .join(", ")
         );
+        if optimize && let Some(cpu) = compile_cpu {
+          super::engine_choice::record_compile(environment, &crate::plugins::plugin_cache_dir(environment), wasm_len, cpu);
+        }
         if !optimize {
           log_warn!(
             environment,

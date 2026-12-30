@@ -254,11 +254,8 @@ fn hash_host_features(_hash: &mut impl Hasher) {
 }
 
 #[cfg(feature = "compiler")]
-pub fn native_plugin_cache_dir() -> Result<PathBuf> {
-  use crate::environment::HeadlessServices;
-  use crate::environment::NativeEnvironment;
-  let env = NativeEnvironment::new(HeadlessServices, env!("CARGO_PKG_VERSION"))?;
-  Ok(plugins_dir_for_key(&env, &native_wasm_cache_key(&env)))
+pub fn native_plugin_cache_dir(env: &impl Environment) -> PathBuf {
+  plugins_dir_for_key(env, &native_wasm_cache_key(env))
 }
 
 pub fn plugins_dir(environment: &impl Environment) -> PathBuf {
@@ -331,7 +328,7 @@ pub fn native_module_path(module_path: &Path) -> PathBuf {
   module_path.with_extension("cwasm")
 }
 
-/// Where a Wasm plugin's formatting rate in the interpreter is kept: next
+/// Where a Wasm plugin's formatting rates are kept: next
 /// to the module, for the same build.
 pub fn format_rate_path(module_path: &Path) -> PathBuf {
   module_path.with_extension("rate.json")

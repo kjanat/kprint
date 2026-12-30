@@ -18,6 +18,16 @@ impl Default for SerialWasmCompiler {
 }
 
 impl SerialWasmCompiler {
+  pub fn compile_for_cache(&self, environment: &impl crate::environment::PluginEnvironment, dir: &std::path::Path, wasm_bytes: &[u8]) -> Result<Vec<u8>> {
+    use crate::utils::thread_cpu_time;
+    let start = thread_cpu_time();
+    let bytes = self.compile(wasm_bytes)?;
+    if let Some((start, end)) = start.zip(thread_cpu_time()) {
+      super::engine_choice::record_compile(environment, dir, wasm_bytes.len(), end.saturating_sub(start));
+    }
+    Ok(bytes)
+  }
+
   pub fn compile(&self, wasm_bytes: &[u8]) -> Result<Vec<u8>> {
     let module = self.0.create_from_wasm_bytes(wasm_bytes)?;
     Ok(module.inner().serialize()?)

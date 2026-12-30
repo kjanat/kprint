@@ -609,6 +609,7 @@ mod test {
   fn optional_compiles_use_only_spare_slots() {
     for limit in 0..=1 {
       let environment = nested_configs_with_uncompiled_plugins();
+      environment.set_env_var("KPRINT_WASM_BACKGROUND_COMPILE", Some("1"));
       environment.set_env_var("KPRINT_MAX_PLUGIN_COMPILES", Some(&limit.to_string()));
       run_test_cli(vec!["fmt"], &environment).unwrap();
       assert_eq!(environment.take_stdout_messages(), vec![get_plural_formatted_text(2)]);
@@ -633,12 +634,15 @@ mod test {
   }
 
   #[test]
-  fn small_files_compile_in_the_background_and_reuse_native_code() {
+  fn small_files_warm_on_second_use_and_reuse_native_code() {
     let environment = nested_configs_with_uncompiled_plugins();
     environment.set_env_var("KPRINT_MAX_PLUGIN_COMPILES", Some("2"));
     run_test_cli(vec!["fmt"], &environment).unwrap();
     assert_eq!(environment.take_stdout_messages(), vec![get_plural_formatted_text(2)]);
     assert!(environment.take_stderr_messages().is_empty());
+    assert!(environment.take_wasm_compile_deadlines().is_empty());
+    assert!(environment.take_background_modules().is_empty());
+    run_test_cli(vec!["check", "--incremental=false"], &environment).unwrap();
     assert!(environment.take_wasm_compile_deadlines().is_empty());
     let modules = environment.take_background_modules();
     assert_eq!(modules.len(), 2);
