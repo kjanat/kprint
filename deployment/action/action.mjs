@@ -79,12 +79,20 @@ async function install(version) {
   const bin = join(dir, name);
   try {
     writeFileSync(archive, zip);
-    const fd = openSync(bin, "wx", 0o755);
-    try {
-      if (platform === "win32") execFileSync("tar.exe", ["-xOf", archive, name], { stdio: ["ignore", fd, "inherit"] });
-      else execFileSync("unzip", ["-p", archive, name], { stdio: ["ignore", fd, "inherit"] });
-    } finally {
-      closeSync(fd);
+    // Older releases contain only the CLI. Extract only recognized names.
+    const compiler = name.replace("kprint", "kprint-compiler");
+    const entries = platform === "win32"
+      ? execFileSync("tar.exe", ["-tf", archive], { encoding: "utf8" })
+      : execFileSync("unzip", ["-Z1", archive], { encoding: "utf8" });
+    const files = entries.split(/\r?\n/).includes(compiler) ? [name, compiler] : [name];
+    for (const file of files) {
+      const fd = openSync(join(dir, file), "wx", 0o755);
+      try {
+        if (platform === "win32") execFileSync("tar.exe", ["-xOf", archive, file], { stdio: ["ignore", fd, "inherit"] });
+        else execFileSync("unzip", ["-p", archive, file], { stdio: ["ignore", fd, "inherit"] });
+      } finally {
+        closeSync(fd);
+      }
     }
     rmSync(archive);
     return { dir, bin };

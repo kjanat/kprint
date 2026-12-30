@@ -74,7 +74,7 @@ cask "kprint" do
 
   postflight do
     if OS.mac?
-      system_command "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "#{staged_path}/kprint"]
+      system_command "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "#{staged_path}/kprint", "#{staged_path}/kprint-compiler"]
     end
   end
   generate_completions_from_executable "kprint", "completions",

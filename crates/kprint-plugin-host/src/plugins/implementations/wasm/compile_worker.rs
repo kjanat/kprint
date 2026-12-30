@@ -32,12 +32,14 @@
 //!
 //! When a worker can't be started (ex. the dprint executable can't be found
 //! or the OS refuses to contain the process), compiling fails rather than
-//! running in the dprint process, where nothing could stop it. Only setting
-//! `KPRINT_WASM_COMPILE_WORKER=0` does that. A worker stuck in uninterruptible
+//! running in the dprint process, where nothing could stop it. Only source builds with the compiler feature
+//! can opt out with `KPRINT_WASM_COMPILE_WORKER=0`. A worker stuck in uninterruptible
 //! kernel I/O can also take a moment to go once it's killed.
 
+#[cfg(feature = "compiler")]
 use std::ffi::OsString;
 use std::io::BufReader;
+#[cfg(feature = "compiler")]
 use std::io::BufWriter;
 use std::io::Read;
 use std::io::Write;
@@ -58,16 +60,18 @@ use kprint_owned_child::OwnedChild;
 use kprint_plugin_types::PluginInfo;
 
 use super::super::NoRetrySetupError;
+#[cfg(feature = "compiler")]
 use super::WASM_PLUGIN_THREAD_STACK_SIZE;
-use super::compile::WasmSetupStep;
+#[cfg(feature = "compiler")]
 use super::compile::compile_with_steps;
 use crate::environment::PluginEnvironment as Environment;
 use crate::plugins::CompilationResult;
 
-/// When this is the first argument, the dprint binary runs as a compile worker.
+/// When this is the first argument, the companion handles a supervised compile.
 pub const COMPILE_WORKER_ARG: &str = "__compile-wasm-plugin";
 const UNOPTIMIZED_ARG: &str = "--unoptimized";
 /// Set to `0` to set up wasm plugins in the dprint process itself, unsupervised.
+#[cfg(feature = "compiler")]
 const WORKER_ENV_VAR: &str = "KPRINT_WASM_COMPILE_WORKER";
 /// Set to a number of seconds to give a compile that long in all (see
 /// [`Limits::total_wall`]) instead of what its size gives it, up to
@@ -101,6 +105,7 @@ pub fn compile_supervised<TEnvironment: Environment + crate::environment::Concur
   wasm_bytes: &[u8],
   control: &CompileControl,
 ) -> Result<CompilationResult> {
+  #[cfg(feature = "compiler")]
   match compile_mode(environment) {
     // nothing can stop it once it starts, which was asked for
     CompileMode::InProcess => return super::compile(wasm_bytes),
@@ -120,7 +125,7 @@ pub fn compile_supervised<TEnvironment: Environment + crate::environment::Concur
       slots: &WORKER_SLOTS,
       limit: max_workers,
     },
-    || Ok(environment.current_exe()?),
+    || Ok(crate::background::compiler_path(&environment.current_exe()?)),
     |executable, optimize| {
       let worker = ProcessWorker::spawn(executable, wasm_bytes.clone(), optimize, threads_per_worker)?;
       Ok(Box::new(worker) as Box<dyn Worker>)
@@ -128,6 +133,7 @@ pub fn compile_supervised<TEnvironment: Environment + crate::environment::Concur
   )
 }
 
+#[cfg(feature = "compiler")]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum CompileMode {
   /// In a worker process dprint supervises.
@@ -137,6 +143,7 @@ enum CompileMode {
   InProcess,
 }
 
+#[cfg(feature = "compiler")]
 fn compile_mode(environment: &impl kprint_platform::environment::EnvironmentVariables) -> CompileMode {
   if kprint_platform::environment::read_env(WORKER_ENV_VAR, |key| environment.env_var(key)).is_some_and(|value| value == "0") {
     CompileMode::InProcess
@@ -186,12 +193,7 @@ fn deadline_after(start: Instant, limit: Duration) -> Option<Instant> {
 /// done in the dprint process instead.
 fn worker_setup_error(plugin_display: &str, what_failed: &str, err: anyhow::Error) -> anyhow::Error {
   NoRetrySetupError(format!(
-    concat!(
-      "Error compiling {}: {}: {:#}\n\n",
-      "kprint compiles a plugin in a separate process, so it can stop a compile that hangs. ",
-      "To compile it in the kprint process instead, where nothing can stop it, set {}=0."
-    ),
-    plugin_display, what_failed, err, WORKER_ENV_VAR,
+    "Error compiling {plugin_display}: {what_failed}: {err:#}\n\nInstall the matching kprint-compiler next to kprint."
   ))
   .into()
 }
@@ -212,7 +214,7 @@ fn supervise_compile<TEnvironment: Environment>(
   // the time starts before anything else, so waiting for the compiles ahead
   // of this one counts
   let budget = TimeBudget::start(limits, control);
-  let executable = current_exe().map_err(|err| worker_setup_error(plugin_display, "Could not find the kprint executable to run it with", err))?;
+  let executable = current_exe().map_err(|err| worker_setup_error(plugin_display, "Could not locate kprint-compiler", err))?;
   let _slot = queue.wait(control, budget.deadline).map_err(|aborted| {
     NoRetrySetupError(match aborted {
       Aborted::OutOfTime => format!(
@@ -329,6 +331,7 @@ impl Drop for WorkerSlot {
 
 /// Runs this process as a compile worker: reads a wasm module from stdin, sets
 /// it up, and reports each step as it starts followed by the result on stdout.
+#[cfg(feature = "compiler")]
 pub fn run_compile_worker(args: &[OsString]) -> i32 {
   let optimize = !args.iter().any(|arg| arg == UNOPTIMIZED_ARG);
   let wasm_bytes = match read_module(&mut std::io::stdin().lock()) {
@@ -381,11 +384,57 @@ fn write_module(writer: &mut impl Write, wasm_bytes: &[u8]) -> std::io::Result<(
   writer.flush()
 }
 
+#[cfg(feature = "compiler")]
 fn read_module(reader: &mut impl Read) -> std::io::Result<Vec<u8>> {
   read_chunk(reader, MAX_MODULE_LEN)
 }
 
 // ---- protocol (worker stdout) ----
+
+/// A step of setting up a wasm plugin. Reported as each one starts so a setup
+/// that stalls can say where it stalled (compiling, or running plugin code).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WasmSetupStep {
+  /// Compiling the wasm module to native code (Cranelift).
+  Compile,
+  /// Serializing the native code for the plugin cache.
+  Serialize,
+  /// Instantiating the module, which runs its start function (plugin code).
+  Instantiate,
+  /// Calling the plugin to get its plugin info (plugin code).
+  PluginInfo,
+}
+
+impl WasmSetupStep {
+  #[cfg(feature = "compiler")]
+  pub fn as_u8(self) -> u8 {
+    match self {
+      WasmSetupStep::Compile => 0,
+      WasmSetupStep::Serialize => 1,
+      WasmSetupStep::Instantiate => 2,
+      WasmSetupStep::PluginInfo => 3,
+    }
+  }
+
+  pub fn from_u8(value: u8) -> Option<Self> {
+    match value {
+      0 => Some(WasmSetupStep::Compile),
+      1 => Some(WasmSetupStep::Serialize),
+      2 => Some(WasmSetupStep::Instantiate),
+      3 => Some(WasmSetupStep::PluginInfo),
+      _ => None,
+    }
+  }
+
+  pub fn description(self) -> &'static str {
+    match self {
+      WasmSetupStep::Compile => "compiling",
+      WasmSetupStep::Serialize => "serializing the compiled module",
+      WasmSetupStep::Instantiate => "instantiating the module",
+      WasmSetupStep::PluginInfo => "getting the plugin info",
+    }
+  }
+}
 
 enum WorkerMessage {
   /// A step of the setup started.
@@ -397,6 +446,7 @@ enum WorkerMessage {
 
 // What the worker may send is bounded, so a worker that goes wrong can't
 // make dprint use any amount of memory.
+#[cfg(feature = "compiler")]
 const MAX_MODULE_LEN: u64 = 1024 * 1024 * 1024;
 const MAX_ERROR_LEN: u64 = 1024 * 1024;
 const MAX_PLUGIN_INFO_LEN: u64 = 1024 * 1024;
@@ -406,6 +456,7 @@ const STEP_TAG: u8 = b'S';
 const ERROR_TAG: u8 = b'E';
 const DONE_TAG: u8 = b'D';
 
+#[cfg(feature = "compiler")]
 fn write_message(writer: &mut impl Write, message: &WorkerMessage) -> std::io::Result<()> {
   match message {
     WorkerMessage::Step(step) => writer.write_all(&[STEP_TAG, step.as_u8()])?,
@@ -1888,7 +1939,7 @@ mod test {
     })
   }
 
-  const OPT_OUT: &str = "kprint compiles a plugin in a separate process, so it can stop a compile that hangs. To compile it in the kprint process instead, where nothing can stop it, set KPRINT_WASM_COMPILE_WORKER=0.";
+  const INSTALL_HINT: &str = "Install the matching kprint-compiler next to kprint.";
 
   #[test]
   fn fails_rather_than_compiles_in_process_when_the_executable_isnt_found() {
@@ -1898,8 +1949,8 @@ mod test {
     assert_eq!(
       err.to_string(),
       format!(
-        "Error compiling plugin.wasm: Could not find the kprint executable to run it with: No such file or directory\n\n{}",
-        OPT_OUT
+        "Error compiling plugin.wasm: Could not locate kprint-compiler: No such file or directory\n\n{}",
+        INSTALL_HINT
       )
     );
   }
@@ -1920,7 +1971,7 @@ mod test {
       err.to_string(),
       format!(
         "Error compiling plugin.wasm: Could not start a process to compile it in: Error assigning the process to a job object: Access is denied.\n\n{}",
-        OPT_OUT
+        INSTALL_HINT
       )
     );
     assert_eq!(spawned, 1);

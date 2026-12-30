@@ -1,90 +1,19 @@
-//! Best-effort native cache warming. Only the CLI starts a detached worker.
-//! The worker compiles cached Wasm bytes without instantiating plugin code.
+//! Bounded, serial native cache warming. Never instantiate plugin code.
 use std::ffi::OsStr;
 use std::fs::File;
-use std::io;
 use std::io::Read;
 use std::io::Write;
 use std::path::Path;
-use std::process::Command;
 use std::process::ExitCode;
-use std::process::Stdio;
 use std::time::Duration;
 
-use crate::environment::RealEnvironmentOptions;
-use crate::environment::create_real_environment;
-use crate::plugins::SerialWasmCompiler;
-use crate::plugins::plugin_cache_dir;
-use crate::utils::LogLevel;
-use crate::utils::get_sha256_checksum;
+use kprint_plugin_host::SerialWasmCompiler;
+use kprint_plugin_host::background::allowed;
+use kprint_plugin_host::background::worker_lock;
+use kprint_plugin_host::utils::get_sha256_checksum;
 
-pub const ARG: &str = "--kprint-warm-wasm-cache";
 const MAX_SECONDS: u64 = 60;
 const MAX_BYTES: u64 = 32 * 1024 * 1024;
-
-pub(crate) fn allowed() -> bool {
-  let ci = [
-    "CI",
-    "GITHUB_ACTIONS",
-    "GITLAB_CI",
-    "TF_BUILD",
-    "BUILDKITE",
-    "CIRCLECI",
-    "CF_PAGES",
-    "WORKERS_CI",
-  ]
-  .iter()
-  .any(|key| std::env::var_os(key).is_some_and(|v| !v.is_empty() && v != "0" && !v.eq_ignore_ascii_case("false")));
-  enabled(ci, std::env::var_os("KPRINT_WASM_BACKGROUND_COMPILE").as_deref())
-}
-
-fn enabled(ci: bool, value: Option<&OsStr>) -> bool {
-  match value {
-    None => !ci,
-    Some(value) => value == "1" || value.eq_ignore_ascii_case("true"),
-  }
-}
-
-// Separate from KPRINT_CACHE_DIR: two repositories using different caches
-// must still share a single compiler. Never unlink an active lock file.
-#[allow(clippy::disallowed_methods, reason = "The worker lock lives outside the configurable plugin cache")]
-fn lock(name: &str) -> io::Result<File> {
-  let dir = dirs::cache_dir().ok_or_else(|| io::Error::other("No user cache directory"))?.join("kprint");
-  std::fs::create_dir_all(&dir)?;
-  let mut options = File::options();
-  #[cfg(windows)]
-  {
-    use std::os::windows::fs::OpenOptionsExt;
-    // The exclusive share mode stays in force through inherited handles.
-    options.share_mode(0);
-  }
-  let file = options.read(true).write(true).create(true).truncate(false).open(dir.join(name))?;
-  file.try_lock()?;
-  Ok(file)
-}
-
-#[allow(clippy::disallowed_methods, reason = "This bounded worker must survive the CLI, unlike an OwnedChild")]
-pub(crate) fn launch(modules: &[&Path]) -> io::Result<()> {
-  // Pass the admission lock as stdin. On Unix the inherited open file
-  // description keeps the lock from spawn to exit. Windows file locks
-  // aren't inherited, so the worker also enforces exclusion itself.
-  let admission = lock("warm-launch.lock")?;
-  let mut command = Command::new(std::env::current_exe()?);
-  command.arg(ARG).args(modules.iter().filter_map(|p| p.file_name()));
-  command.stdin(Stdio::from(admission)).stdout(Stdio::null()).stderr(Stdio::null());
-  #[cfg(windows)]
-  {
-    use std::os::windows::process::CommandExt;
-    // DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP | IDLE_PRIORITY_CLASS
-    command.creation_flags(0x00000008 | 0x00000200 | 0x00000040);
-  }
-  let mut child = command.spawn()?;
-  // Reap the child in long-lived editors. CLI shutdown never joins this thread.
-  std::thread::Builder::new().spawn(move || {
-    let _ = child.wait();
-  })?;
-  Ok(())
-}
 
 fn timeout(seconds: Option<&str>) -> Duration {
   Duration::from_secs(seconds.and_then(|s| s.parse().ok()).filter(|s| *s > 0).unwrap_or(MAX_SECONDS).min(MAX_SECONDS))
@@ -112,19 +41,15 @@ pub fn run() -> ExitCode {
     }
     libc::nice(15);
   }
-  let Ok(_guard) = lock("warm-worker.lock") else {
+  let Ok(_guard) = worker_lock() else {
     return ExitCode::SUCCESS;
-  };
-  let Ok(environment) = create_real_environment(RealEnvironmentOptions {
-    log_level: LogLevel::Silent,
-    is_stdout_machine_readable: true,
-  }) else {
-    return ExitCode::FAILURE;
   };
   if !allowed() {
     return ExitCode::SUCCESS;
   }
-  let dir = plugin_cache_dir(&environment);
+  let Ok(dir) = kprint_plugin_host::native_plugin_cache_dir() else {
+    return ExitCode::FAILURE;
+  };
   let compiler = SerialWasmCompiler::default();
   for name in std::env::args_os().skip(2) {
     let _ = warm(&compiler, &dir, &name);
@@ -179,20 +104,6 @@ fn warm(compiler: &SerialWasmCompiler, dir: &Path, name: &OsStr) -> anyhow::Resu
 #[cfg(test)]
 mod tests {
   use super::*;
-
-  #[test]
-  fn ci_requires_explicit_opt_in_and_local_runs_can_opt_out() {
-    assert!(enabled(false, None));
-    assert!(!enabled(true, None));
-    for ci in [false, true] {
-      for value in ["1", "true", "TRUE"] {
-        assert!(enabled(ci, Some(OsStr::new(value))));
-      }
-      for value in ["0", "false", "", "invalid"] {
-        assert!(!enabled(ci, Some(OsStr::new(value))));
-      }
-    }
-  }
 
   #[test]
   fn timeout_can_only_shorten_the_worker_lifetime() {

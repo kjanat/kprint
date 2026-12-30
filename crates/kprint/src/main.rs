@@ -3,27 +3,17 @@
 #![deny(clippy::unused_async)]
 
 use kprint::arg_parser;
-use kprint::plugins;
 use kprint_process_plugin::setup_exit_process_panic_hook;
 
 fn main() -> std::process::ExitCode {
-  if std::env::args_os().nth(1).is_some_and(|arg| arg == kprint::background::ARG) {
-    return kprint::background::run();
-  }
   setup_exit_process_panic_hook();
-  // kprint compiles wasm plugins in a child process of itself so it can kill a
-  // compile that stalls (see compile_worker.rs)
-  if std::env::args_os().nth(1).is_some_and(|arg| arg == plugins::WASM_COMPILE_WORKER_ARG) {
-    let args = std::env::args_os().skip(2).collect::<Vec<_>>();
-    std::process::exit(plugins::run_wasm_compile_worker(&args));
-  }
   #[cfg(unix)]
   kill_owned_children_on_termination();
   // wasm plugins run on blocking threads and execute wasm on the native stack,
   // so give blocking threads a stack large enough (see WASM_PLUGIN_THREAD_STACK_SIZE).
   let rt = tokio::runtime::Builder::new_current_thread()
     .enable_time()
-    .thread_stack_size(crate::plugins::WASM_PLUGIN_THREAD_STACK_SIZE)
+    .thread_stack_size(kprint::plugins::WASM_PLUGIN_THREAD_STACK_SIZE)
     .build()
     .unwrap();
   let status = rt.block_on(arg_parser::run(std::env::args_os().skip(1)));

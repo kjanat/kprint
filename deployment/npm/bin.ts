@@ -1,30 +1,13 @@
 #!/usr/bin/env node
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import { platform } from "node:os";
-import { join } from "node:path";
 import { runInstall } from "./install_api.ts";
 
-declare const __dirname: string;
-
-const exePath = join(
-  __dirname,
-  platform() === "win32" ? "kprint.exe" : "kprint",
-);
-
-if (!existsSync(exePath)) {
-  try {
-    runDprintExe(runInstall());
-  } catch (err) {
-    if (err instanceof Error) {
-      console.error(err.message);
-    } else {
-      console.error(err);
-    }
-    process.exit(1);
-  }
-} else {
-  runDprintExe(exePath);
+try {
+  runDprintExe(runInstall());
+} catch (err) {
+  console.error(err instanceof Error ? err.message : err);
+  process.exit(1);
 }
 
 function runDprintExe(exePath: string): void {

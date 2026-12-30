@@ -1,3 +1,4 @@
+#[cfg(feature = "compiler")]
 mod compile;
 mod compile_worker;
 mod engine_choice;
@@ -7,10 +8,12 @@ mod load_instance;
 mod plugin;
 mod setup_wasm_plugin;
 
+#[cfg(feature = "compiler")]
 pub use compile::*;
 pub use compile_worker::COMPILE_WORKER_ARG;
 pub use compile_worker::CompileControl;
 pub use compile_worker::compile_supervised;
+#[cfg(feature = "compiler")]
 pub use compile_worker::run_compile_worker;
 pub use engine_choice::FormatEngine;
 use instance::*;

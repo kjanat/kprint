@@ -6,9 +6,11 @@ repository.workspace = true
 license.workspace    = true
 
 [features]
+compiler     = ["wasmtime/cranelift", "wasmtime/parallel-compilation"]
 test-support = []
 
 [dependencies]
+dirs                      = { workspace = true }
 kprint-async-runtime      = { workspace = true }
 kprint-communication      = { workspace = true }
 kprint-config             = { workspace = true }
@@ -57,24 +59,9 @@ wat                         = "1"
 [target."cfg(any(target_arch = \"powerpc64\", target_arch = \"loongarch64\", target_os = \"android\"))".dependencies]
 [target."cfg(any(target_arch = \"powerpc64\", target_arch = \"loongarch64\", target_os = \"android\"))".dependencies."wasmtime"]
 workspace = true
-features  = ["addr2line", "anyhow", "cranelift", "demangle", "gc", "gc-drc", "parallel-compilation", "pulley", "runtime", "std"]
+features  = ["addr2line", "anyhow", "demangle", "gc", "gc-drc", "pulley", "runtime", "std"]
 
-# wasm plugin runtime (wasmtime). default features are disabled to keep the
-# binary small — we only need to compile and run modules synchronously;
-# component-model, async, winch, the wat parser, the on-disk cache and
-# the pooling allocator are all unused. `parallel-compilation` is kept: without
-# it Cranelift compiles a module's functions one at a time, which made the
-# uncached "Compiling <plugin>" step ~3.5x slower on a 4 core machine.
-# most targets: native Cranelift codegen.
+# Runtime-only CLI. The compiler feature adds Cranelift and parallel
+# compilation for foreground setup. Detached warming always runs serially.
 [target."cfg(not(any(target_arch = \"powerpc64\", target_arch = \"loongarch64\", target_os = \"android\")))".dependencies]
-wasmtime = { workspace = true, features = [
-  "addr2line",
-  "anyhow",
-  "cranelift",
-  "demangle",
-  "gc",
-  "gc-drc",
-  "parallel-compilation",
-  "runtime",
-  "std"
-] }
+wasmtime = { workspace = true, features = ["addr2line", "anyhow", "demangle", "gc", "gc-drc", "runtime", "std"] }

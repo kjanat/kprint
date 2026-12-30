@@ -17,18 +17,19 @@ let cachedIsMusl: boolean | undefined;
 
 export function runInstall(): string {
   const dprintFileName = os.platform() === "win32" ? "kprint.exe" : "kprint";
+  const compilerName = os.platform() === "win32" ? "kprint-compiler.exe" : "kprint-compiler";
+  const names = [compilerName, dprintFileName];
   const targetExecutablePath = path.join(__dirname, dprintFileName);
 
-  if (fs.existsSync(targetExecutablePath)) return targetExecutablePath;
+  if (names.every((name) => fs.existsSync(path.join(__dirname, name)))) return targetExecutablePath;
 
   const target = getTarget();
   const sourceExecutablePath = resolveSourceExecutablePath(target, dprintFileName);
 
-  if (sourceExecutablePath == null) {
+  if (sourceExecutablePath == null || !fs.existsSync(path.join(path.dirname(sourceExecutablePath), compilerName))) {
     // the @kprint/kprint-<target> optional dependency isn't installed (for example the user ran `npm install --omit=optional`),
     // so download the binary directly from the registry like esbuild does
-    downloadExecutable(target, dprintFileName, targetExecutablePath);
-    if (os.platform() !== "win32") chmodX(targetExecutablePath);
+    downloadExecutables(target, names);
     return targetExecutablePath;
   }
 
@@ -41,8 +42,11 @@ export function runInstall(): string {
     // in order to make things faster the next time we run and to allow the
     // dprint vscode extension to easily pick this up, copy the executable
     // into the dprint package folder
-    hardLinkOrCopy(sourceExecutablePath, targetExecutablePath);
-    if (os.platform() !== "win32") chmodX(targetExecutablePath);
+    for (const name of names) {
+      const destination = path.join(__dirname, name);
+      hardLinkOrCopy(path.join(path.dirname(sourceExecutablePath), name), destination);
+      if (os.platform() !== "win32") chmodX(destination);
+    }
     return targetExecutablePath;
   } catch (err) {
     // this may fail on readonly file systems... in this case, fall back to using the resolved package path
@@ -89,7 +93,7 @@ function readPackageField(fileName: string, field: string): unknown {
  * Downloads the binary tarball for the target from the registry and extracts
  * the executable to the destination path.
  */
-function downloadExecutable(target: string, dprintFileName: string, destinationPath: string): void {
+function downloadExecutables(target: string, names: string[]): void {
   const version = readPackageField("package.json", "version");
   if (typeof version !== "string") throw new Error("package.json has no version");
   const registry = (
@@ -102,14 +106,18 @@ function downloadExecutable(target: string, dprintFileName: string, destinationP
   console.error(
     `[kprint] Optional dependency ${packageName(target)} was not installed. Downloading from ${tarballUrl}`,
   );
-  const tarballBuffer = downloadBufferSync(tarballUrl);
-  // files inside an npm tarball live under the "package/" directory
-  const executableBuffer = extractFileFromTarGzip(
-    tarballBuffer,
-    `package/${dprintFileName}`,
-  );
-  verifyExecutableHash(target, executableBuffer);
-  atomicWriteFile(destinationPath, executableBuffer);
+  const tar = gunzipSync(downloadBufferSync(tarballUrl));
+  // Verify the entire pair before publishing either executable, CLI last.
+  const binaries = names.map((name) => {
+    const bytes = extractFileFromTar(tar, `package/${name}`);
+    verifyExecutableHash(target, name, bytes);
+    return { name, bytes };
+  });
+  for (const { name, bytes } of binaries) {
+    const destination = path.join(__dirname, name);
+    atomicWriteFile(destination, bytes);
+    if (os.platform() !== "win32") chmodX(destination);
+  }
 }
 
 function dependencyTarballUrl(target: string): string | undefined {
@@ -123,10 +131,10 @@ function dependencyTarballUrl(target: string): string | undefined {
  * Verifies the downloaded executable against the hash recorded at build time
  * so that we only ever run the exact binary that was published.
  */
-function verifyExecutableHash(target: string, buffer: Buffer): void {
+function verifyExecutableHash(target: string, name: string, buffer: Buffer): void {
   let expected: unknown;
   try {
-    expected = readPackageField("hashes.json", target);
+    expected = readPackageField("hashes.json", `${target}/${name}`);
   } catch (err) {
     throw new Error(
       `Could not load hashes.json to verify the downloaded binary: ${err instanceof Error ? err.message : err}`,
@@ -134,14 +142,14 @@ function verifyExecutableHash(target: string, buffer: Buffer): void {
   }
   if (typeof expected !== "string") {
     throw new Error(
-      `No known hash for ${packageName(target)} to verify the download against.`,
+      `No known hash for ${packageName(target)}/${name} to verify the download against.`,
     );
   }
   const actual = createHash("sha256").update(buffer).digest("hex");
   if (actual !== expected) {
     throw new Error(
       `\
-Integrity check failed for the downloaded ${packageName(target)} binary.
+Integrity check failed for the downloaded ${packageName(target)}/${name} binary.
   Expected sha256: ${expected}
   Actual sha256:   ${actual}`,
     );
@@ -221,16 +229,7 @@ f(process.argv[1]);
   );
 }
 
-/** Extracts a single file from a gzipped tarball buffer. */
-function extractFileFromTarGzip(buffer: Buffer, subpath: string): Buffer {
-  let tar: Buffer;
-  try {
-    tar = gunzipSync(buffer);
-  } catch (err) {
-    throw new Error(
-      `Invalid gzip data in downloaded tarball: ${err instanceof Error ? err.message : err}`,
-    );
-  }
+function extractFileFromTar(tar: Buffer, subpath: string): Buffer {
   let offset = 0;
   while (offset < tar.length) {
     const name = readTarString(tar, offset, 100);

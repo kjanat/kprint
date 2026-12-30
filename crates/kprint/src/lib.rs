@@ -5,7 +5,6 @@
 #[macro_use]
 extern crate kprint_platform;
 pub mod arg_parser;
-pub mod background;
 pub mod commands;
 pub mod environment;
 pub mod run_cli;

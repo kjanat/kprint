@@ -1,0 +1,16 @@
+[package]
+name                 = "kprint-compiler"
+version              = { workspace = true }
+edition.workspace    = true
+repository.workspace = true
+license.workspace    = true
+publish              = false
+
+[dependencies]
+anyhow                = { workspace = true }
+kprint-plugin-host    = { workspace = true, features = ["compiler"] }
+kprint-process-plugin = { workspace = true }
+tempfile              = { workspace = true }
+
+[target."cfg(unix)".dependencies]
+libc = { workspace = true }

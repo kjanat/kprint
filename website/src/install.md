@@ -50,6 +50,7 @@ layout: layouts/documentation.njk
 - [Cargo](https://doc.rust-lang.org/cargo/) (builds and installs from the [repository](https://github.com/kjanat/kprint) source):
 
   ```sh
+  cargo install --locked --git https://github.com/kjanat/kprint kprint-compiler
   cargo install --locked --git https://github.com/kjanat/kprint kprint --bin kprint
   ```
 

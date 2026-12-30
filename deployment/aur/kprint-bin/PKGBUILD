@@ -22,6 +22,7 @@ sha256sums_aarch64=('78be7c4abd67d37ab27e9cc3e415efb6dcc38f3d3170c17b63fd20ac796
 
 package() {
 	install -Dm0755 kprint "${pkgdir}/usr/bin/kprint"
+	install -Dm0755 kprint-compiler "${pkgdir}/usr/bin/kprint-compiler"
 	# for what calls dprint
 	ln -s kprint "${pkgdir}/usr/bin/dprint"
 	install -Dm0644 "LICENSE-${_tag}" "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE"

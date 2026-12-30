@@ -1,55 +1,12 @@
 use anyhow::Result;
 
+use super::compile_worker::WasmSetupStep;
 use super::create_identity_import_object;
 use super::create_wasm_plugin_instance;
 use super::instance::WasmHostState;
 use super::load_instance::WasmModuleCreator;
 use super::load_instance::load_instance;
 use crate::plugins::CompilationResult;
-
-/// A step of setting up a wasm plugin. Reported as each one starts so a setup
-/// that stalls can say where it stalled (compiling, or running plugin code).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum WasmSetupStep {
-  /// Compiling the wasm module to native code (Cranelift).
-  Compile,
-  /// Serializing the native code for the plugin cache.
-  Serialize,
-  /// Instantiating the module, which runs its start function (plugin code).
-  Instantiate,
-  /// Calling the plugin to get its plugin info (plugin code).
-  PluginInfo,
-}
-
-impl WasmSetupStep {
-  pub fn as_u8(self) -> u8 {
-    match self {
-      WasmSetupStep::Compile => 0,
-      WasmSetupStep::Serialize => 1,
-      WasmSetupStep::Instantiate => 2,
-      WasmSetupStep::PluginInfo => 3,
-    }
-  }
-
-  pub fn from_u8(value: u8) -> Option<Self> {
-    match value {
-      0 => Some(WasmSetupStep::Compile),
-      1 => Some(WasmSetupStep::Serialize),
-      2 => Some(WasmSetupStep::Instantiate),
-      3 => Some(WasmSetupStep::PluginInfo),
-      _ => None,
-    }
-  }
-
-  pub fn description(self) -> &'static str {
-    match self {
-      WasmSetupStep::Compile => "compiling",
-      WasmSetupStep::Serialize => "serializing the compiled module",
-      WasmSetupStep::Instantiate => "instantiating the module",
-      WasmSetupStep::PluginInfo => "getting the plugin info",
-    }
-  }
-}
 
 /// A single-threaded compiler for cache warming. It never instantiates the plugin.
 pub struct SerialWasmCompiler(WasmModuleCreator);

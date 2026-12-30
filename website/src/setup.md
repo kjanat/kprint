@@ -150,9 +150,13 @@ Finding the files to format doesn't use these threads. kprint scans directories 
 
 ## Compiling Wasm Plugins
 
+Release packages install `kprint` and `kprint-compiler` together. Keep them in the same directory when copying a release by hand. Only the companion links the Cranelift compiler. kprint asks it for the host compatibility key once per process so native artifacts stay specific to the CPU and compiler settings.
+
+When building from a checkout, run `cargo build --release -p kprint-compiler` and `cargo build --release -p kprint` separately. Building both packages in one Cargo invocation combines their features.
+
 When a Wasm plugin has cached native code, kprint uses it. On a cold cache, `fmt` and `check` estimate how long each plugin would spend interpreting the files that need formatting. They skip files already covered by the incremental cache.
 
-For large workloads, kprint can compile a plugin before it formats. For smaller workloads, kprint interprets the files and asks a detached worker to compile the plugins in the background. The command exits as soon as formatting finishes. An immediate rerun can still interpret plugins while the worker is busy. Later runs use each native module as soon as it is in the cache.
+For large workloads, kprint can compile a plugin before it formats. For smaller workloads, kprint interprets the files and asks a detached worker to compile the plugins in the background. The command exits as soon as formatting finishes. An immediate rerun can still interpret plugins while the worker is busy. If interpretation takes longer than expected, kprint checks for a completed module during the run and can request another compile if the worker was busy. Later runs reuse completed native modules.
 
 The worker runs at low priority and compiles one plugin at a time on a single compiler thread. One worker can run per user cache location, shared across projects and `KPRINT_CACHE_DIR` overrides. When it is busy, other commands skip their requests and can try again next run. It only reads cached Wasm modules up to 32 MiB and never executes plugin code. A watchdog stops the entire batch after 60 seconds. A smaller positive `KPRINT_WASM_COMPILE_TIMEOUT` shortens this limit. Formatting still works if a worker fails or times out.
 
@@ -168,11 +172,11 @@ For foreground compilation, kprint uses a separate process that it watches while
 
 Each attempt also has a time limit however much CPU time it gets, of twice the CPU time all its steps may use, and the compile as a whole (waiting for a free compile process, the attempts and the retries) has twice that, after which kprint gives up on the plugin. The limits grow with the plugin's size, up to 10 minutes in all: the largest plugins compile in about 13 seconds on one thread, so a compile that takes longer than that is stuck rather than large. If a module genuinely needs longer, set `KPRINT_WASM_COMPILE_TIMEOUT` to the number of seconds it may take in all (ex. `KPRINT_WASM_COMPILE_TIMEOUT=1800`), which also works to give it less. A compile is stopped as soon as nothing waits for it anymore.
 
-When kprint can't start that process (ex. it can't find its own executable, or the operating system refuses to [contain](#child-processes) the process), compiling the plugin fails rather than happening in the kprint process, where nothing could stop it.
+When kprint can't start that process (ex. it can't find the matching `kprint-compiler` beside the CLI, or the operating system refuses to [contain](#child-processes) the process), compiling the plugin fails rather than happening in the kprint process, where nothing could stop it.
 
 Process plugins are watched the same way while they start: one that hasn't reported its plugin info within 20 seconds is killed and started once more.
 
-To compile Wasm plugins inside the kprint process instead, without this supervision, set `KPRINT_WASM_COMPILE_WORKER=0`. A compile that hangs then hangs kprint.
+Release builds always supervise foreground compilation. The legacy `KPRINT_WASM_COMPILE_WORKER=0` option only applies to custom builds with the `kprint-plugin-host/compiler` feature enabled.
 
 ## Child Processes
 

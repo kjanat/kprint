@@ -1642,7 +1642,6 @@ dependencies = [
  "crossterm",
  "deno_semver",
  "deno_terminal",
- "dirs",
  "fujo",
  "git-remote-refs",
  "indexmap",
@@ -1661,7 +1660,6 @@ dependencies = [
  "kprint-process-plugin",
  "kprint-test-support",
  "kprint-wasm-plugin",
- "libc",
  "once_cell",
  "parking_lot 0.13.0",
  "percent-encoding",
@@ -1697,6 +1695,17 @@ version = "0.72.0"
 dependencies = [
  "crossbeam-channel",
  "kprint-async-runtime",
+]
+
+[[package]]
+name = "kprint-compiler"
+version = "0.72.0"
+dependencies = [
+ "anyhow",
+ "kprint-plugin-host",
+ "kprint-process-plugin",
+ "libc",
+ "tempfile",
 ]
 
 [[package]]
@@ -1951,6 +1960,7 @@ version = "0.72.0"
 dependencies = [
  "anyhow",
  "deno_semver",
+ "dirs",
  "flate2",
  "futures",
  "indexmap",

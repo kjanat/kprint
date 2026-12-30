@@ -129,6 +129,10 @@ pub async fn upgrade<TEnvironment: Environment>(environment: &TEnvironment) -> R
 fn try_upgrade(exe_path: &Path, zip_bytes: &[u8], permissions: FilePermissions, environment: &impl Environment) -> Result<()> {
   try_kill_other_dprint_processes(environment);
   let exe_dir = exe_path.parent().unwrap();
+  let companion = kprint_plugin_host::background::compiler_path(exe_path);
+  if environment.path_exists(&companion) {
+    environment.remove_file(&companion)?;
+  }
   extract_zip("Extracting zip...", zip_bytes, exe_dir, environment)?;
   // the zip has kprint, which replaces the executable whatever it's named
   // (ex. a dprint from before the rename)
@@ -136,6 +140,7 @@ fn try_upgrade(exe_path: &Path, zip_bytes: &[u8], permissions: FilePermissions, 
   if extracted != exe_path {
     environment.rename(&extracted, exe_path)?;
   }
+  environment.set_file_permissions(&companion, permissions.clone())?;
   environment.set_file_permissions(exe_path, permissions)?;
   validate_executable(exe_path).context("Error validating new executable.")?;
   Ok(())

@@ -149,7 +149,7 @@ await $`mkdir -p ${dprintDir} ${scopeDir}`;
   rootDir.join("LICENSE").copyFileSync(dprintDir.join("LICENSE"));
   dprintDir.join("README.md").writeTextSync(mainReadme(repositoryUrl));
   // ensure the test files don't get published
-  dprintDir.join(".npmignore").writeTextSync("kprint\nkprint.exe\n");
+  dprintDir.join(".npmignore").writeTextSync("kprint\nkprint.exe\nkprint-compiler\nkprint-compiler.exe\n");
 
   // setup each binary package
   const executableHashes: Record<string, string> = {};
@@ -172,13 +172,11 @@ await $`mkdir -p ${dprintDir} ${scopeDir}`;
     zipPath.removeSync();
     rootDir.join("LICENSE").copyFileSync(pkgDir.join("LICENSE"));
 
-    // record the executable's hash so the dprint package can verify it when
-    // downloading the binary as a fallback (e.g. for `npm install --omit=optional`)
-    const executableName = pkg.os === "win32" ? "kprint.exe" : "kprint";
-    executableHashes[pkgName] = await sha256Hex(
-      pkgDir.join(executableName).toString(),
-    );
-
+    // Verify both files when the optional dependency must be downloaded directly.
+    for (const binary of ["kprint", "kprint-compiler"]) {
+      const name = pkg.os === "win32" ? `${binary}.exe` : binary;
+      executableHashes[`${pkgName}/${name}`] = await sha256Hex(pkgDir.join(name).toString());
+    }
     // create the package.json and readme
     pkgDir
       .join("README.md")
@@ -287,12 +285,13 @@ Install ${mainPackage} for the other commands (\`kprint check\`, \`kprint init\`
   });
 
   const dprintExe = Deno.build.os === "windows" ? "kprint.exe" : "kprint";
+  const compilerExe = Deno.build.os === "windows" ? "kprint-compiler.exe" : "kprint-compiler";
   await $`npm install`.cwd(dprintDir);
 
   // ensure the post-install script adds the executable to the dprint package,
   // which is necessary for faster caching and to ensure the vscode extension
   // picks it up
-  if (!dprintDir.join(dprintExe).existsSync()) {
+  if (!dprintDir.join(dprintExe).existsSync() || !dprintDir.join(compilerExe).existsSync()) {
     throw new Error("kprint executable did not exist after post install");
   }
 
@@ -304,11 +303,11 @@ Install ${mainPackage} for the other commands (\`kprint check\`, \`kprint init\`
   }
 
   // run once after post install created dprint, once with a simulated readonly file system, once creating the cache and once with
-  await $`node bin.cjs -v && rm ${dprintExe} && KPRINT_SIMULATED_READONLY_FILE_SYSTEM=1 node bin.cjs -v && node bin.cjs -v && node bin.cjs -v`.cwd(
+  await $`node bin.cjs -v && rm ${compilerExe} && KPRINT_SIMULATED_READONLY_FILE_SYSTEM=1 node bin.cjs -v && node bin.cjs -v && node bin.cjs -v`.cwd(
     dprintDir,
   );
 
-  if (!dprintDir.join(dprintExe).existsSync()) {
+  if (!dprintDir.join(dprintExe).existsSync() || !dprintDir.join(compilerExe).existsSync()) {
     throw new Error(
       "kprint executable did not exist when lazily initialized",
     );
@@ -329,7 +328,7 @@ if (args.pack != null) {
     { dir: fmtDir, executable: false },
   ];
   for (const [index, { dir, executable }] of directories.entries()) {
-    if (executable) await $`chmod +x ${dir.join("kprint")}`;
+    if (executable) await $`chmod +x ${dir.join("kprint")} ${dir.join("kprint-compiler")}`;
     const packed = await $`npm pack ${dir} --ignore-scripts --json --pack-destination ${packDir}`.json<unknown>();
     const filename = packedFilename(packed, dir.toString());
     const name = orderedName(index, filename);

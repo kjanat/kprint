@@ -20,11 +20,14 @@ pub use wasm::WASM_PLUGIN_THREAD_STACK_SIZE;
 pub use wasm::COMPILE_WORKER_ARG as WASM_COMPILE_WORKER_ARG;
 pub use wasm::CompileControl as WasmCompileControl;
 pub use wasm::FormatEngine;
+#[cfg(feature = "compiler")]
 pub use wasm::SerialWasmCompiler;
 pub(super) use wasm::WasmModuleCreator;
+#[cfg(feature = "compiler")]
 pub use wasm::compile as compile_wasm;
 pub use wasm::compile_supervised as compile_wasm_supervised;
 pub use wasm::precompile_compatibility_hash as wasm_precompile_compatibility_hash;
+#[cfg(feature = "compiler")]
 pub use wasm::run_compile_worker as run_wasm_compile_worker;
 
 pub use process::get_os_path as get_process_plugin_os_path;

@@ -187,7 +187,37 @@ pub fn to_unix_millis(time: SystemTime) -> u64 {
   time.duration_since(SystemTime::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
 }
 
+pub fn native_wasm_cache_key(environment: &impl crate::environment::SystemEnvironment) -> String {
+  use crate::utils::FastInsecureHasher;
+  use std::hash::Hash;
+  let cpu = environment.cpu_arch();
+  let mut hash = FastInsecureHasher::default();
+  // wasmtime tunes native code to the host CPU features and refuses to
+  // deserialize an artifact compiled for incompatible ones (the caller then
+  // recompiles), so include what it checks in the key. that way artifacts for
+  // different CPUs get distinct cache entries and coexist in a cache directory
+  // shared across machines, such as one restored from a CI cache, rather than
+  // each machine overwriting the other's. the rustc version is hashed too
+  // because deserialization can break across a rust upgrade.
+  // https://github.com/dprint/dprint/issues/735
+  env!("RUSTC_VERSION_TEXT").hash(&mut hash);
+  super::wasm_precompile_compatibility_hash().hash(&mut hash);
+  format!("{}-{}", cpu, hash.finish())
+}
+
+#[cfg(feature = "compiler")]
+pub fn native_plugin_cache_dir() -> Result<PathBuf> {
+  use crate::environment::HeadlessServices;
+  use crate::environment::NativeEnvironment;
+  let env = NativeEnvironment::new(HeadlessServices, env!("CARGO_PKG_VERSION"))?;
+  Ok(plugins_dir_for_key(&env, &native_wasm_cache_key(&env)))
+}
+
 pub fn plugins_dir(environment: &impl Environment) -> PathBuf {
+  plugins_dir_for_key(environment, &environment.wasm_cache_key())
+}
+
+fn plugins_dir_for_key(environment: &impl Environment, key: &str) -> PathBuf {
   environment
     .get_cache_dir()
     .join("plugins")
@@ -198,7 +228,7 @@ pub fn plugins_dir(environment: &impl Environment) -> PathBuf {
       cache_path_component(&environment.cpu_arch())
     ))
     .join(format!("wasmtime-{WASM_CACHE_VERSION}"))
-    .join(cache_path_component(&environment.wasm_cache_key()))
+    .join(cache_path_component(key))
 }
 
 /// Where a Wasm plugin's module is kept. Each build of the plugin (by the
