@@ -112,10 +112,14 @@ winapi                    = "0.3"
 winreg                    = "0.56"
 zip                       = "9.0"
 
+[profile.release]
+strip = "symbols"
+
 # Build release with debug symbols: cargo build --profile=release-with-debug
 [profile.release-with-debug]
 inherits = "release"
 debug    = true
+strip    = "none"
 
 [patch.crates-io]
 # unreleased fixes on top of 0.6.1
