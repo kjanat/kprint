@@ -458,10 +458,31 @@ pub struct InitializedWasmPlugin<TEnvironment: Environment> {
   environment: TEnvironment,
 }
 
-#[derive(Default)]
+#[derive(Clone, Copy, Default)]
 struct Run {
   rate: FormatRate,
+  startup: FormatRate,
   calls: u64,
+}
+
+impl Run {
+  fn record(&mut self, sample: FormatRate, first_on_instance: bool) {
+    self.calls += 1;
+    self.rate.record(sample);
+    if first_on_instance {
+      self.startup.record(sample);
+    }
+  }
+
+  /// Wasmi lazily translates functions on the first call of each instance.
+  /// That work is sunk. Count the bytes as progress without projecting
+  /// translation overhead onto every remaining file.
+  fn steady_rate(&self) -> FormatRate {
+    FormatRate {
+      bytes: self.rate.bytes.saturating_sub(self.startup.bytes),
+      nanos: self.rate.nanos.saturating_sub(self.startup.nanos),
+    }
+  }
 }
 
 impl<TEnvironment: Environment> Drop for InitializedWasmPlugin<TEnvironment> {
@@ -707,6 +728,7 @@ impl<TEnvironment: Environment> InitializedWasmPlugin<TEnvironment> {
           return; // quit
         }
       };
+      let mut first_on_instance = true;
       while let Ok(message) = rx.recv() {
         let (request, response) = match message {
           WasmPluginRequest::Format(request, response) => (request, response),
@@ -739,12 +761,14 @@ impl<TEnvironment: Environment> InitializedWasmPlugin<TEnvironment> {
               (start.elapsed().as_nanos() as u64).saturating_sub(host_format)
             }
           };
-          let mut run = run.lock();
-          run.calls += 1;
-          run.rate.record(FormatRate {
-            bytes: request.file_bytes.len() as u64,
-            nanos,
-          });
+          run.lock().record(
+            FormatRate {
+              bytes: request.file_bytes.len() as u64,
+              nanos,
+            },
+            first_on_instance,
+          );
+          first_on_instance = false;
         }
         if response.send(result).is_err() {
           break; // disconnected
@@ -808,7 +832,7 @@ impl<TEnvironment: Environment> InitializedWasmPlugin<TEnvironment> {
     if self.adaptive_compile.get().is_some() || self.formatting.has_native_code() {
       return;
     }
-    let interpreted = self.interpreted.lock().rate;
+    let interpreted = *self.interpreted.lock();
     let pays_off = match choice {
       Some(choice) => {
         let compiler_threads = match choice.promotion {
@@ -825,14 +849,14 @@ impl<TEnvironment: Environment> InitializedWasmPlugin<TEnvironment> {
         let formatters = self.instance_senders.borrow().len().max(1);
         self.formatting.costs().compiling_pays_off(
           module.wasm_len() as u64,
-          choice.bytes_to_format.saturating_sub(interpreted.bytes),
-          &interpreted,
+          choice.bytes_to_format.saturating_sub(interpreted.rate.bytes),
+          &interpreted.steady_rate(),
           formatters,
           compiler_threads,
         )
       }
       // Editors have no file list. Use the time spent interpreting instead.
-      None => Duration::from_nanos(interpreted.nanos) >= self.compile_after,
+      None => Duration::from_nanos(interpreted.rate.nanos) >= self.compile_after,
     };
     if !pays_off {
       return;
@@ -847,7 +871,7 @@ impl<TEnvironment: Environment> InitializedWasmPlugin<TEnvironment> {
         self.environment,
         "Compiling {} while formatting after {} interpreted bytes",
         self.info.name,
-        interpreted.bytes
+        interpreted.rate.bytes
       );
       let native = self.formatting.native.clone();
       let environment = self.environment.clone();
@@ -1033,6 +1057,27 @@ mod test {
       nanos: 10_000_000_000,
     };
     plugin
+  }
+
+  #[test]
+  fn startup_on_each_instance_counts_as_progress_but_does_not_inflate_the_rate() {
+    let mut run = Run::default();
+    for _ in 0..3 {
+      run.record(FormatRate { bytes: 400, nanos: 30_000_000 }, true);
+      run.record(
+        FormatRate {
+          bytes: 32_000,
+          nanos: 64_000_000,
+        },
+        false,
+      );
+    }
+    assert_eq!(run.calls, 6);
+    assert_eq!(run.rate.bytes, 97_200);
+    assert_eq!(run.steady_rate().nanos_per_byte(), Some(2000));
+    let costs = engine_choice::Costs::default();
+    assert!(costs.compiling_pays_off(3_600_000, 2_300_000, &run.rate, 3, 4));
+    assert!(!costs.compiling_pays_off(3_600_000, 2_300_000, &run.steady_rate(), 3, 4));
   }
 
   #[tokio::test]
