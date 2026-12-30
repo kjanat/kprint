@@ -28,7 +28,7 @@ interface Meta {
   shas: Record<Build, string>;
   discovery: Record<Build, string>;
   files: number;
-  expanded?: { edits: number; large: number; cargo: number; rustChanges: number; rustfmt: string; cargoSha: string };
+  expanded?: { edits: number; large: number; cargo: number; rustChanges: number; rustfmt: string; execVersion?: string; cargoSha: string };
   git: string;
   plugins: string[];
 }
@@ -112,22 +112,18 @@ async function bench(corpus: string, results: string, builds: string, pull: numb
   const work = await mkdtemp(join(tmpdir(), "dprint-bench-"));
   try {
     // Stage plugins once so cold-cache timings exclude network transfers.
-    async function stageConfig(directory: string, fixture: string) {
-      const settings = JSON.parse(await readFile(join(corpus, ".github/bench", fixture), "utf8"));
-      const files: string[] = [];
-      for (const url of settings.plugins as string[]) {
-        const response = await fetch(url);
-        if (!response.ok) throw new Error(`Downloading ${url} failed with HTTP ${response.status}`);
-        const file = basename(new URL(url).pathname);
-        await writeFile(join(work, file), new Uint8Array(await response.arrayBuffer()));
-        files.push(file);
-      }
-      settings.plugins = files.map((file) => join(work, file));
-      await writeFile(join(directory, "dprint.json"), JSON.stringify(settings, null, 2) + "\n");
-      return files;
-    }
-    const plugins = await stageConfig(corpus, "dprint.json.fixture");
     const config = join(corpus, "dprint.json");
+    const settings = JSON.parse(await readFile(join(corpus, ".github/bench/dprint.json.fixture"), "utf8"));
+    const plugins: string[] = [];
+    for (const url of settings.plugins as string[]) {
+      const response = await fetch(url);
+      if (!response.ok) throw new Error(`Downloading ${url} failed with HTTP ${response.status}`);
+      const file = basename(new URL(url).pathname);
+      await writeFile(join(work, file), new Uint8Array(await response.arrayBuffer()));
+      plugins.push(file);
+    }
+    settings.plugins = plugins.map((file) => join(work, file));
+    await writeFile(config, JSON.stringify(settings, null, 2) + "\n");
     // The corpus ships a nested kprint.toml that upstream dprint cannot read.
     const invocation = (name: Name, action: string, cwd: string, group: string, full = false) => [
       `${name === "official" ? "DPRINT_CACHE_DIR" : "KPRINT_CACHE_DIR"}=${join(work, `cache-${group}-${name}`)}`,
@@ -188,10 +184,12 @@ async function bench(corpus: string, results: string, builds: string, pull: numb
     run("git", ["init", "-q", cargo]);
     run("git", ["fetch", "--depth=1", "--no-tags", "https://github.com/rust-lang/cargo.git", CARGO_SHA], cargo);
     run("git", ["checkout", "--detach", CARGO_SHA], cargo);
-    await stageConfig(cargo, "cargo/dprint.json.fixture");
-    for (const file of ["kprint.toml", "rust-toolchain.toml", "rustfmt.toml"]) {
+    for (const file of ["kprint.toml", "dprint.json", "rust-toolchain.toml", "rustfmt.toml"]) {
       await copyFile(join(corpus, ".github/bench/cargo", file + ".fixture"), join(cargo, file));
     }
+    run("env", [`DPRINT_CACHE_DIR=${join(work, "cache-cargo-official")}`, binary("official"), "add", "exec"], cargo);
+    const [execPlugin] = JSON.parse(await readFile(join(cargo, "dprint.json"), "utf8")).plugins;
+    const execVersion = execPlugin.match(/exec[@-]([0-9.]+)(?:\.json|\/)/)?.[1];
     const rustfmt = capture("rustfmt", ["--version"], cargo);
     if (rustfmt.status !== 0 || !rustfmt.stdout.includes("nightly")) throw new Error("Expected nightly rustfmt: " + rustfmt.stderr);
     const cargoFiles = verifyFiles(cargo, "cargo");
@@ -267,6 +265,7 @@ async function bench(corpus: string, results: string, builds: string, pull: numb
         cargo: cargoFiles.length,
         rustChanges: rustChanges.stdout.split("\0").filter(Boolean).length,
         rustfmt: rustfmt.stdout.trim(),
+        execVersion,
         cargoSha: CARGO_SHA,
       },
       git: capture("git", ["--version"]).stdout.trim(),
@@ -552,7 +551,9 @@ async function render(results: string): Promise<string> {
         "",
         `The changed run appends blank lines to ${meta.expanded.edits} files before each sample. The large run checks ${meta.expanded.large} files. Native forces compiled plugins for kprint only, in separate caches.`,
         "",
-        `[Cargo](https://github.com/rust-lang/cargo/commit/${meta.expanded.cargoSha}) · ${meta.expanded.cargo} Rust files, ${meta.expanded.rustChanges} rewritten · ${meta.expanded.rustfmt}. Built-in exec vs dprint-plugin-exec 0.9.2, incremental off. Input restoration and output verification are untimed.`,
+        `[Cargo](https://github.com/rust-lang/cargo/commit/${meta.expanded.cargoSha}) · ${meta.expanded.cargo} Rust files, ${meta.expanded.rustChanges} rewritten · ${meta.expanded.rustfmt}. Built-in exec vs dprint-plugin-exec${
+          meta.expanded.execVersion ? " " + meta.expanded.execVersion : ""
+        }, incremental off. Input restoration and output verification are untimed.`,
         "",
       ]
       : []),
