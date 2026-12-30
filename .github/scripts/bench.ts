@@ -1,7 +1,7 @@
 #!/usr/bin/env node
-import { spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { chmod, copyFile, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { chmod, copyFile, mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import type { AsyncFunctionArguments } from "@actions/github-script";
@@ -104,9 +104,15 @@ function quote(value: string): string {
 }
 
 async function bench(corpus: string, results: string, builds: string, pull: number): Promise<void> {
-  const binary = (name: Name) => join(builds, `dprint-${name}`, "dprint");
-  const hyperfine = join(builds, "hyperfine");
-  for (const file of [...NAMES.map(binary), hyperfine]) await chmod(file, 0o755);
+  // Both dprint wrappers on PATH launch kprint. Resolve upstream once before timing.
+  const official = await realpath(
+    execFileSync("mise", ["which", "dprint"], {
+      encoding: "utf8",
+      env: { ...process.env, MISE_CONFIG_FILE: join(corpus, "mise.toml") },
+    }).trim(),
+  );
+  const binary = (name: Name) => name === "official" ? official : join(builds, `dprint-${name}`, "dprint");
+  for (const name of ["master", "pr"] as const) await chmod(binary(name), 0o755);
   await mkdir(results, { recursive: true });
   const work = await mkdtemp(join(tmpdir(), "dprint-bench-"));
   try {
@@ -242,7 +248,7 @@ async function bench(corpus: string, results: string, builds: string, pull: numb
           if (scenario.cold) args.push("--prepare", command(name, "clear-cache"));
           args.push(command(name, scenario.subcommand));
         }
-        run(hyperfine, args, cwd);
+        run("hyperfine", args, cwd);
       }
     }
 

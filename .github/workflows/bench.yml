@@ -130,11 +130,6 @@ jobs:
         with:
           working_directory: corpus/.github/bench/cargo
           install_args: dprint hyperfine rust
-      - name: Stage published dprint and hyperfine
-        run: |
-          mkdir -p builds/dprint-official
-          cp "$(mise -C corpus/.github/bench/cargo which dprint)" builds/dprint-official/dprint
-          cp "$(mise -C corpus/.github/bench/cargo which hyperfine)" builds/hyperfine
       - name: Benchmark
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:
