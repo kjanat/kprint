@@ -331,14 +331,7 @@ impl<TEnvironment: Environment> Plugin for WasmPlugin<TEnvironment> {
     let warm = detached && (rates.interpreted.bytes > 0 || explicit);
     choice.promotion = Some(if warm {
       Promotion::Detached
-    } else if !detached
-      && !explicit
-      && full_run
-      && crate::background::in_ci(|key| self.environment.env_var(key))
-      && self
-        .environment
-        .fs_metadata(&self.wasm_module_path)
-        .is_ok_and(|metadata| self.formatting.costs().repeated_work(metadata.len(), choice.bytes_to_format))
+    } else if !detached && !explicit && full_run && rates.repeated_work(choice.bytes_to_format) && crate::background::in_ci(|key| self.environment.env_var(key))
     {
       // CI cannot rely on a detached worker surviving the step. Use a
       // spare slot only when a full workload has actually recurred.

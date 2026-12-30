@@ -321,6 +321,44 @@ pub(crate) fn has_merge_conflict(bytes: &[u8]) -> bool {
   false
 }
 
+type FileInput = std::io::Result<(Vec<u8>, bool)>;
+
+fn read_input(environment: &impl Environment, path: &Path) -> FileInput {
+  let text = environment.read_file_bytes(path)?;
+  let conflict = has_merge_conflict(&text);
+  Ok((text, conflict))
+}
+
+/// Read a small window on one blocking thread. A slow or oversized file
+/// shouldn't require buffering an entire group. Closing the remaining
+/// senders leaves those paths to the ordinary on-demand reader.
+fn prefetch_inputs(environment: impl Environment, paths: &[PathBuf]) -> std::collections::VecDeque<tokio::sync::oneshot::Receiver<FileInput>> {
+  let (senders, receivers): (Vec<_>, _) = paths
+    .iter()
+    .take(16)
+    .map(|path| {
+      let (tx, rx) = tokio::sync::oneshot::channel();
+      ((path.clone(), tx), rx)
+    })
+    .unzip();
+  kprint_async_runtime::spawn_blocking(move || {
+    let mut buffered = 0;
+    for (path, sender) in senders {
+      if sender.is_closed() {
+        break;
+      }
+      let input = read_input(&environment, &path);
+      if let Ok((text, _)) = &input {
+        buffered += text.len();
+      }
+      if sender.send(input).is_err() || buffered >= 256 * 1024 {
+        break;
+      }
+    }
+  });
+  receivers
+}
+
 /// How many files are checked against the incremental file at a time.
 const INCREMENTAL_CHECK_CHUNK_LEN: usize = if cfg!(test) { 3 } else { 4096 };
 
@@ -454,11 +492,18 @@ where
             }
             None => chunk,
           };
-          for file_path in file_paths.into_iter() {
+          let mut file_paths = file_paths.into_iter();
+          let mut prefetched = std::collections::VecDeque::new();
+          while !file_paths.as_slice().is_empty() {
             let permit = match task_work.semaphore.acquire().await {
               Ok(permit) => permit,
               Err(_) => return, // semaphore was closed, so stop working
             };
+            if native_only && incremental_file.is_none() && prefetched.is_empty() && file_paths.len() > 1 {
+              prefetched = prefetch_inputs(environment.clone(), file_paths.as_slice());
+            }
+            let input = prefetched.pop_front();
+            let file_path = file_paths.next().unwrap();
             let semaphore = task_work.semaphore.clone();
             let environment = environment.clone();
             let f = f.clone();
@@ -500,6 +545,7 @@ where
                 plugins,
                 &error_logger,
                 file_path.clone(),
+                input,
                 ensure_stable_format,
                 line_ranges.get(&file_path).map(Vec::as_slice).unwrap_or_default(),
                 &stage,
@@ -644,6 +690,7 @@ where
     group_plugins: Rc<GroupPlugins>,
     error_logger: &ErrorCountLogger<TEnvironment>,
     file_path: PathBuf,
+    input: Option<tokio::sync::oneshot::Receiver<FileInput>>,
     ensure_stable_format: EnsureStableFormat,
     line_ranges: &[LineRange],
     stage: &Rc<RefCell<FormatStage>>,
@@ -652,12 +699,15 @@ where
   where
     F: Fn(PathBuf, Vec<u8>, Option<Vec<u8>>, Instant, TEnvironment) -> Result<(), RunForFilePathError> + 'static + Clone + Send + Sync,
   {
-    let (file_path, file_text, conflict, environment) = kprint_async_runtime::spawn_blocking(move || {
-      let file_text = environment.read_file_bytes(&file_path)?;
-      let conflict = has_merge_conflict(&file_text);
-      Ok::<_, std::io::Error>((file_path, file_text, conflict, environment))
-    })
-    .await??;
+    let (file_text, conflict) = if let Some(input) = input
+      && let Ok(result) = input.await
+    {
+      result?
+    } else {
+      let environment = environment.clone();
+      let path = file_path.clone();
+      kprint_async_runtime::spawn_blocking(move || read_input(&environment, &path)).await??
+    };
 
     if conflict {
       log_warn!(environment, "Skipping {} due to unresolved merge conflicts.", file_path.display());
@@ -1092,6 +1142,24 @@ mod test {
 
   use super::*;
   use crate::utils::Semaphore;
+
+  #[tokio::test]
+  async fn prefetched_inputs_keep_errors_and_conflicts_with_their_paths() {
+    use crate::environment::FileSystemEnvironment;
+    use crate::environment::TestEnvironment;
+    let environment = TestEnvironment::new();
+    environment.write_file("/conflict", "<<<<<<< ours\na\n=======\nb\n>>>>>>> theirs").unwrap();
+    environment.write_file("/large", &"a".repeat(256 * 1024)).unwrap();
+    environment.write_file("/last", "last").unwrap();
+    let paths = ["/missing", "/conflict", "/large", "/last"].map(PathBuf::from);
+    let mut inputs = prefetch_inputs(environment.clone(), &paths);
+    assert!(inputs.pop_front().unwrap().await.unwrap().is_err());
+    assert!(inputs.pop_front().unwrap().await.unwrap().unwrap().1);
+    assert_eq!(inputs.pop_front().unwrap().await.unwrap().unwrap().0.len(), 256 * 1024);
+    // The byte limit leaves this file for the ordinary reader.
+    assert!(inputs.pop_front().unwrap().await.is_err());
+    assert_eq!(read_input(&environment, &paths[3]).unwrap(), (b"last".to_vec(), false));
+  }
 
   #[test]
   fn detects_complete_conflicts_including_diff3_and_custom_sizes() {

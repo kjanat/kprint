@@ -90,18 +90,6 @@ impl Costs {
     }
   }
 
-  /// CI has no detached worker by default. Once a full workload repeats,
-  /// allow a spare slot only if the compiler can pay for itself within
-  /// three comparable runs. Cap the forecast by both observed and current
-  /// work so neither a tiny follow-up nor a tiny previous run qualifies.
-  pub fn repeated_work(&self, module_len: u64, bytes: u64) -> bool {
-    let Some(rate) = self.rates.interpreted.nanos_per_byte() else {
-      return false;
-    };
-    let recurring_bytes = bytes.min(self.rates.interpreted.bytes);
-    self.saves_time(module_len, recurring_bytes.saturating_mul(3), rate)
-  }
-
   /// While the compiler runs, the interpreter keeps consuming the input.
   /// With F active formatter threads and C compiler threads sharing CPU
   /// time, F/C units of interpreting finish per unit of compilation. Only
@@ -136,6 +124,22 @@ pub struct Rates {
   pub native: FormatRate,
   #[serde(default)]
   machine: Option<u64>,
+}
+
+impl Rates {
+  /// With no incremental cache, each full check repeats the formatter work.
+  /// Require two substantial batches, even if a single one is too small to
+  /// estimate throughput. Never credit more than the smaller batch twice.
+  pub fn repeated_work(&self, bytes: u64) -> bool {
+    let repeated = bytes.min(self.interpreted.bytes);
+    if repeated < FormatRate::MIN_BYTES / 2 {
+      return false;
+    }
+    match (self.interpreted.nanos_per_byte(), self.native.nanos_per_byte()) {
+      (Some(interpreted), Some(native)) => native < interpreted,
+      _ => true,
+    }
+  }
 }
 
 fn machine() -> u64 {
@@ -321,24 +325,28 @@ mod test {
   }
 
   #[test]
-  fn repeated_work_is_bounded_by_compiler_cost_and_both_batch_sizes() {
+  fn repeated_full_checks_need_substantial_work_in_both_batches() {
     let mut costs = Costs::default();
-    assert!(!costs.repeated_work(4 * MB, MB));
+    assert!(!costs.rates.repeated_work(MB));
     costs.rates.interpreted = FormatRate { bytes: 100, nanos: 100_000 };
-    assert!(!costs.repeated_work(4 * MB, MB));
+    assert!(!costs.rates.repeated_work(MB));
     costs.rates.interpreted = FormatRate {
-      bytes: 2 * MB,
-      nanos: 2 * MB * 1200,
+      bytes: 48 * 1024,
+      nanos: 30_000_000,
     };
-    assert!(!costs.repeated_work(4 * MB, 0));
-    assert!(!costs.repeated_work(4 * MB, 200 * 1024));
-    assert_eq!(costs.choose(4 * MB, 2 * MB), FormatEngine::Interpreter);
-    assert!(costs.repeated_work(4 * MB, 2 * MB));
-    costs.compile = Some(1800);
-    assert!(!costs.repeated_work(4 * MB, 2 * MB));
-    costs.compile = None;
-    costs.rates.native = FormatRate { bytes: MB, nanos: MB * 1200 };
-    assert!(!costs.repeated_work(4 * MB, 2 * MB));
+    assert!(!costs.rates.repeated_work(0));
+    assert!(!costs.rates.repeated_work(1024));
+    assert!(costs.rates.repeated_work(48 * 1024));
+    // A large plugin can be worth caching even if three runs wouldn't
+    // recoup its compile cost. Cold selection must remain unchanged.
+    costs.rates.interpreted = FormatRate {
+      bytes: 200 * 1024,
+      nanos: 300_000_000,
+    };
+    assert_eq!(costs.choose(4 * MB, 200 * 1024), FormatEngine::Interpreter);
+    assert!(costs.rates.repeated_work(200 * 1024));
+    costs.rates.native = FormatRate { bytes: MB, nanos: MB * 1600 };
+    assert!(!costs.rates.repeated_work(200 * 1024));
   }
 
   #[test]
