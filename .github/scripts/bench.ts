@@ -55,7 +55,6 @@ const USAGE = `Usage:
 const NAMES: Name[] = ["official", "master", "pr"];
 const MARKER = "<!-- dprint-bench -->";
 const NBSP = " ";
-const CARGO_SHA = "13e182b5a4a472f72a77f4cebfb5cb4c46ff72d7";
 const SCENARIOS = [
   { name: "check-cold", label: "`check`, empty cache", subcommand: "check", cold: true, rounds: 3, hyperfine: ["--runs", "2"] },
   { name: "check-warm", label: "`check`, warm cache", subcommand: "check", cold: false, rounds: 6, hyperfine: ["--warmup", "1", "--runs", "5"] },
@@ -114,14 +113,15 @@ async function bench(corpus: string, results: string, builds: string, pull: numb
     // Stage plugins once so cold-cache timings exclude network transfers.
     const config = join(corpus, "dprint.json");
     await copyFile(join(corpus, ".github/bench/dprint.json.fixture"), config);
-    run(binary("official"), ["add", "dockerfile", "json", "markdown", "toml", "typescript"], corpus);
+    const staging = join(work, "staging");
+    const names = ["dockerfile", "json", "markdown", "toml", "typescript"];
+    run("env", [`DPRINT_CACHE_DIR=${staging}`, binary("official"), "install", ...names], corpus);
     const settings = JSON.parse(await readFile(config, "utf8"));
-    const plugins = (settings.plugins as string[]).map((spec) => {
-      if (!spec.startsWith("npm:@dprint/")) throw new Error(`Unexpected plugin specifier: ${spec}`);
-      return spec.slice("npm:".length);
-    });
-    run("npm", ["install", "--no-save", "--no-package-lock", "--ignore-scripts", "--no-audit", "--no-fund", ...plugins], work);
-    settings.plugins = plugins.map((spec) => join(work, "node_modules", spec.slice(0, spec.lastIndexOf("@")), "plugin.wasm"));
+    const plugins: string[] = settings.plugins;
+    // Only the original Wasm inputs are shared. Each binary builds its own native artifacts.
+    const wasm = (await readdir(staging, { recursive: true })).filter((file) => file.endsWith(".wasm")).sort();
+    if (wasm.length !== names.length) throw new Error(`Expected ${names.length} Wasm plugins from dprint install, got ${wasm.length}`);
+    settings.plugins = wasm.map((file) => join(staging, file));
     await writeFile(config, JSON.stringify(settings, null, 2) + "\n");
     // The corpus ships a nested kprint.toml that upstream dprint cannot read.
     const invocation = (name: Name, action: string, cwd: string, group: string, full = false) => [
@@ -180,9 +180,9 @@ async function bench(corpus: string, results: string, builds: string, pull: numb
 
     // Keep clones outside the timed checkout, including its Git index.
     const cargo = join(work, "cargo");
-    run("git", ["init", "-q", cargo]);
-    run("git", ["fetch", "--depth=1", "--no-tags", "https://github.com/rust-lang/cargo.git", CARGO_SHA], cargo);
-    run("git", ["checkout", "--detach", CARGO_SHA], cargo);
+    run("git", ["clone", "--depth=1", "--no-tags", "https://github.com/rust-lang/cargo.git", cargo]);
+    const revision = capture("git", ["rev-parse", "HEAD"], cargo);
+    if (revision.status !== 0) throw new Error(`Cannot determine the Cargo revision: ${revision.stderr}`);
     for (const file of ["kprint.toml", "dprint.json", "rust-toolchain.toml", "rustfmt.toml"]) {
       await copyFile(join(corpus, ".github/bench/cargo", file + ".fixture"), join(cargo, file));
     }
@@ -265,7 +265,7 @@ async function bench(corpus: string, results: string, builds: string, pull: numb
         rustChanges: rustChanges.stdout.split("\0").filter(Boolean).length,
         rustfmt: rustfmt.stdout.trim(),
         execVersion,
-        cargoSha: CARGO_SHA,
+        cargoSha: revision.stdout.trim(),
       },
       git: capture("git", ["--version"]).stdout.trim(),
       plugins,
