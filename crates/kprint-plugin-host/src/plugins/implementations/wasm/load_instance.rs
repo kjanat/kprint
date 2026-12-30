@@ -144,7 +144,7 @@ impl Default for WasmModuleCreator {
 
 impl WasmModuleCreator {
   /// Detached workers compile one function at a time without a Rayon pool.
-  pub fn new_serial() -> Self {
+  pub(super) fn new_serial() -> Self {
     Self {
       engine: new_engine(true, false),
     }
@@ -169,7 +169,7 @@ impl WasmModuleCreator {
   }
 
   /// Creates a module from the serialized native artifact produced by `compile`.
-  pub fn create_from_serialized(&self, compiled_module_bytes: &[u8]) -> Result<WasmModule> {
+  pub(crate) fn create_from_serialized(&self, compiled_module_bytes: &[u8]) -> Result<WasmModule> {
     // SAFETY: the bytes are a cwasm artifact this same binary compiled and wrote
     // to our own cache directory; we never deserialize untrusted input. wasmtime
     // additionally rejects an artifact from an incompatible engine/CPU with an
@@ -191,7 +191,7 @@ impl WasmModuleCreator {
   /// only renames a new file over it (the same build compiled again) or
   /// removes it (once another build replaced it), which both leave the
   /// mapped file as it was.
-  pub fn create_from_serialized_file(&self, file_path: &Path) -> Result<WasmModule> {
+  pub(crate) fn create_from_serialized_file(&self, file_path: &Path) -> Result<WasmModule> {
     // SAFETY: see `create_from_serialized`, and the file isn't changed in place
     unsafe {
       match Module::deserialize_file(&self.engine, file_path) {

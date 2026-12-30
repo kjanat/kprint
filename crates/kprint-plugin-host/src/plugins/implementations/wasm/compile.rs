@@ -51,6 +51,22 @@ impl WasmSetupStep {
   }
 }
 
+/// A single-threaded compiler for cache warming. It never instantiates the plugin.
+pub struct SerialWasmCompiler(WasmModuleCreator);
+
+impl Default for SerialWasmCompiler {
+  fn default() -> Self {
+    Self(WasmModuleCreator::new_serial())
+  }
+}
+
+impl SerialWasmCompiler {
+  pub fn compile(&self, wasm_bytes: &[u8]) -> Result<Vec<u8>> {
+    let module = self.0.create_from_wasm_bytes(wasm_bytes)?;
+    Ok(module.inner().serialize()?)
+  }
+}
+
 /// Compiles a Wasm module.
 pub fn compile(wasm_bytes: &[u8]) -> Result<CompilationResult> {
   compile_with_steps(wasm_bytes, true, &mut |_| {})
@@ -98,6 +114,12 @@ pub fn compile_with_steps(wasm_bytes: &[u8], optimize: bool, on_step: &mut dyn F
 #[cfg(test)]
 mod tests {
   use super::*;
+
+  #[test]
+  fn serial_artifacts_load_in_the_foreground_engine() {
+    let bytes = SerialWasmCompiler::default().compile(crate::test_helpers::WASM_PLUGIN_BYTES).unwrap();
+    WasmModuleCreator::default().create_from_serialized(&bytes).unwrap();
+  }
 
   #[test]
   fn reports_instantiation_before_plugin_info_on_retry() {

@@ -13,7 +13,7 @@ use std::time::Duration;
 
 use crate::environment::RealEnvironmentOptions;
 use crate::environment::create_real_environment;
-use crate::plugins::WasmModuleCreator;
+use crate::plugins::SerialWasmCompiler;
 use crate::plugins::plugin_cache_dir;
 use crate::utils::LogLevel;
 use crate::utils::get_sha256_checksum;
@@ -125,9 +125,9 @@ pub fn run() -> ExitCode {
     return ExitCode::SUCCESS;
   }
   let dir = plugin_cache_dir(&environment);
-  let creator = WasmModuleCreator::new_serial();
+  let compiler = SerialWasmCompiler::default();
   for name in std::env::args_os().skip(2) {
-    let _ = warm(&creator, &dir, &name);
+    let _ = warm(&compiler, &dir, &name);
   }
   ExitCode::SUCCESS
 }
@@ -136,7 +136,7 @@ pub fn run() -> ExitCode {
   clippy::disallowed_methods,
   reason = "Detached worker checks real cache files and publishes without replacing a concurrent writer"
 )]
-fn warm(creator: &WasmModuleCreator, dir: &Path, name: &OsStr) -> anyhow::Result<()> {
+fn warm(compiler: &SerialWasmCompiler, dir: &Path, name: &OsStr) -> anyhow::Result<()> {
   // Only accept a single cache filename, never caller-selected output paths.
   let path = Path::new(name);
   if path.file_name() != Some(name) || path.extension() != Some(OsStr::new("wasm")) {
@@ -158,9 +158,16 @@ fn warm(creator: &WasmModuleCreator, dir: &Path, name: &OsStr) -> anyhow::Result
   {
     return Ok(());
   }
-  let module = creator.create_from_wasm_bytes(&bytes)?;
-  let compiled = module.inner().serialize()?;
-  let mut temp = tempfile::NamedTempFile::new_in(dir)?;
+  let compiled = compiler.compile(&bytes)?;
+  let mut builder = tempfile::Builder::new();
+  builder.prefix(".kprint-warm-");
+  #[cfg(unix)]
+  {
+    use std::os::unix::fs::PermissionsExt;
+    // Match foreground cache creation, including the process umask.
+    builder.permissions(std::fs::Permissions::from_mode(0o644));
+  }
+  let mut temp = builder.tempfile_in(dir)?;
   temp.write_all(&compiled)?;
   // Foreground recovery or cache clearing may have won during compilation.
   if source.try_exists()? {
@@ -203,17 +210,32 @@ mod tests {
     let name = format!("plugin-{}.wasm", &get_sha256_checksum(bytes)[..16]);
     let source = dir.path().join(&name);
     let dest = source.with_extension("cwasm");
-    let creator = WasmModuleCreator::new_serial();
+    let compiler = SerialWasmCompiler::default();
     std::fs::write(&source, b"bad input").unwrap();
-    warm(&creator, dir.path(), OsStr::new(&name)).unwrap();
+    warm(&compiler, dir.path(), OsStr::new(&name)).unwrap();
     assert!(!dest.exists());
     std::fs::write(&source, bytes).unwrap();
-    warm(&creator, dir.path(), source.as_os_str()).unwrap();
+    warm(&compiler, dir.path(), source.as_os_str()).unwrap();
     assert!(!dest.exists());
-    warm(&creator, dir.path(), OsStr::new(&name)).unwrap();
-    WasmModuleCreator::default().create_from_serialized(&std::fs::read(&dest).unwrap()).unwrap();
+    warm(&compiler, dir.path(), OsStr::new(&name)).unwrap();
+    assert!(dest.metadata().unwrap().len() > 0);
+    #[cfg(unix)]
+    {
+      use std::os::unix::fs::OpenOptionsExt;
+      use std::os::unix::fs::PermissionsExt;
+      let reference = File::options()
+        .create_new(true)
+        .write(true)
+        .mode(0o644)
+        .open(dir.path().join("foreground"))
+        .unwrap();
+      assert_eq!(
+        dest.metadata().unwrap().permissions().mode(),
+        reference.metadata().unwrap().permissions().mode()
+      );
+    }
     std::fs::write(&dest, b"already published").unwrap();
-    warm(&creator, dir.path(), OsStr::new(&name)).unwrap();
+    warm(&compiler, dir.path(), OsStr::new(&name)).unwrap();
     assert_eq!(std::fs::read(dest).unwrap(), b"already published");
   }
 }

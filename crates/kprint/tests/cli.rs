@@ -278,8 +278,8 @@ fn detached_compile_obeys_ci_and_excludes_concurrent_launches() {
   assert!(run(&mut command).contains("Skipping background Wasm compilation"));
   drop(guard);
   assert!(run(&mut command).contains("Requesting background compilation"));
-  // Don't let polling start a second worker.
-  command.env("KPRINT_WASM_BACKGROUND_COMPILE", "0");
+  // Polling must neither launch another worker nor repair a broken artifact in the foreground.
+  command.env("KPRINT_WASM_BACKGROUND_COMPILE", "0").env("KPRINT_MAX_PLUGIN_COMPILES", "0");
   let start = Instant::now();
   while !run(&mut command).contains("test-plugin (Native)") {
     assert!(start.elapsed() < Duration::from_secs(60), "detached compiler did not populate the cache");
