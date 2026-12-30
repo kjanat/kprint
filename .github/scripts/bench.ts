@@ -183,8 +183,10 @@ async function bench(corpus: string, results: string, builds: string, pull: numb
     run("git", ["clone", "--depth=1", "--no-tags", "https://github.com/rust-lang/cargo.git", cargo]);
     const revision = capture("git", ["rev-parse", "HEAD"], cargo);
     if (revision.status !== 0) throw new Error(`Cannot determine the Cargo revision: ${revision.stderr}`);
-    for (const file of ["kprint.toml", "dprint.json", "rust-toolchain.toml", "rustfmt.toml"]) {
-      await copyFile(join(corpus, ".github/bench/cargo", file + ".fixture"), join(cargo, file));
+    const fixtures = join(corpus, ".github/bench/cargo");
+    await copyFile(join(fixtures, "rust-toolchain.toml"), join(cargo, "rust-toolchain.toml"));
+    for (const file of ["kprint.toml", "dprint.json", "rustfmt.toml"]) {
+      await copyFile(join(fixtures, file + ".fixture"), join(cargo, file));
     }
     run("env", [`DPRINT_CACHE_DIR=${join(work, "cache-cargo-official")}`, binary("official"), "add", "exec"], cargo);
     const [execPlugin] = JSON.parse(await readFile(join(cargo, "dprint.json"), "utf8")).plugins;

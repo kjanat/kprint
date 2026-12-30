@@ -5,6 +5,7 @@ on:
       - Cargo.toml
       - Cargo.lock
       - .cargo/**
+      - mise.toml
       - rust-toolchain.toml
       - crates/**
       - "!crates/**/*.md"
@@ -19,6 +20,7 @@ on:
       - .github/scripts/bench.ts
       - .github/scripts/deno.jsonc
 permissions: { contents: read }
+env: { MISE_LOCKFILE: "false" }
 concurrency:
   group: "${{ github.workflow }}-${{ github.event.pull_request.number }}"
   cancel-in-progress: true
@@ -41,9 +43,8 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha }}
           persist-credentials: false
       - name: Use the PR's rust-toolchain.toml for both builds
-        run: |
-          toolchain="$(rustup show active-toolchain)"
-          echo "RUSTUP_TOOLCHAIN=${toolchain%% *}" >> "$GITHUB_ENV"
+        uses: kjanat/mise-action@f60f3913dadcd73bd6bc07982ece93d705bf74bc # v6
+        with: { install_args: rust }
       - name: Checkout master
         if: matrix.build == 'master'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -124,19 +125,16 @@ jobs:
         with:
           pattern: dprint-*
           path: builds
-      - name: Install nightly rustfmt
-        run: rustup toolchain install nightly --profile minimal --component rustfmt
-      # Keep benchmark tools separate from the checkout's dprint wrapper.
+      # mise reads the root tools and the Cargo corpus's nightly rust-toolchain.toml.
       - uses: kjanat/mise-action@f60f3913dadcd73bd6bc07982ece93d705bf74bc # v6
         with:
-          tool_versions: |
-            dprint latest
-            hyperfine latest
+          working_directory: corpus/.github/bench/cargo
+          install_args: dprint hyperfine rust
       - name: Stage published dprint and hyperfine
         run: |
           mkdir -p builds/dprint-official
-          cp "$(mise which dprint)" builds/dprint-official/dprint
-          cp "$(mise which hyperfine)" builds/hyperfine
+          cp "$(mise -C corpus/.github/bench/cargo which dprint)" builds/dprint-official/dprint
+          cp "$(mise -C corpus/.github/bench/cargo which hyperfine)" builds/hyperfine
       - name: Benchmark
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:
